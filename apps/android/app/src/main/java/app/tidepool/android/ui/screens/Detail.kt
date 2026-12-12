@@ -1,0 +1,242 @@
+package app.tidepool.android.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.tidepool.android.TidepoolApp
+import app.tidepool.android.core.Favorites
+import app.tidepool.android.core.Song
+import app.tidepool.android.core.Toasts
+import app.tidepool.android.downloads.DownloadRecord
+import app.tidepool.android.downloads.DownloadedCollection
+import app.tidepool.android.playback.PlayerConnection
+import app.tidepool.android.ui.Nav
+import app.tidepool.android.ui.components.AlbumCard
+import app.tidepool.android.ui.components.ArtRef
+import app.tidepool.android.ui.components.Artwork
+import app.tidepool.android.ui.components.Badge
+import app.tidepool.android.ui.components.CircleIcon
+import app.tidepool.android.ui.components.SongRow
+import app.tidepool.android.ui.components.StarfishPlayButton
+import app.tidepool.android.ui.components.StateBox
+import app.tidepool.android.ui.components.TideDownloadButton
+import app.tidepool.android.ui.components.formatLong
+import app.tidepool.android.ui.components.navArt
+import app.tidepool.android.ui.components.rememberArtColor
+import app.tidepool.android.ui.theme.Pool
+import app.tidepool.android.ui.theme.PoolBackground
+import kotlinx.coroutines.launch
+
+@Composable
+fun DetailHeader(art: ArtRef?, title: String, subtitle: String? = null, onSubtitle: (() -> Unit)? = null, meta: String? = null, badge: String? = null, shape: Shape = RoundedCornerShape(18.dp), actions: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Artwork(art, 250.dp, shape = shape)
+        Spacer(Modifier.height(6.dp))
+        Text(title, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Pool.ink, textAlign = TextAlign.Center, maxLines = 3, modifier = Modifier.padding(horizontal = 24.dp))
+        subtitle?.let {
+            Text(it, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = if (onSubtitle != null) Pool.glass else Pool.ink2,
+                modifier = if (onSubtitle != null) Modifier.clickable(onClick = onSubtitle) else Modifier)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            meta?.let { Text(it, color = Pool.ink3, fontSize = 13.sp) }
+            badge?.let { Badge(it) }
+        }
+        actions()
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun isOffline(): Boolean {
+    val app = TidepoolApp.instance
+    val c by app.network.connected.collectAsState()
+    val o by app.prefs.offlineOnly.collectAsState()
+    return !c || o
+}
+
+@Composable
+fun AlbumScreen(albumId: String) {
+    val app = TidepoolApp.instance
+    val data = rememberLoad(albumId) { app.library.album(albumId) }
+    val records by app.downloads.records.collectAsState()
+    val progress by app.downloads.progress.collectAsState()
+    val favs by app.favorites.ids.collectAsState()
+    val current by PlayerConnection.current.collectAsState()
+    val playing by PlayerConnection.isPlaying.collectAsState()
+    val context by PlayerConnection.context.collectAsState()
+    val offline = isOffline()
+    val album = data.value
+    val fallback = records.values.filter { it.state == DownloadRecord.State.DONE && it.song.albumId == albumId }.map { it.song }
+        .sortedWith(compareBy({ it.discNumber ?: 1 }, { it.track ?: 0 }))
+    val all = album?.song ?: fallback
+    val songs = if (offline) all.filter { records[it.id]?.state == DownloadRecord.State.DONE } else all
+    val art = navArt(album?.coverArt ?: songs.firstOrNull()?.coverArt)
+    val tint = rememberArtColor(art)
+    val name = album?.name ?: songs.firstOrNull()?.album ?: ""
+    val isThis = playing && current?.albumId == albumId && context == name
+    val group = app.downloads.groupProgress(album?.song.orEmpty(), records, progress)
+    val discs = songs.mapNotNull { it.discNumber }.toSet()
+
+    PoolBackground(tint = tint, strength = 0.7f) {
+        Column {
+            TopBar()
+            LazyColumn(contentPadding = PaddingValues(bottom = 30.dp)) {
+                item {
+                    DetailHeader(
+                        art, name, album?.artist ?: songs.firstOrNull()?.artist,
+                        onSubtitle = album?.artistId?.let { id -> { Nav.go("artist/$id") } },
+                        meta = listOfNotNull(album?.year?.takeIf { it > 0 }?.toString(), "${album?.songCount ?: songs.size} songs", album?.duration?.let { formatLong(it) }).joinToString(" · "),
+                        badge = songs.firstOrNull()?.qualityLabel,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val fav = albumId in favs
+                            CircleIcon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (fav) Pool.coral else Pool.ink, "Favorite") { app.favorites.toggle(albumId, Favorites.Kind.ALBUM) }
+                            CircleIcon(Icons.Rounded.Shuffle, description = "Shuffle") { PlayerConnection.play(songs, shuffle = true, context = name) }
+                            StarfishPlayButton(isThis, 76.dp) { if (isThis) PlayerConnection.toggle() else PlayerConnection.play(songs, context = name) }
+                            TideDownloadButton(group, 46.dp) {
+                                val s = album?.song ?: return@TideDownloadButton
+                                if (group == 1f) { app.downloads.removeAlbum(albumId); Toasts.show("Removed download") }
+                                else app.downloads.download(s, DownloadedCollection(albumId, "album", album.name, album.artist, album.coverArt, s.map { it.id }))
+                            }
+                        }
+                    }
+                }
+                itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
+                    if (discs.size > 1 && (i == 0 || songs[i - 1].discNumber != s.discNumber)) {
+                        Text("Disc ${s.discNumber ?: 1}", color = Pool.ink3, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
+                    }
+                    SongRow(s, showArt = false, number = s.track ?: (i + 1)) { PlayerConnection.play(songs, i, context = name) }
+                }
+                if (album == null && songs.isEmpty()) item { StateBox(loading = data.loading, error = data.error, retry = data.reload) }
+            }
+        }
+    }
+}
+
+@Composable
+fun PlaylistScreen(playlistId: String) {
+    val app = TidepoolApp.instance
+    val data = rememberLoad(playlistId) { app.library.playlist(playlistId) }
+    val records by app.downloads.records.collectAsState()
+    val progress by app.downloads.progress.collectAsState()
+    val collections by app.downloads.collections.collectAsState()
+    val playing by PlayerConnection.isPlaying.collectAsState()
+    val context by PlayerConnection.context.collectAsState()
+    val offline = isOffline()
+    val p = data.value
+    val all = p?.entry.orEmpty()
+    val songs = if (offline) all.filter { records[it.id]?.state == DownloadRecord.State.DONE } else all
+    val art = navArt(p?.coverArt)
+    val tint = rememberArtColor(art)
+    val isThis = playing && context == p?.name
+    val group = app.downloads.groupProgress(all, records, progress)
+
+    PoolBackground(tint = tint, strength = 0.7f) {
+        Column {
+            TopBar()
+            LazyColumn(contentPadding = PaddingValues(bottom = 30.dp)) {
+                item {
+                    DetailHeader(art, p?.name ?: "", p?.owner, meta = p?.let { "${it.songCount ?: songs.size} songs" + (it.duration?.let { d -> " · ${formatLong(d)}" } ?: "") }) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircleIcon(Icons.Rounded.Shuffle, description = "Shuffle") { PlayerConnection.play(songs, shuffle = true, context = p?.name) }
+                            StarfishPlayButton(isThis, 76.dp) { if (isThis) PlayerConnection.toggle() else PlayerConnection.play(songs, context = p?.name) }
+                            TideDownloadButton(group, 46.dp) {
+                                val pl = p ?: return@TideDownloadButton
+                                if (group == 1f && collections.containsKey(pl.id)) { app.downloads.removeCollection(pl.id); Toasts.show("Removed download") }
+                                else app.downloads.download(all, DownloadedCollection(pl.id, "playlist", pl.name, pl.owner, pl.coverArt, all.map { it.id }))
+                            }
+                        }
+                    }
+                }
+                p?.comment?.takeIf { it.isNotBlank() }?.let { c -> item { Text(c, color = Pool.ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) } }
+                itemsIndexed(songs) { i, s -> SongRow(s) { PlayerConnection.play(songs, i, context = p?.name) } }
+                if (p == null) item { StateBox(loading = data.loading, error = data.error, retry = data.reload) }
+            }
+        }
+    }
+}
+
+@Composable
+fun ArtistScreen(artistId: String) {
+    val app = TidepoolApp.instance
+    val data = rememberLoad(artistId) { app.library.artist(artistId) }
+    val a = data.value
+    val top = rememberLoad(a?.name) { a?.name?.let { runCatching { app.library.topSongs(it) }.getOrDefault(emptyList()) } ?: emptyList() }
+    val favs by app.favorites.ids.collectAsState()
+    val art = navArt(a?.coverArt)
+    val tint = rememberArtColor(art)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    fun playAll(shuffle: Boolean) {
+        val albums = a?.album ?: return
+        scope.launch {
+            val songs = mutableListOf<Song>()
+            for (al in albums.sortedBy { it.year ?: 0 }) songs += runCatching { app.library.album(al.id).song.orEmpty() }.getOrDefault(emptyList())
+            PlayerConnection.play(songs, shuffle = shuffle, context = a.name)
+        }
+    }
+
+    PoolBackground(tint = tint, strength = 0.7f) {
+        Column {
+            TopBar()
+            LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 30.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    DetailHeader(art, a?.name ?: "", meta = a?.albumCount?.let { "$it album${if (it == 1) "" else "s"}" }, shape = CircleShape) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val fav = artistId in favs
+                            CircleIcon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (fav) Pool.coral else Pool.ink, "Favorite") { app.favorites.toggle(artistId, Favorites.Kind.ARTIST) }
+                            StarfishPlayButton(false, 76.dp) { playAll(false) }
+                            CircleIcon(Icons.Rounded.Shuffle, description = "Shuffle") { playAll(true) }
+                        }
+                    }
+                }
+                val t = top.value.orEmpty()
+                if (t.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { Text("Top songs", style = MaterialTheme.typography.titleLarge, color = Pool.ink, modifier = Modifier.padding(horizontal = 20.dp)) }
+                    t.take(5).forEachIndexed { i, s ->
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "t-${s.id}") { SongRow(s) { PlayerConnection.play(t, i, context = a?.name) } }
+                    }
+                }
+                val albums = a?.album.orEmpty().sortedByDescending { it.year ?: 0 }
+                if (albums.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { Text("Albums", style = MaterialTheme.typography.titleLarge, color = Pool.ink, modifier = Modifier.padding(horizontal = 20.dp)) }
+                    items(albums, key = { it.id }) { Box(Modifier.padding(horizontal = 10.dp)) { AlbumCard(it, width = null) } }
+                }
+                if (a == null) item(span = { GridItemSpan(maxLineSpan) }) { StateBox(loading = data.loading, error = data.error, retry = data.reload) }
+            }
+        }
+    }
+}

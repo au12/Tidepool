@@ -1,0 +1,64 @@
+import SwiftUI
+import Observation
+
+enum Route: Hashable {
+    case album(String)
+    case artist(String)
+    case playlist(String)
+    case albumList(type: String, title: String)
+    case artists
+    case playlists
+    case favorites
+    case downloads
+    case downloadedAlbum(String)
+    case downloadedPlaylist(String)
+    case settings
+    case discoverAlbum(String)
+    case requests
+}
+
+enum Tab: Hashable { case home, search, library, discover }
+
+@Observable @MainActor
+final class Router {
+    static let shared = Router()
+    var tab: Tab = .home
+    var home: [Route] = []
+    var search: [Route] = []
+    var library: [Route] = []
+    var discover: [Route] = []
+    var showPlayer = false
+    var showQueue = false
+
+    func go(_ route: Route) {
+        showPlayer = false
+        switch tab {
+        case .home: home.append(route)
+        case .search: search.append(route)
+        case .library: library.append(route)
+        case .discover: discover.append(route)
+        }
+    }
+}
+
+extension View {
+    func routes() -> some View {
+        navigationDestination(for: Route.self) { route in
+            switch route {
+            case .album(let id): AlbumView(albumID: id)
+            case .artist(let id): ArtistView(artistID: id)
+            case .playlist(let id): PlaylistView(playlistID: id)
+            case .albumList(let type, let title): AlbumGridView(type: type, title: title)
+            case .artists: ArtistsView()
+            case .playlists: PlaylistsView()
+            case .favorites: FavoritesView()
+            case .downloads: DownloadsView()
+            case .downloadedAlbum(let id): AlbumView(albumID: id)
+            case .downloadedPlaylist(let id): PlaylistView(playlistID: id)
+            case .settings: SettingsView()
+            case .discoverAlbum(let id): DiscoverAlbumView(albumID: id)
+            case .requests: RequestsView()
+            }
+        }
+    }
+}

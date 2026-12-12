@@ -277,6 +277,10 @@ function ndSong(t) {
     artistId: `nda${ar.id.toString(36)}`,
     album: al.version ? `${al.title} (${al.version})` : al.title,
     albumId: `ndb${al.id.toString(36)}`,
+    coverArt: `ndb${al.id.toString(36)}`,
+    suffix: 'm4a',
+    contentType: 'audio/mp4',
+    bitRate: 256,
     albumArtists: [{ id: `nda${ar.id.toString(36)}`, name: ar.name }],
     displayAlbumArtist: ar.name,
     duration: t.duration,
@@ -326,13 +330,15 @@ function ndFail(res, code, message) {
 function albumsFrom(songs) {
   const map = new Map();
   for (const s of songs) {
-    const a = map.get(s.albumId) ?? { id: s.albumId, name: s.album, artist: s.displayAlbumArtist, artistId: s.artistId, songCount: 0, year: s.year };
+    const a = map.get(s.albumId) ?? { id: s.albumId, name: s.album, artist: s.displayAlbumArtist, artistId: s.artistId, coverArt: s.coverArt, songCount: 0, duration: 0, year: s.year };
     a.songCount++;
+    a.duration += s.duration;
     map.set(s.albumId, a);
   }
   return [...map.values()];
 }
-function navidromeRest(method, params, res) {
+const strip = ({ _tidal, ...s }) => s;
+function navidromeRest(method, params, res, req) {
   const user = ndAuth(params);
   if (method === 'ping' && !params.get('u')) return ndOk(res, {});
   if (!user) return ndFail(res, 40, 'Wrong username or password');
@@ -387,6 +393,79 @@ function navidromeRest(method, params, res) {
       if (params.get('name')) p.name = params.get('name');
       p.songCount = p.entry.length;
       return ndOk(res, {});
+    }
+    case 'getAlbum': {
+      const tracks = songs.filter((s) => s.albumId === params.get('id')).sort((a, b) => a.track - b.track);
+      if (!tracks.length) return ndFail(res, 70, 'Album not found');
+      return ndOk(res, { album: { ...albumsFrom(tracks)[0], song: tracks.map(strip) } });
+    }
+    case 'getSong': {
+      const s = songs.find((x) => x.id === params.get('id'));
+      return s ? ndOk(res, { song: strip(s) }) : ndFail(res, 70, 'Song not found');
+    }
+    case 'getArtists': {
+      const map = new Map();
+      for (const s of songs) {
+        const a = map.get(s.artistId) ?? { id: s.artistId, name: s.displayAlbumArtist, albumCount: 0, _albums: new Set() };
+        a._albums.add(s.albumId);
+        a.albumCount = a._albums.size;
+        map.set(s.artistId, a);
+      }
+      const all = [...map.values()].map(({ _albums, ...a }) => a).sort((a, b) => a.name.localeCompare(b.name));
+      const index = [];
+      for (const a of all) {
+        const k = a.name[0].toUpperCase();
+        let i = index.find((x) => x.name === k);
+        if (!i) index.push((i = { name: k, artist: [] }));
+        i.artist.push(a);
+      }
+      return ndOk(res, { artists: { ignoredArticles: 'The', index } });
+    }
+    case 'getArtist': {
+      const id = params.get('id');
+      const own = songs.filter((s) => s.artistId === id);
+      if (!own.length) return ndFail(res, 70, 'Artist not found');
+      const album = albumsFrom(own);
+      return ndOk(res, { artist: { id, name: own[0].displayAlbumArtist, albumCount: album.length, album } });
+    }
+    case 'getArtistInfo2':
+      return ndOk(res, { artistInfo2: { biography: 'A mock artist.', similarArtist: [] } });
+    case 'getRandomSongs': {
+      const n = Number(params.get('size') || 10);
+      return ndOk(res, { randomSongs: { song: [...songs].sort(() => Math.random() - 0.5).slice(0, n).map(strip) } });
+    }
+    case 'getTopSongs': {
+      const name = (params.get('artist') || '').toLowerCase();
+      return ndOk(res, { topSongs: { song: songs.filter((s) => s.displayAlbumArtist.toLowerCase() === name).slice(0, Number(params.get('count') || 10)).map(strip) } });
+    }
+    case 'getSimilarSongs2':
+      return ndOk(res, { similarSongs2: { song: [...songs].sort(() => Math.random() - 0.5).slice(0, Number(params.get('count') || 20)).map(strip) } });
+    case 'star':
+    case 'unstar': {
+      const list = (starred[user] ??= []);
+      for (const id of params.getAll('id')) {
+        const at = list.indexOf(id);
+        if (method === 'star' && at < 0) list.push(id);
+        if (method === 'unstar' && at >= 0) list.splice(at, 1);
+      }
+      return ndOk(res, {});
+    }
+    case 'scrobble':
+      return ndOk(res, {});
+    case 'getLyricsBySongId':
+      return ndOk(res, { lyricsList: { structuredLyrics: [] } });
+    case 'stream':
+    case 'download': {
+      const s = songs.find((x) => x.id === params.get('id'));
+      if (!s) return ndFail(res, 70, 'Song not found');
+      return serveAudio(req, res, s._tidal);
+    }
+    case 'getCoverArt': {
+      const id = String(params.get('id') || 'x');
+      const seed = createHash('md5').update(id).digest('hex').slice(0, 20).replace(/(.{4})(?=.)/g, '$1/');
+      const png = coverPng(seed, Math.min(Number(params.get('size') || 300), 640));
+      res.writeHead(200, { 'content-type': 'image/png', 'content-length': png.length });
+      return res.end(png);
     }
     default:
       return ndOk(res, {});
@@ -540,7 +619,7 @@ const server = http.createServer(async (req, res) => {
       const method = p.slice('/navidrome/rest/'.length).replace(/\.view$/, '');
       const params = new URLSearchParams(qs);
       if (req.method === 'POST') for (const [k, v] of new URLSearchParams(await readBody(req))) params.append(k, v);
-      return navidromeRest(method, params, res);
+      return navidromeRest(method, params, res, req);
     }
     // ---------- Tidal image CDN
     const img = /^\/resources\/images\/((?:[0-9a-f]+\/){4}[0-9a-f]+)\/(\d+)x\d+\.jpg$/.exec(p);
