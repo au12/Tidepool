@@ -1,0 +1,546 @@
+/**
+ * Tidepool API contract, shared by the server and the web app.
+ *
+ * Every catalog object the server returns is "annotated": it carries the
+ * caller's library state (`lib`) and any in-flight download request (`req`)
+ * so the UI never has to make a second round-trip to draw a badge.
+ */
+
+/** A Tidal image UUID, or `u:<base64url>` for an absolute (allow-listed) URL. */
+export type ImageRef = string;
+
+export type QualityBadge = 'hires' | 'lossless' | 'high' | null;
+
+export interface ArtistRef {
+  id: string;
+  name: string;
+}
+
+export type LibraryState = 'none' | 'partial' | 'full';
+
+export interface LibraryStatus {
+  state: LibraryState;
+  have?: number;
+  total?: number;
+  /** Navidrome id of the matching song/album/artist, when we know it. */
+  navidromeId?: string;
+}
+
+export type RequestKind = 'track' | 'album' | 'playlist' | 'artist' | 'mix';
+
+export type RequestStatus =
+  | 'pending_approval'
+  | 'queued'
+  | 'downloading'
+  | 'processing'
+  | 'importing'
+  | 'available'
+  | 'failed'
+  | 'denied'
+  | 'canceled';
+
+export const ACTIVE_REQUEST_STATUSES: RequestStatus[] = [
+  'pending_approval',
+  'queued',
+  'downloading',
+  'processing',
+  'importing',
+];
+
+export interface RequestRef {
+  id: string;
+  status: RequestStatus;
+  progress?: Progress | null;
+}
+
+export interface Progress {
+  current: number;
+  total: number;
+}
+
+export interface Track {
+  id: string;
+  title: string;
+  version?: string | null;
+  duration: number;
+  explicit: boolean;
+  isrc?: string | null;
+  trackNumber?: number;
+  volumeNumber?: number;
+  artists: ArtistRef[];
+  album?: { id: string; title: string; cover?: ImageRef | null; color?: string | null } | null;
+  quality: QualityBadge;
+  atmos?: boolean;
+  mixId?: string | null;
+  popularity?: number;
+  streamable: boolean;
+  lib?: LibraryStatus;
+  req?: RequestRef | null;
+}
+
+export interface Album {
+  id: string;
+  title: string;
+  version?: string | null;
+  cover?: ImageRef | null;
+  color?: string | null;
+  artists: ArtistRef[];
+  releaseDate?: string | null;
+  type: string;
+  numberOfTracks: number;
+  duration?: number;
+  explicit: boolean;
+  upc?: string | null;
+  quality: QualityBadge;
+  lib?: LibraryStatus;
+  req?: RequestRef | null;
+}
+
+export interface Artist {
+  id: string;
+  name: string;
+  picture?: ImageRef | null;
+  popularity?: number;
+  mixId?: string | null;
+  lib?: LibraryStatus;
+}
+
+export interface Playlist {
+  id: string;
+  title: string;
+  description?: string | null;
+  image?: ImageRef | null;
+  numberOfTracks: number;
+  duration?: number;
+  creator?: string | null;
+  lastUpdated?: string | null;
+  editorial: boolean;
+  req?: RequestRef | null;
+}
+
+export interface Mix {
+  id: string;
+  title: string;
+  subtitle?: string | null;
+  image?: ImageRef | null;
+}
+
+export type CatalogItem =
+  | { kind: 'track'; item: Track }
+  | { kind: 'album'; item: Album }
+  | { kind: 'artist'; item: Artist }
+  | { kind: 'playlist'; item: Playlist }
+  | { kind: 'mix'; item: Mix };
+
+export interface SearchResults {
+  query: string;
+  top: CatalogItem[];
+  tracks: Track[];
+  albums: Album[];
+  artists: Artist[];
+  playlists: Playlist[];
+}
+
+export interface AlbumDetail {
+  album: Album;
+  tracks: Track[];
+  review?: string | null;
+  copyright?: string | null;
+  moreByArtist: Album[];
+}
+
+export interface ArtistDetail {
+  artist: Artist;
+  bio?: string | null;
+  topTracks: Track[];
+  albums: Album[];
+  singles: Album[];
+  appearsOn: Album[];
+  similar: Artist[];
+  follow: FollowInfo | null;
+}
+
+export interface PlaylistDetail {
+  playlist: Playlist;
+  tracks: Track[];
+  mirror: MirrorInfo | null;
+}
+
+export interface MixDetail {
+  mix: Mix;
+  tracks: Track[];
+}
+
+export interface BrowseLink {
+  title: string;
+  path: string;
+  image?: ImageRef | null;
+  color?: string | null;
+}
+
+export type BrowseSection =
+  | { id: string; title: string; kind: 'albums'; items: Album[]; more?: string | null }
+  | { id: string; title: string; kind: 'tracks'; items: Track[]; more?: string | null }
+  | { id: string; title: string; kind: 'playlists'; items: Playlist[]; more?: string | null }
+  | { id: string; title: string; kind: 'artists'; items: Artist[]; more?: string | null }
+  | { id: string; title: string; kind: 'mixes'; items: Mix[]; more?: string | null }
+  | { id: string; title: string; kind: 'links'; items: BrowseLink[]; more?: string | null };
+
+export interface BrowsePage {
+  path: string;
+  title: string;
+  sections: BrowseSection[];
+}
+
+export type RequestSource =
+  | 'manual'
+  | 'deck'
+  | 'follow'
+  | 'import'
+  | 'collection'
+  | 'mirror'
+  | 'digest';
+
+export interface DownloadRequest {
+  id: string;
+  kind: RequestKind;
+  tidalId: string;
+  title: string;
+  subtitle?: string | null;
+  image?: ImageRef | null;
+  status: RequestStatus;
+  progress?: Progress | null;
+  error?: string | null;
+  reason?: string | null;
+  trackCount?: number | null;
+  source: RequestSource;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string | null;
+  user: { id: string; name: string };
+  decidedBy?: string | null;
+  listenUrl?: string | null;
+}
+
+export interface CreateRequestBody {
+  kind: RequestKind;
+  id: string;
+  source?: RequestSource;
+}
+
+export interface CreateRequestResult {
+  request: DownloadRequest;
+  /** True when the item was already in the library or already in flight. */
+  deduped: boolean;
+}
+
+export interface UserPrefs {
+  downloadOnLove: boolean;
+  previewQuality: 'auto' | 'data-saver' | 'high' | 'lossless';
+  skipIntro: boolean;
+  theme: 'system' | 'dark' | 'light';
+  reduceMotion: boolean;
+  listenbrainzUser: string | null;
+  lastfmUser: string | null;
+  notify: {
+    digest: boolean;
+    ready: boolean;
+    releases: boolean;
+    approvals: boolean;
+  };
+  digestDay: number;
+  digestHour: number;
+  timezone: string | null;
+}
+
+export const DEFAULT_PREFS: UserPrefs = {
+  downloadOnLove: false,
+  previewQuality: 'auto',
+  skipIntro: true,
+  theme: 'system',
+  reduceMotion: false,
+  listenbrainzUser: null,
+  lastfmUser: null,
+  notify: { digest: true, ready: true, releases: true, approvals: true },
+  digestDay: 5,
+  digestHour: 9,
+  timezone: null,
+};
+
+export interface FeatureFlags {
+  spotify: boolean;
+  discogs: boolean;
+  lastfm: boolean;
+  push: boolean;
+  tidalOfficial: boolean;
+}
+
+export interface Me {
+  id: string;
+  username: string;
+  name: string;
+  isAdmin: boolean;
+  /** Whether this request came from a network allowed to change admin settings. */
+  adminNetwork: boolean;
+  mfa: { totpEnabled: boolean; passkeys: number; totpRequired: boolean };
+  prefs: UserPrefs;
+  features: FeatureFlags;
+  csrf: string;
+  credsValid: boolean;
+  pendingApprovals: number;
+}
+
+export type LoginResult =
+  | { status: 'ok'; me: Me }
+  | { status: 'mfa'; mfaToken: string }
+  | { status: 'enroll'; enrollToken: string; secret: string; otpauthUrl: string; qrSvg: string };
+
+export interface SessionInfo {
+  id: string;
+  current: boolean;
+  device: string;
+  ip: string | null;
+  createdAt: string;
+  lastSeenAt: string;
+  method: string;
+}
+
+export interface PasskeyInfo {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  backedUp: boolean;
+}
+
+export interface SecurityOverview {
+  sessions: SessionInfo[];
+  passkeys: PasskeyInfo[];
+  totp: { enabled: boolean; required: boolean; recoveryRemaining: number };
+}
+
+export type FindReason =
+  | { type: 'similar-artist'; seed: string }
+  | { type: 'radio'; seed: string }
+  | { type: 'listenbrainz' }
+  | { type: 'lastfm'; seed: string }
+  | { type: 'loved'; seed: string }
+  | { type: 'new-release'; seed: string }
+  | { type: 'trending' };
+
+export interface FindItem {
+  track: Track;
+  reason: FindReason;
+  score: number;
+}
+
+export interface ForYou {
+  generatedAt: string | null;
+  greetingName: string;
+  finds: FindItem[];
+  newReleases: Album[];
+  rails: { title: string; seed: Artist | null; tracks: Track[] }[];
+  warming: boolean;
+}
+
+export interface DeckCard {
+  track: Track;
+  reason?: FindReason | null;
+}
+
+export interface DeckPage {
+  source: string;
+  title: string;
+  cards: DeckCard[];
+  cursor: string | null;
+}
+
+export type Verdict = 'love' | 'skip' | 'unlove';
+
+export interface FeedbackBody {
+  trackId: string;
+  verdict: Verdict;
+  source?: string;
+}
+
+export interface FollowInfo {
+  artistId: string;
+  name: string;
+  picture?: ImageRef | null;
+  autoGrab: boolean;
+  createdAt: string;
+  lastCheckedAt?: string | null;
+}
+
+export type ResolveResult =
+  | { kind: 'track' | 'album' | 'artist' | 'playlist' | 'mix'; id: string; title?: string | null }
+  | { kind: 'import'; source: 'spotify' | 'apple'; url: string }
+  | { kind: 'search'; query: string };
+
+export type ImportSource = 'spotify' | 'apple';
+
+export type ImportItemStatus = 'matched' | 'review' | 'missing' | 'skipped';
+
+export interface ImportItem {
+  index: number;
+  source: { title: string; artists: string[]; album?: string | null; duration?: number | null; isrc?: string | null };
+  match: Track | null;
+  confidence: number;
+  status: ImportItemStatus;
+}
+
+export type ImportStatus = 'fetching' | 'matching' | 'ready' | 'committed' | 'failed';
+
+export interface ImportSummary {
+  id: string;
+  source: ImportSource;
+  url: string;
+  title: string;
+  image?: string | null;
+  status: ImportStatus;
+  error?: string | null;
+  total: number;
+  matched: number;
+  review: number;
+  missing: number;
+  createdAt: string;
+  mirrorId?: string | null;
+}
+
+export interface ImportDetail extends ImportSummary {
+  items: ImportItem[];
+}
+
+export interface MirrorInfo {
+  id: string;
+  playlistId: string;
+  kind: 'tidal' | 'import';
+  title: string;
+  image?: ImageRef | null;
+  navidromePlaylistId: string | null;
+  trackCount: number;
+  availableCount: number;
+  lastSyncedAt: string | null;
+  status: 'waiting' | 'synced' | 'error';
+  error?: string | null;
+}
+
+export type CollectionStatus =
+  | 'pending'
+  | 'in-library'
+  | 'ready'
+  | 'review'
+  | 'not-on-tidal'
+  | 'requested';
+
+export interface CollectionItem {
+  releaseId: number;
+  title: string;
+  artist: string;
+  year: number | null;
+  format: string | null;
+  cover: ImageRef | null;
+  barcode: string | null;
+  match: Album | null;
+  confidence: number;
+  status: CollectionStatus;
+}
+
+export interface CollectionOverview {
+  account: { username: string; lastSyncAt: string | null; status: string; error?: string | null } | null;
+  syncing: boolean;
+  progress: Progress | null;
+  counts: Record<CollectionStatus, number>;
+  items: CollectionItem[];
+}
+
+export interface AdminSettingField<T = string> {
+  value: T;
+  /** Set by an environment variable; read-only in the UI. */
+  locked: boolean;
+}
+
+export interface AdminSettings {
+  publicUrl: AdminSettingField;
+  tidarrUrl: AdminSettingField;
+  tidarrApiKey: AdminSettingField;
+  navidromeUrl: AdminSettingField;
+  navidromePublicUrl: AdminSettingField;
+  listenUrlTemplate: AdminSettingField;
+  navidromeServiceUser: AdminSettingField;
+  navidromeServicePassword: AdminSettingField;
+  triggerScan: AdminSettingField<boolean>;
+  previewQuality: AdminSettingField<'LOW' | 'HIGH' | 'LOSSLESS'>;
+  memberMaxTracks: AdminSettingField<number>;
+  memberDailyRequests: AdminSettingField<number>;
+  memberArtistNeedsApproval: AdminSettingField<boolean>;
+  adminCidrs: AdminSettingField;
+  spotifyClientId: AdminSettingField;
+  spotifyClientSecret: AdminSettingField;
+  lastfmApiKey: AdminSettingField;
+  tidalClientId: AdminSettingField;
+  tidalClientSecret: AdminSettingField;
+  discogsUserAgent: AdminSettingField;
+}
+
+export interface AdminUser {
+  id: string;
+  username: string;
+  name: string;
+  isAdmin: boolean;
+  lastLoginAt: string | null;
+  requests: number;
+  activeSessions: number;
+  passkeys: number;
+  totpEnabled: boolean;
+  credsValid: boolean;
+}
+
+export interface AuditEntry {
+  id: number;
+  ts: string;
+  user: string | null;
+  ip: string | null;
+  action: string;
+  detail: string | null;
+}
+
+export interface ServiceHealth {
+  ok: boolean;
+  message: string;
+  latencyMs?: number;
+}
+
+export interface AdminStatus {
+  version: string;
+  tidarr: ServiceHealth;
+  navidrome: ServiceHealth;
+  library: { tracks: number; albums: number; artists: number; lastSyncAt: string | null; syncing: boolean };
+  jobs: { name: string; lastRunAt: string | null; lastStatus: string | null; nextRunAt: string | null }[];
+}
+
+export type ServerEvent =
+  | { type: 'request'; request: DownloadRequest }
+  | { type: 'approvals'; pending: number }
+  | { type: 'library'; changed: { tidalIds: string[] } }
+  | { type: 'foryou'; ready: boolean }
+  | { type: 'import'; import: ImportSummary }
+  | { type: 'collection'; progress: Progress | null; syncing: boolean }
+  | { type: 'notice'; level: 'info' | 'success' | 'warning' | 'error'; message: string };
+
+export interface ApiErrorBody {
+  error: string;
+  message: string;
+  details?: unknown;
+}
+
+export function imageUrl(ref: ImageRef | null | undefined, size: number): string | null {
+  if (!ref) return null;
+  return `/img/${encodeURIComponent(ref)}/${size}`;
+}
+
+export function artistNames(artists: ArtistRef[] | undefined, max = 3): string {
+  if (!artists || artists.length === 0) return '';
+  const names = artists.slice(0, max).map((a) => a.name);
+  return names.join(', ');
+}

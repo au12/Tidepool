@@ -1,0 +1,91 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { Ctx } from '../context.js';
+import { requireUser } from '../security/guards.js';
+import { parse } from './util.js';
+
+export function registerLibraryRoutes(app: FastifyInstance, ctx: Ctx): void {
+  /* imports */
+  app.get('/api/imports', async (req) => ctx.imports.list(requireUser(req).user));
+
+  app.post('/api/imports', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (req, reply) => {
+    const auth = requireUser(req);
+    const body = parse(z.object({ url: z.string().min(1).max(2000) }).strict(), req.body);
+    reply.code(201);
+    return ctx.imports.start(auth.user, body.url);
+  });
+
+  app.get<{ Params: { id: string } }>('/api/imports/:id', async (req) => ctx.imports.get(requireUser(req).user, req.params.id));
+
+  app.patch<{ Params: { id: string; index: string } }>('/api/imports/:id/items/:index', async (req) => {
+    const auth = requireUser(req);
+    const body = parse(z.object({ trackId: z.string().regex(/^\d{1,15}$/).nullable() }).strict(), req.body);
+    const index = Number(req.params.index);
+    return ctx.imports.setMatch(auth.user, req.params.id, Number.isInteger(index) ? index : -1, body.trackId);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/imports/:id/commit', async (req) => {
+    const auth = requireUser(req);
+    const body = parse(z.object({ name: z.string().max(120).optional(), includeReview: z.boolean().optional() }).strict(), req.body ?? {});
+    return ctx.imports.commit(auth.user, req.params.id, body);
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/imports/:id', async (req) => {
+    ctx.imports.remove(requireUser(req).user, req.params.id);
+    return { ok: true };
+  });
+
+  /* playlist mirrors */
+  app.get('/api/mirrors', async (req) => ctx.mirrors.list(requireUser(req).user.id));
+
+  app.post('/api/mirrors', async (req, reply) => {
+    const auth = requireUser(req);
+    const body = parse(z.object({ playlistId: z.string().regex(/^[\w-]{1,64}$/) }).strict(), req.body);
+    reply.code(201);
+    return ctx.mirrors.mirrorTidal(auth.user, body.playlistId);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/mirrors/:id/sync', async (req) => {
+    const auth = requireUser(req);
+    const m = ctx.mirrors.list(auth.user.id).find((x) => x.id === req.params.id);
+    if (m) await ctx.mirrors.sync(m.id, true);
+    return ctx.mirrors.list(auth.user.id).find((x) => x.id === req.params.id) ?? null;
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/mirrors/:id', async (req) => {
+    ctx.mirrors.remove(requireUser(req).user, req.params.id);
+    return { ok: true };
+  });
+
+  /* Discogs collection */
+  app.get('/api/collection', async (req) => ctx.collection.overview(requireUser(req).user));
+
+  app.put('/api/collection/account', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (req) => {
+    const auth = requireUser(req);
+    const body = parse(z.object({ token: z.string().min(10).max(100) }).strict(), req.body);
+    return ctx.collection.connect(auth.user, body.token);
+  });
+
+  app.delete('/api/collection/account', async (req) => {
+    ctx.collection.disconnect(requireUser(req).user);
+    return { ok: true };
+  });
+
+  app.post('/api/collection/sync', async (req) => {
+    const auth = requireUser(req);
+    void ctx.collection.sync(auth.user).catch((err) => ctx.log.warn({ err }, 'discogs sync failed'));
+    return { ok: true };
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/collection/items/:id', async (req) => {
+    const auth = requireUser(req);
+    const body = parse(z.object({ albumId: z.string().regex(/^\d{1,15}$/).nullable() }).strict(), req.body);
+    return ctx.collection.setMatch(auth.user, Number(req.params.id), body.albumId);
+  });
+
+  app.post('/api/collection/grab', async (req) => {
+    const auth = requireUser(req);
+    const body = parse(z.object({ releaseIds: z.array(z.number().int()).max(500).optional(), allReady: z.boolean().optional() }).strict(), req.body);
+    return ctx.collection.grab(auth.user, body.allReady ? 'all-ready' : (body.releaseIds ?? []));
+  });
+}
