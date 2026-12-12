@@ -26,7 +26,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -119,7 +119,7 @@ fun SongMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit) {
     val records by app.downloads.records.collectAsState()
     var pickPlaylist by remember { mutableStateOf(false) }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = Pool.surface2) {
-        MenuItem("Play next", Icons.Rounded.PlaylistPlay) { PlayerConnection.playNext(listOf(song)); onDismiss() }
+        MenuItem("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { PlayerConnection.playNext(listOf(song)); onDismiss() }
         MenuItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { PlayerConnection.append(listOf(song), announce = true); onDismiss() }
         if (!song.isPreview) {
             MenuItem("Start radio", Icons.Rounded.Radio) { PlayerConnection.startRadio(song); onDismiss() }

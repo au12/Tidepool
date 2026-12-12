@@ -172,7 +172,8 @@ export class NavidromeClient {
     q.set('s', creds.salt);
     if (!q.has('v')) q.set('v', '1.16.1');
     if (!q.has('c')) q.set('c', 'Tidepool');
-    const headers: Record<string, string> = {};
+    // identity: we pass bytes and Content-Length straight through, so nothing may be re-encoded on the way.
+    const headers: Record<string, string> = { 'accept-encoding': 'identity' };
     if (init.range) headers.range = init.range;
     return http(`${this.url()}/rest/${method}?${q.toString()}`, { headers, signal: init.signal, service: 'navidrome', timeoutMs: 60_000 });
   }

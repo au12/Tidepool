@@ -105,6 +105,25 @@ Tidepool trusts `X-Forwarded-For` only from loopback and private addresses by de
 
 Open your Tidepool address in Safari, tap **Share**, then **Add to Home Screen**. It opens full screen like an app, and notifications work from there (iOS 16.4 or later). Settings also explains how to add a Share Sheet shortcut so links from Spotify or Apple Music open straight in Tidepool.
 
+## Phone apps
+
+Native apps for iPhone and Android live in `apps/ios` (SwiftUI) and `apps/android` (Jetpack Compose). They add a full music player on top of Tidepool:
+
+- Lossless and hi-res FLAC streaming from Navidrome, with gapless playback, lock screen and headphone controls, AirPlay or Bluetooth, CarPlay and Android Auto.
+- Streaming quality for Wi-Fi and for mobile data, and a separate download quality: Original, FLAC, MP3 (320/256/192/128), AAC (256/192/128), plus Opus on Android.
+- Offline downloads for songs, albums and playlists, Wi-Fi only by default, with a storage limit, auto-download Favorites and an offline mode.
+- Synced lyrics, volume leveling (ReplayGain), sleep timer, play counts sent to Navidrome (queued while offline), and the queue picks up where you left off.
+- Discover: today's finds, Tidal search and the Get button, right in the app.
+
+The apps sign in to Tidepool (two-step sign-in rules still apply) and stream through it, so Navidrome never needs to be reachable from the internet and the app never stores your Navidrome password.
+
+**Getting the apps**
+
+- **Android:** download `Tidepool.apk` from the latest GitHub release (or the "Tidepool-Android" artifact of a build) and open it on the phone. Tidepool shows an update banner in Settings when a newer release is out. For updates to install over the old version, add the signing secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` to the repository.
+- **iPhone:** until there's a paid Apple developer account, install the unsigned IPA (release asset or "Tidepool-iOS-unsigned" artifact) with Sideloadly or AltStore using your Apple ID; a free Apple ID needs a refresh every 7 days. With a developer account, open `apps/ios` with XcodeGen (`xcodegen generate`), set your team, and ship through TestFlight. CarPlay also needs Apple's CarPlay audio entitlement; request it, then add `Tidepool/CarPlay.entitlements` to the target.
+
+**Quality options and Navidrome.** "Original" always works. The converted formats use Navidrome's transcoding, which needs ffmpeg (included in the official image). MP3, AAC and Opus have built-in transcoding entries; to offer FLAC conversion, add one in Navidrome under Settings, Transcoding with target format `flac` and a command like `ffmpeg -i %s -ss %t -map 0:a:0 -v 0 -c:a flac -f flac -`.
+
 ## Settings reference
 
 All of these can also be set in the app under **Admin, Server**.
