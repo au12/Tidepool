@@ -174,3 +174,18 @@ describe('settings', () => {
     expect(s.toAdmin().tidarrUrl.locked).toBe(true);
   });
 });
+
+describe('subsonic passthrough', () => {
+  it('drops client credentials and forces json for API calls', async () => {
+    const { subsonicQuery, SUBSONIC_METHODS } = await import('../src/routes/subsonic.js');
+    const q = subsonicQuery('getAlbum', { id: 'al-1', u: 'evil', t: 'x', s: 'y', p: 'enc:00', apiKey: 'k', f: 'jsonp', callback: 'cb' });
+    expect(q.get('id')).toBe('al-1');
+    for (const k of ['u', 't', 's', 'p', 'apiKey', 'callback']) expect(q.has(k)).toBe(false);
+    expect(q.get('f')).toBe('json');
+    const s = subsonicQuery('stream', { id: 'tr-1', format: 'mp3', maxBitRate: '320' });
+    expect(s.has('f')).toBe(false);
+    expect(s.get('maxBitRate')).toBe('320');
+    expect(SUBSONIC_METHODS.has('createUser')).toBe(false);
+    expect(SUBSONIC_METHODS.has('startScan')).toBe(false);
+  });
+});
