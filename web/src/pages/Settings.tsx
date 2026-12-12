@@ -1,0 +1,434 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { startRegistration, browserSupportsWebAuthn } from '@simplewebauthn/browser';
+import { Bell, Fingerprint, KeyRound, LogOut, Monitor, Plus, Smartphone, Trash2 } from 'lucide-react';
+import type { Me, UserPrefs } from '@tidepool/shared';
+import { PageTitle } from '../components/Shell';
+import { Button, Chip, Sheet, Switch, TextField } from '../components/ui';
+import { ApiError, del, errorMessage, post } from '../lib/api';
+import { useAuthConfig, useSecurity, useUpdatePrefs } from '../lib/hooks';
+import { currentSubscription, disablePush, enablePush, isIOS, isStandalone, pushSupported } from '../lib/push';
+import { relative } from '../lib/format';
+import { toast } from '../state/toast';
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function Group({ title, children, note }: { title: string; children: ReactNode; note?: ReactNode }) {
+  return (
+    <section className="mt-8">
+      <h2 className="mb-2 text-xl font-[720]">{title}</h2>
+      {note && <p className="mb-3 text-sm text-ink-2">{note}</p>}
+      <div className="divide-y divide-line rounded-3xl bg-surface px-5">{children}</div>
+    </section>
+  );
+}
+
+function Choice<T extends string>({ label, description, value, options, onChange }: { label: string; description?: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <div className="py-3">
+      <p className="font-semibold">{label}</p>
+      {description && <p className="mt-0.5 text-sm text-ink-2">{description}</p>}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            onClick={() => onChange(o.value)}
+            aria-pressed={value === o.value}
+            className={`h-10 rounded-full px-4 text-sm font-semibold transition ${value === o.value ? 'bg-glass text-glass-ink' : 'bg-surface-2 text-ink-2 hover:text-ink'}`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Confirms the password for sensitive changes (adding a passkey, 2FA). */
+function useReauth() {
+  const [pending, setPending] = useState<null | (() => Promise<void>)>(null);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const guard = async (fn: () => Promise<void>) => {
+    try {
+      await fn();
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'reauth_required') setPending(() => fn);
+      else toast.error(errorMessage(err));
+    }
+  };
+  const sheet = (
+    <Sheet open={!!pending} onClose={() => setPending(null)} title="Confirm it’s you">
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          try {
+            await post('/api/auth/reauth', { password });
+            const fn = pending;
+            setPending(null);
+            setPassword('');
+            if (fn) await fn().catch((err) => toast.error(errorMessage(err)));
+          } catch (err) {
+            toast.error(errorMessage(err));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <p className="-mt-1 mb-4 text-ink-2">Enter your Navidrome password to change sign-in settings.</p>
+        <TextField label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
+        <Button type="submit" variant="primary" size="lg" className="mt-4 w-full" loading={busy} disabled={!password}>
+          Continue
+        </Button>
+      </form>
+    </Sheet>
+  );
+  return { guard, sheet };
+}
+
+function Security({ me }: { me: Me }) {
+  const q = useSecurity();
+  const qc = useQueryClient();
+  const config = useAuthConfig();
+  const { guard, sheet } = useReauth();
+  const [setup, setSetup] = useState<{ token: string; secret: string; qrSvg: string } | null>(null);
+  const [code, setCode] = useState('');
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['security'] });
+    void qc.invalidateQueries({ queryKey: ['me'] });
+  };
+
+  const addPasskey = () =>
+    guard(async () => {
+      const { challengeId, options } = await post<{ challengeId: string; options: Parameters<typeof startRegistration>[0]['optionsJSON'] }>('/api/me/passkeys/options');
+      let response;
+      try {
+        response = await startRegistration({ optionsJSON: options });
+      } catch {
+        throw new Error('Passkey setup was canceled.');
+      }
+      const name = isIOS() ? 'iPhone or iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : /Android/.test(navigator.userAgent) ? 'Android phone' : 'This device';
+      await post('/api/me/passkeys', { challengeId, response, name });
+      toast.success('Passkey added. Next time, sign in with Face ID or your fingerprint.');
+      refresh();
+    });
+
+  const data = q.data;
+  const canPasskey = config.data?.passkeys && browserSupportsWebAuthn();
+  return (
+    <Group title="Sign-in and security" note="Your password always comes from Navidrome. Change it there.">
+      <div className="py-4">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="flex items-center gap-2 font-semibold">
+              <Fingerprint className="h-5 w-5 text-glass" /> Passkeys
+            </p>
+            <p className="mt-0.5 text-sm text-ink-2">Sign in with Face ID, Touch ID or your phone’s screen lock. Nothing to type, nothing to phish.</p>
+          </div>
+          {canPasskey ? (
+            <Button size="sm" variant="primary" onClick={() => void addPasskey()}>
+              <Plus className="h-4 w-4" /> Add
+            </Button>
+          ) : (
+            <Chip>{config.data?.passkeys ? 'Not supported here' : 'Needs HTTPS'}</Chip>
+          )}
+        </div>
+        <div className="mt-3 grid gap-2">
+          {data?.passkeys.map((p) => (
+            <div key={p.id} className="flex items-center justify-between rounded-2xl bg-surface-2 px-3 py-2">
+              <div>
+                <p className="font-semibold">{p.name}</p>
+                <p className="text-xs text-ink-3">Added {relative(p.createdAt)}{p.lastUsedAt ? `, last used ${relative(p.lastUsedAt)}` : ''}</p>
+              </div>
+              <Button size="sm" variant="ghost" aria-label={`Remove ${p.name}`} onClick={() => void guard(async () => { await del(`/api/me/passkeys/${encodeURIComponent(p.id)}`); refresh(); })}>
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="py-4">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="flex items-center gap-2 font-semibold">
+              <KeyRound className="h-5 w-5 text-glass" /> Two-step sign-in
+            </p>
+            <p className="mt-0.5 text-sm text-ink-2">
+              {data?.totp.enabled
+                ? `On. ${data.totp.recoveryRemaining} recovery codes left.`
+                : 'A code from an authenticator app, in addition to your password.'}
+              {data?.totp.required ? ' Required for admins.' : ''}
+            </p>
+          </div>
+          {data && !data.totp.enabled && (
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() =>
+                void guard(async () => {
+                  setSetup(await post('/api/me/totp/setup'));
+                  setCode('');
+                })
+              }
+            >
+              Turn on
+            </Button>
+          )}
+        </div>
+        {data?.totp.enabled && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => void guard(async () => setCodes((await post<{ recoveryCodes: string[] }>('/api/me/totp/recovery')).recoveryCodes))}>
+              New recovery codes
+            </Button>
+            {!data.totp.required && (
+              <Button size="sm" variant="danger" onClick={() => void guard(async () => { await del('/api/me/totp'); refresh(); })}>
+                Turn off
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="py-4">
+        <div className="flex items-center justify-between gap-4">
+          <p className="font-semibold">Signed-in devices</p>
+          {(data?.sessions.length ?? 0) > 1 && (
+            <Button size="sm" variant="ghost" onClick={async () => { await post('/api/me/sessions/revoke-others'); refresh(); toast.success('Signed out everywhere else.'); }}>
+              Sign out others
+            </Button>
+          )}
+        </div>
+        <div className="mt-3 grid gap-2">
+          {data?.sessions.map((s) => (
+            <div key={s.id} className="flex items-center gap-3 rounded-2xl bg-surface-2 px-3 py-2">
+              {/iPhone|Android/.test(s.device) ? <Smartphone className="h-5 w-5 text-ink-3" /> : <Monitor className="h-5 w-5 text-ink-3" />}
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">
+                  {s.device} {s.current && <span className="text-sm font-semibold text-glass">(this one)</span>}
+                </p>
+                <p className="text-xs text-ink-3">Active {relative(s.lastSeenAt)}{s.ip ? `, ${s.ip}` : ''}</p>
+              </div>
+              {!s.current && (
+                <Button size="sm" variant="ghost" aria-label="Sign out this device" onClick={async () => { await del(`/api/me/sessions/${s.id}`); refresh(); }}>
+                  <LogOut className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+      {sheet}
+
+      <Sheet open={!!setup} onClose={() => setSetup(null)} title="Turn on two-step sign-in">
+        {setup && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                const r = await post<{ recoveryCodes: string[] }>('/api/me/totp/confirm', { token: setup.token, code });
+                setSetup(null);
+                setCodes(r.recoveryCodes);
+                refresh();
+              } catch (err) {
+                toast.error(errorMessage(err));
+              }
+            }}
+          >
+            <p className="-mt-1 text-ink-2">Scan this with your authenticator app, then enter the code it shows.</p>
+            <div className="mx-auto mt-4 w-fit rounded-3xl bg-white p-3">
+              <img src={`data:image/svg+xml;utf8,${encodeURIComponent(setup.qrSvg)}`} alt="QR code" className="h-44 w-44" />
+            </div>
+            <p className="mt-3 text-center text-sm text-ink-2 break-all">Key: <span className="font-semibold text-ink numeric">{setup.secret.match(/.{1,4}/g)?.join(' ')}</span></p>
+            <TextField className="mt-4" label="6-digit code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
+            <Button type="submit" variant="primary" size="lg" className="mt-4 w-full" disabled={code.length !== 6}>
+              Turn it on
+            </Button>
+          </form>
+        )}
+      </Sheet>
+      <Sheet open={!!codes} onClose={() => setCodes(null)} title="Your recovery codes">
+        <p className="-mt-1 text-ink-2">Each code works once. Save them somewhere safe.</p>
+        <ol className="mt-4 grid grid-cols-2 gap-2 numeric">
+          {codes?.map((c) => (
+            <li key={c} className="rounded-xl bg-surface-2 px-3 py-2 text-center font-semibold tracking-wide">
+              {c}
+            </li>
+          ))}
+        </ol>
+        <Button className="mt-4 w-full" onClick={() => void navigator.clipboard?.writeText(codes?.join('\n') ?? '')}>
+          Copy codes
+        </Button>
+      </Sheet>
+    </Group>
+  );
+}
+
+function Notifications({ me, prefs, set }: { me: Me; prefs: UserPrefs; set: (p: Partial<UserPrefs>) => void }) {
+  const [state, setState] = useState<'unknown' | 'on' | 'off'>('unknown');
+  useEffect(() => {
+    void currentSubscription().then((s) => setState(s ? 'on' : 'off'));
+  }, []);
+  const turnOn = async () => {
+    const r = await enablePush().catch(() => 'unsupported' as const);
+    if (r === 'on') {
+      setState('on');
+      toast.success('Notifications are on for this device.');
+    } else if (r === 'install-first') toast.info('On iPhone, add Tidepool to your Home Screen first (Share → Add to Home Screen), then turn this on from there.');
+    else if (r === 'denied') toast.error('Notifications are blocked. Allow them for Tidepool in your phone’s settings.');
+    else toast.error('This browser can’t show notifications.');
+  };
+  return (
+    <Group title="Notifications">
+      <div className="flex items-center justify-between gap-4 py-4">
+        <div>
+          <p className="flex items-center gap-2 font-semibold">
+            <Bell className="h-5 w-5 text-glass" /> This device
+          </p>
+          <p className="mt-0.5 text-sm text-ink-2">
+            {!me.features.push
+              ? 'Notifications aren’t set up on this server.'
+              : state === 'on'
+                ? 'You’ll get notifications here.'
+                : isIOS() && !isStandalone()
+                  ? 'Add Tidepool to your Home Screen to get notifications on iPhone.'
+                  : pushSupported()
+                    ? 'Get a nudge when your finds are ready or a download finishes.'
+                    : 'This browser can’t show notifications.'}
+          </p>
+        </div>
+        {me.features.push &&
+          (state === 'on' ? (
+            <Button size="sm" variant="ghost" onClick={async () => { await disablePush(); setState('off'); }}>
+              Turn off
+            </Button>
+          ) : (
+            <Button size="sm" variant="primary" onClick={() => void turnOn()}>
+              Turn on
+            </Button>
+          ))}
+      </div>
+      <Switch checked={prefs.notify.digest} onChange={(v) => set({ notify: { ...prefs.notify, digest: v } })} label="Today’s finds" description="A weekly roundup of songs picked for you." />
+      {prefs.notify.digest && (
+        <div className="flex flex-wrap items-center gap-2 pb-4 text-sm">
+          <span className="text-ink-2">Every</span>
+          <select value={prefs.digestDay} onChange={(e) => set({ digestDay: Number(e.target.value) })} className="h-10 rounded-full bg-surface-2 px-3 font-semibold" aria-label="Day">
+            {DAYS.map((d, i) => (
+              <option key={d} value={i}>
+                {d}
+              </option>
+            ))}
+          </select>
+          <span className="text-ink-2">at</span>
+          <select value={prefs.digestHour} onChange={(e) => set({ digestHour: Number(e.target.value) })} className="h-10 rounded-full bg-surface-2 px-3 font-semibold" aria-label="Time">
+            {Array.from({ length: 24 }, (_, h) => (
+              <option key={h} value={h}>
+                {new Date(2026, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' })}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <Switch checked={prefs.notify.ready} onChange={(v) => set({ notify: { ...prefs.notify, ready: v } })} label="Ready to play" description="When something you asked for lands in your library." />
+      <Switch checked={prefs.notify.releases} onChange={(v) => set({ notify: { ...prefs.notify, releases: v } })} label="New releases" description="When an artist you follow puts out something new." />
+      {me.isAdmin && <Switch checked={prefs.notify.approvals} onChange={(v) => set({ notify: { ...prefs.notify, approvals: v } })} label="Approval requests" description="When someone asks for a big download." />}
+    </Group>
+  );
+}
+
+export function Settings({ me }: { me: Me }) {
+  const update = useUpdatePrefs();
+  const prefs = me.prefs;
+  const set = (p: Partial<UserPrefs>) => update.mutate(p);
+  const [lb, setLb] = useState(prefs.listenbrainzUser ?? '');
+  const [lfm, setLfm] = useState(prefs.lastfmUser ?? '');
+
+  useEffect(() => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz && prefs.timezone !== tz) set({ timezone: tz });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div className="mx-auto max-w-2xl pt-2 lg:pt-0">
+      <PageTitle>Settings</PageTitle>
+      <p className="-mt-3 text-ink-2">
+        Signed in as <span className="font-semibold text-ink">{me.name}</span> ({me.username}){me.isAdmin ? ', admin' : ''}.
+      </p>
+
+      <Group title="Listening">
+        <Switch checked={prefs.skipIntro} onChange={(v) => set({ skipIntro: v })} label="Start songs at the good part" description="When you’re swiping, previews jump ahead past the intro." />
+        <Switch checked={prefs.downloadOnLove} onChange={(v) => set({ downloadOnLove: v })} label="Get the songs I love" description="Swiping right also adds the song to your library." />
+        <Choice
+          label="Preview quality"
+          description={prefs.previewQuality === 'lossless' ? 'Lossless uses a lot of data on cellular.' : 'Auto keeps data use friendly on your phone.'}
+          value={prefs.previewQuality}
+          onChange={(v) => set({ previewQuality: v })}
+          options={[
+            { value: 'auto', label: 'Auto' },
+            { value: 'data-saver', label: 'Data saver' },
+            { value: 'high', label: 'High' },
+            { value: 'lossless', label: 'Lossless' },
+          ]}
+        />
+      </Group>
+
+      <Notifications me={me} prefs={prefs} set={set} />
+
+      <Group title="Your taste" note="Optional. Tidepool already learns from what you play in Navidrome and what you love here.">
+        <form
+          className="py-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            set({ listenbrainzUser: lb.trim() || null, lastfmUser: lfm.trim() || null });
+            toast.success('Saved. Your finds will refresh tonight.');
+          }}
+        >
+          <TextField label="ListenBrainz username" value={lb} onChange={(e) => setLb(e.target.value)} autoCapitalize="none" autoCorrect="off" placeholder="Leave blank if you don’t use it" />
+          {me.features.lastfm && (
+            <TextField className="mt-3" label="Last.fm username" value={lfm} onChange={(e) => setLfm(e.target.value)} autoCapitalize="none" autoCorrect="off" placeholder="Leave blank if you don’t use it" />
+          )}
+          <Button type="submit" className="mt-4">
+            Save
+          </Button>
+        </form>
+      </Group>
+
+      <Security me={me} />
+
+      <Group title="Appearance">
+        <Choice
+          label="Theme"
+          value={prefs.theme}
+          onChange={(v) => set({ theme: v })}
+          options={[
+            { value: 'system', label: 'Match my phone' },
+            { value: 'dark', label: 'Dark' },
+            { value: 'light', label: 'Light' },
+          ]}
+        />
+        <Switch checked={prefs.reduceMotion} onChange={(v) => set({ reduceMotion: v })} label="Reduce motion" description="Turns off ripples, swipes and other animation." />
+      </Group>
+
+      <Group title="Share songs from other apps">
+        <div className="py-4 text-[0.95rem] text-ink-2">
+          {isIOS() ? (
+            <ol className="list-decimal space-y-1.5 pl-5">
+              <li>Open the Shortcuts app and tap + to make a new shortcut.</li>
+              <li>Turn on “Show in Share Sheet” and set it to receive URLs.</li>
+              <li>Add the “Open URLs” action with: {window.location.origin}/share?url=[Shortcut Input]</li>
+              <li>Name it “Find in Tidepool”. Now share any song from Spotify, Apple Music, YouTube or TikTok and pick it.</li>
+            </ol>
+          ) : (
+            <p>Once Tidepool is installed, it shows up in your share menu. Share a song link from Spotify, Apple Music or YouTube and Tidepool finds it on Tidal.</p>
+          )}
+          <p className="mt-3">You can also paste a link into Search anytime.</p>
+        </div>
+      </Group>
+      <p className="mt-10 text-center text-xs text-ink-3">Tidepool runs on your server, for your music.</p>
+    </div>
+  );
+}

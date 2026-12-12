@@ -1,0 +1,317 @@
+@import 'tailwindcss';
+
+/* ------------------------------------------------------------------ tokens
+   Deep Pool / Rock Shelf / Kelp / Foam / Wet Slate + Sea Glass, Coral, Sand.
+   Album art supplies everything else via --art (set per page/player). */
+
+:root,
+[data-theme='dark'] {
+  --bg: #06222b;
+  --bg-deep: #041a21;
+  --surface: #0d3340;
+  --surface-2: #133f4d;
+  --line: rgb(134 235 212 / 0.12);
+  --line-strong: rgb(134 235 212 / 0.22);
+  --ink: #ecf8f5;
+  --ink-2: #93b8b8;
+  --ink-3: #6b9194;
+  --glass: #86ebd4;
+  --glass-ink: #04211c;
+  --coral: #ff7a70;
+  --coral-ink: #2b0705;
+  --sand: #f3d9a6;
+  --sand-ink: #2e2205;
+  --scrim: rgb(4 26 33 / 0.72);
+  --tab: rgb(6 34 43 / 0.94);
+  --art: #2c6e7a;
+  color-scheme: dark;
+}
+
+[data-theme='light'] {
+  --bg: #eef6f3;
+  --bg-deep: #e2efeb;
+  --surface: #ffffff;
+  --surface-2: #f4faf8;
+  --line: rgb(11 42 51 / 0.1);
+  --line-strong: rgb(11 42 51 / 0.18);
+  --ink: #0b2a33;
+  --ink-2: #4f6f74;
+  --ink-3: #78959a;
+  --glass: #0e8f7a;
+  --glass-ink: #ffffff;
+  --coral: #e2554a;
+  --coral-ink: #ffffff;
+  --sand: #b7862c;
+  --sand-ink: #ffffff;
+  --scrim: rgb(238 246 243 / 0.78);
+  --tab: rgb(255 255 255 / 0.94);
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-deep: var(--bg-deep);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-glass: var(--glass);
+  --color-glass-ink: var(--glass-ink);
+  --color-coral: var(--coral);
+  --color-coral-ink: var(--coral-ink);
+  --color-sand: var(--sand);
+  --color-sand-ink: var(--sand-ink);
+  --color-art: var(--art);
+  --font-display: 'Bricolage Grotesque Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Atkinson Hyperlegible Next Variable', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  /* Type scale: 13 / 15 / 17 / 20 / 24 / 32 / 44 / 60 */
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+  --text-base: 1.0625rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2rem;
+  --text-3xl: 2.75rem;
+  --text-4xl: 3.75rem;
+  --radius-art: 0.75rem;
+  --radius-hero: 1.5rem;
+}
+
+/* ------------------------------------------------------------------ base */
+
+@layer base {
+
+html {
+  background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.5;
+  font-feature-settings: 'ss01';
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior-y: none;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--glass);
+  outline-offset: 2px;
+  border-radius: 0.5rem;
+}
+
+::selection {
+  background: rgb(134 235 212 / 0.35);
+}
+
+img {
+  -webkit-user-drag: none;
+}
+
+}
+
+@layer components {
+.scroll-x {
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.scroll-x::-webkit-scrollbar {
+  display: none;
+}
+.scroll-x > * {
+  scroll-snap-align: start;
+}
+
+.safe-top {
+  padding-top: max(env(safe-area-inset-top), 0.75rem);
+}
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.numeric {
+  font-variant-numeric: tabular-nums;
+}
+
+.line-clamp-1 {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.line-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Art-tinted hero wash: --art comes from the album's own color. */
+.art-wash {
+  background:
+    radial-gradient(120% 90% at 20% 0%, color-mix(in oklab, var(--art) 70%, transparent) 0%, transparent 62%),
+    linear-gradient(180deg, color-mix(in oklab, var(--art) 38%, var(--bg)) 0%, var(--bg) 78%);
+}
+[data-theme='light'] .art-wash {
+  background:
+    radial-gradient(120% 90% at 20% 0%, color-mix(in oklab, var(--art) 38%, transparent) 0%, transparent 62%),
+    linear-gradient(180deg, color-mix(in oklab, var(--art) 18%, var(--bg)) 0%, var(--bg) 78%);
+}
+
+.art-glow {
+  box-shadow: 0 18px 48px -18px color-mix(in oklab, var(--art) 85%, black);
+}
+
+}
+
+/* ------------------------------------------------------------------ the tide (signature) */
+
+@keyframes tide-wave {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.tide {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.tide__water {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--level, 0%);
+  background: color-mix(in oklab, var(--glass) 34%, transparent);
+  transition: height 700ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tide__wave {
+  position: absolute;
+  left: 0;
+  top: -7px;
+  width: 200%;
+  height: 8px;
+  animation: tide-wave 2.4s linear infinite;
+  color: color-mix(in oklab, var(--glass) 34%, transparent);
+}
+
+@keyframes ripple {
+  from {
+    transform: scale(0.6);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+.ripple-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2px solid var(--glass);
+  animation: ripple 900ms cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+  pointer-events: none;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes eq {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.eq-bar {
+  transform-origin: bottom;
+  animation: eq 900ms ease-in-out infinite;
+}
+
+/* View transitions (album art morph between list and page) */
+::view-transition-old(hero-art),
+::view-transition-new(hero-art) {
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 200ms;
+}
+
+/* ------------------------------------------------------------------ motion preferences */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+.reduce-motion *,
+.reduce-motion *::before,
+.reduce-motion *::after {
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
+}

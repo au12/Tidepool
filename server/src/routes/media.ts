@@ -17,6 +17,12 @@ export function registerMediaRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.get('/api/preview/play/:id', { config: { rateLimit: { max: 600, timeWindow: '1 minute' } } }, async (req, reply) => {
     const { id } = parse(z.object({ id: z.string().regex(/^\d{1,15}$/) }), req.params);
     const q = req.query as { q?: string; exp?: string; u?: string; sig?: string };
+    // Signed-in browsers can stream directly (keeps iOS's tap-to-play gesture intact);
+    // everything else (native apps, shared links) needs a signed URL.
+    if (!q.sig && req.auth?.via === 'cookie') {
+      const quality = ctx.preview.resolveQuality(ctx.users.prefs(req.auth.user).previewQuality);
+      return ctx.preview.stream(req, reply, id, quality, req.auth.user.id);
+    }
     const { userId, quality } = ctx.preview.verify(id, q);
     return ctx.preview.stream(req, reply, id, quality, userId);
   });

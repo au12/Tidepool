@@ -148,7 +148,7 @@ export async function configureApp(app: FastifyInstance, ctx: Ctx): Promise<void
     await app.register(fastifyStatic, {
       root: webDir,
       prefix: '/',
-      wildcard: false,
+      wildcard: true,
       index: false,
       setHeaders: (res, filePath) => {
         const rel = path.relative(webDir, filePath);
@@ -156,6 +156,10 @@ export async function configureApp(app: FastifyInstance, ctx: Ctx): Promise<void
         else res.header('cache-control', 'no-cache');
         if (rel === 'sw.js') res.header('service-worker-allowed', '/');
       },
+    });
+    app.get('/', (_req, reply) => {
+      reply.header('cache-control', 'no-cache');
+      return reply.type('text/html; charset=utf-8').sendFile('index.html');
     });
   }
 
@@ -165,6 +169,10 @@ export async function configureApp(app: FastifyInstance, ctx: Ctx): Promise<void
       return reply.code(404).send({ error: 'not_found', message: 'Not found.' });
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return reply.code(404).send({ error: 'not_found', message: 'Not found.' });
+    // Missing build assets must never fall back to HTML (strict MIME checks would fail confusingly).
+    if (url.startsWith('/assets/') || /\.[a-z0-9]{2,5}$/i.test(url)) {
+      return reply.code(404).type('text/plain').send('Not found');
+    }
     if (!hasWeb) return reply.code(503).type('text/plain').send('Tidepool web app is not built. Run `npm run build`.');
     reply.header('cache-control', 'no-cache');
     return reply.type('text/html; charset=utf-8').sendFile('index.html');
