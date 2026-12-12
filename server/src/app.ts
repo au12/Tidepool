@@ -17,6 +17,7 @@ import { registerDiscoverRoutes } from './routes/discover.js';
 import { registerLibraryRoutes } from './routes/library.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerMiscRoutes } from './routes/misc.js';
+import { registerSubsonicRoutes } from './routes/subsonic.js';
 
 /** Endpoints that run before a session exists (Origin is still checked). */
 const CSRF_EXEMPT = new Set([
@@ -29,7 +30,7 @@ const CSRF_EXEMPT = new Set([
   '/api/setup',
 ]);
 
-const QUIET_PREFIXES = ['/img/', '/api/preview/play/', '/assets/', '/healthz', '/api/events'];
+const QUIET_PREFIXES = ['/img/', '/api/preview/play/', '/api/subsonic/', '/assets/', '/healthz', '/api/events'];
 
 export function createFastify(cfg: StaticConfig): FastifyInstance {
   const opts: FastifyServerOptions = {
@@ -140,6 +141,7 @@ export async function configureApp(app: FastifyInstance, ctx: Ctx): Promise<void
   registerLibraryRoutes(app, ctx);
   registerAdminRoutes(app, ctx);
   registerMiscRoutes(app, ctx);
+  registerSubsonicRoutes(app, ctx);
 
   // The web app
   const webDir = ctx.cfg.webDir;

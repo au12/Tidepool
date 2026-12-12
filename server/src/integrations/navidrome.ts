@@ -164,6 +164,19 @@ export class NavidromeClient {
     return r as unknown as T;
   }
 
+  /** Raw Subsonic GET for the native-app passthrough. The caller streams the response as-is. */
+  async raw(creds: NdCreds, method: string, query: URLSearchParams, init: { range?: string; signal?: AbortSignal } = {}): Promise<Response> {
+    const q = new URLSearchParams(query);
+    q.set('u', creds.username);
+    q.set('t', creds.token);
+    q.set('s', creds.salt);
+    if (!q.has('v')) q.set('v', '1.16.1');
+    if (!q.has('c')) q.set('c', 'Tidepool');
+    const headers: Record<string, string> = {};
+    if (init.range) headers.range = init.range;
+    return http(`${this.url()}/rest/${method}?${q.toString()}`, { headers, signal: init.signal, service: 'navidrome', timeoutMs: 60_000 });
+  }
+
   async ping(creds: NdCreds): Promise<void> {
     await this.call(creds, 'ping');
   }
