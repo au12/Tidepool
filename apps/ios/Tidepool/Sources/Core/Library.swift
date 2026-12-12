@@ -109,10 +109,3 @@ enum Library {
     }
 }
 
-extension StarredBody.Starred {
-    init() { self.init(song: nil, album: nil, artist: nil) }
-}
-
-extension SearchBody.Result {
-    init() { self.init(song: nil, album: nil, artist: nil) }
-}

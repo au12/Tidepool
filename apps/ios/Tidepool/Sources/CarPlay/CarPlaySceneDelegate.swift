@@ -70,11 +70,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             let item = CPListItem(text: p.name, detailText: "\(p.songCount ?? 0) songs")
             loadImage(p.coverArt, into: item)
             item.handler = { [weak self] _, done in
-                MainActor.assumeIsolated {
-                    Task {
-                        if let songs = try? await Library.playlist(p.id).entry { self?.pushSongs(songs, title: p.name) }
-                        done()
-                    }
+                Task { @MainActor in
+                    let songs = (try? await Library.playlist(p.id))?.entry ?? []
+                    if !songs.isEmpty { self?.pushSongs(songs, title: p.name) }
+                    done()
                 }
             }
             return item
@@ -129,11 +128,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let item = CPListItem(text: a.name, detailText: a.artist)
         loadImage(a.coverArt, into: item)
         item.handler = { [weak self] _, done in
-            MainActor.assumeIsolated {
-                Task {
-                    if let songs = try? await Library.album(a.id).song { self?.pushSongs(songs, title: a.name) }
-                    done()
-                }
+            Task { @MainActor in
+                let songs = (try? await Library.album(a.id))?.song ?? []
+                if !songs.isEmpty { self?.pushSongs(songs, title: a.name) }
+                done()
             }
         }
         return item
