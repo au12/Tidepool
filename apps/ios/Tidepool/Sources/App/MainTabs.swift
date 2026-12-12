@@ -1,0 +1,83 @@
+import SwiftUI
+
+struct MainTabs: View {
+    @Environment(Router.self) private var router
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        @Bindable var router = router
+        TabView(selection: $router.tab) {
+            NavigationStack(path: $router.home) { HomeView().routes() }
+                .miniPlayerInset()
+                .tabItem { Label("Home", systemImage: "house.fill") }
+                .tag(Tab.home)
+            NavigationStack(path: $router.search) { SearchView().routes() }
+                .miniPlayerInset()
+                .tabItem { Label("Search", systemImage: "magnifyingglass") }
+                .tag(Tab.search)
+            NavigationStack(path: $router.library) { LibraryView().routes() }
+                .miniPlayerInset()
+                .tabItem { Label("Library", systemImage: "square.stack.fill") }
+                .tag(Tab.library)
+            NavigationStack(path: $router.discover) { DiscoverView().routes() }
+                .miniPlayerInset()
+                .tabItem { Label("Discover", systemImage: "sparkles") }
+                .tag(Tab.discover)
+        }
+        .modifier(BottomAccessory())
+        .sheet(isPresented: $router.showPlayer) {
+            NowPlayingView()
+                .presentationDragIndicator(.hidden)
+                .presentationCornerRadius(32)
+        }
+        .task {
+            await Favorites.shared.refresh()
+            Scrobbler.shared.flush()
+            Downloads.shared.resumePending()
+        }
+    }
+}
+
+/// iOS 26 shows the mini player as a glass accessory above the tab bar; older versions inset it.
+private struct BottomAccessory: ViewModifier {
+    @Environment(Player.self) private var player
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            // Applied unconditionally: toggling it would rebuild the TabView and lose navigation.
+            content.tabViewBottomAccessory { MiniPlayer(style: .accessory) }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+extension View {
+    func miniPlayerInset() -> some View { modifier(MiniPlayerInset()) }
+}
+
+private struct MiniPlayerInset: ViewModifier {
+    @Environment(Player.self) private var player
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content
+        } else {
+            inset(content)
+        }
+        #else
+        inset(content)
+        #endif
+    }
+
+    @ViewBuilder private func inset(_ content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            if player.hasQueue {
+                MiniPlayer(style: .floating).padding(.horizontal, 8).padding(.bottom, 6)
+            }
+        }
+    }
+}
