@@ -1,0 +1,165 @@
+package app.tidepool.android.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import androidx.activity.compose.BackHandler
+import app.tidepool.android.TidepoolApp
+import app.tidepool.android.core.Toasts
+import app.tidepool.android.playback.PlayerConnection
+import app.tidepool.android.ui.screens.AlbumGridScreen
+import app.tidepool.android.ui.screens.AlbumScreen
+import app.tidepool.android.ui.screens.ArtistScreen
+import app.tidepool.android.ui.screens.ArtistsScreen
+import app.tidepool.android.ui.screens.DiscoverAlbumScreen
+import app.tidepool.android.ui.screens.DiscoverScreen
+import app.tidepool.android.ui.screens.DownloadsScreen
+import app.tidepool.android.ui.screens.FavoritesScreen
+import app.tidepool.android.ui.screens.HomeScreen
+import app.tidepool.android.ui.screens.LibraryScreen
+import app.tidepool.android.ui.screens.LoginScreen
+import app.tidepool.android.ui.screens.MiniPlayer
+import app.tidepool.android.ui.screens.NowPlayingScreen
+import app.tidepool.android.ui.screens.PlaylistScreen
+import app.tidepool.android.ui.screens.PlaylistsScreen
+import app.tidepool.android.ui.screens.RequestsScreen
+import app.tidepool.android.ui.screens.SearchScreen
+import app.tidepool.android.ui.screens.SettingsScreen
+import app.tidepool.android.ui.theme.Pool
+
+private data class TabItem(val route: String, val label: String, val icon: ImageVector)
+
+private val tabs = listOf(
+    TabItem("home", "Home", Icons.Rounded.Home),
+    TabItem("search", "Search", Icons.Rounded.Search),
+    TabItem("library", "Library", Icons.Rounded.LibraryMusic),
+    TabItem("discover", "Discover", Icons.Rounded.AutoAwesome),
+)
+
+@Composable
+fun TidepoolRoot() {
+    val app = TidepoolApp.instance
+    val token by app.prefs.token.collectAsState()
+    Crossfade(token != null, label = "auth") { signedIn ->
+        if (signedIn) {
+            LaunchedEffect(Unit) {
+                PlayerConnection.connect()
+                app.favorites.refresh()
+            }
+            MainScaffold()
+        } else {
+            LoginScreen()
+        }
+    }
+}
+
+@Composable
+private fun MainScaffold() {
+    val nav = rememberNavController()
+    Nav.controller = nav
+    val snackbar = remember { SnackbarHostState() }
+    val toast by Toasts.message.collectAsState()
+    LaunchedEffect(toast) { toast?.let { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(it.second) } }
+    val playerOpen by Nav.playerOpen.collectAsState()
+    val hasQueue by PlayerConnection.hasQueue.collectAsState()
+    val backStack by nav.currentBackStackEntryAsState()
+
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = Pool.bg,
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = {
+                Column {
+                    AnimatedVisibility(hasQueue, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
+                        MiniPlayer { Nav.playerOpen.value = true }
+                    }
+                    NavigationBar(containerColor = Pool.bg.copy(alpha = 0.97f), tonalElevation = androidx.compose.ui.unit.Dp(0f)) {
+                        tabs.forEach { t ->
+                            val selected = backStack?.destination?.hierarchy?.any { it.route == t.route } == true
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    nav.navigate(t.route) {
+                                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                icon = { Icon(t.icon, null) },
+                                label = { Text(t.label) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = Pool.glassInk,
+                                    selectedTextColor = Pool.glass,
+                                    indicatorColor = Pool.glass,
+                                    unselectedIconColor = Pool.ink3,
+                                    unselectedTextColor = Pool.ink3,
+                                ),
+                            )
+                        }
+                    }
+                }
+            },
+        ) { padding ->
+            NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding)) {
+                composable("home") { HomeScreen() }
+                composable("search") { SearchScreen() }
+                composable("library") { LibraryScreen() }
+                composable("discover") { DiscoverScreen() }
+                composable("album/{id}") { AlbumScreen(it.arguments?.getString("id") ?: "") }
+                composable("artist/{id}") { ArtistScreen(it.arguments?.getString("id") ?: "") }
+                composable("playlist/{id}") { PlaylistScreen(it.arguments?.getString("id") ?: "") }
+                composable("albums/{type}/{title}", listOf(navArgument("type") { type = NavType.StringType }, navArgument("title") { type = NavType.StringType })) {
+                    AlbumGridScreen(it.arguments?.getString("type") ?: "newest", it.arguments?.getString("title") ?: "Albums")
+                }
+                composable("artists") { ArtistsScreen() }
+                composable("playlists") { PlaylistsScreen() }
+                composable("favorites") { FavoritesScreen() }
+                composable("downloads") { DownloadsScreen() }
+                composable("settings") { SettingsScreen() }
+                composable("discoverAlbum/{id}") { DiscoverAlbumScreen(it.arguments?.getString("id") ?: "") }
+                composable("requests") { RequestsScreen() }
+            }
+        }
+
+        AnimatedVisibility(playerOpen, enter = slideInVertically(tween(320)) { it }, exit = slideOutVertically(tween(260)) { it }) {
+            BackHandler { Nav.playerOpen.value = false }
+            NowPlayingScreen { Nav.playerOpen.value = false }
+        }
+    }
+}
