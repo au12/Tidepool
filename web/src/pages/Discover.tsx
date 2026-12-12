@@ -255,7 +255,7 @@ export function Discover({ me }: { me: Me }) {
           <span className="text-sm text-ink-3 numeric">{cards.length ? `${cards.length}${cursor ? '+' : ''} to go` : ''}</span>
         </div>
 
-        <div className="relative mx-auto mt-3 aspect-[4/5] w-full" style={{ maxWidth: "max(16rem, calc((100dvh - 22rem) * 0.8))" }}>
+        <div className="relative mx-auto mt-3 aspect-[4/5] w-full" style={{ maxWidth: "max(16rem, calc((100dvh - 27rem) * 0.8))" }}>
           {cards.slice(0, 2).reverse().map((c) => (
             <SwipeCard key={c.track.id} card={c} active={c === top} onDecide={decide} register={register} />
           ))}

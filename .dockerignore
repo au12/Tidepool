@@ -3,6 +3,9 @@
 .git
 .github
 docs
+unraid
+assets
+*.md
 config
 dev/data
 *.log

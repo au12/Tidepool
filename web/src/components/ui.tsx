@@ -26,7 +26,7 @@ export function Button({
       type="button"
       {...rest}
       disabled={rest.disabled || loading}
-      className={`inline-flex items-center justify-center gap-2 rounded-full font-semibold transition active:scale-[0.97] disabled:opacity-50 ${v[variant]} ${s} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full font-semibold transition active:scale-[0.97] disabled:opacity-50 ${v[variant]} ${s} ${className}`}
     >
       {loading && <LoaderCircle className="h-4 w-4 animate-spin" />}
       {children}
