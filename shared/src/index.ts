@@ -525,6 +525,10 @@ export interface AdminUser {
   credsValid: boolean;
   /** The tidarr this person's downloads go to; null means the default one. */
   tidarrInstanceId: string | null;
+  /** Admin in Navidrome. */
+  navidromeAdmin: boolean;
+  /** Tidepool role set in Admin › People; null follows Navidrome. */
+  adminOverride: boolean | null;
 }
 
 /** One tidarr (download engine). Each usually saves into its own music folder. */

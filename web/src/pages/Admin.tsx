@@ -148,7 +148,7 @@ const GROUPS: { title: string; note?: string; fields: Field[] }[] = [
       { key: 'navidromeUrl', label: 'Navidrome address' },
       { key: 'navidromePublicUrl', label: 'Navidrome public address', hint: 'Used for the Listen buttons.' },
       { key: 'listenUrlTemplate', label: 'Listen link template', hint: 'Optional, e.g. https://music.example.com/app/#/album/{albumId}/show' },
-      { key: 'navidromeServiceUser', label: 'Navidrome service user', hint: 'Optional admin account for library scans. Otherwise an admin’s sign-in is used.' },
+      { key: 'navidromeServiceUser', label: 'Navidrome service user', hint: 'A Navidrome admin account that can see every library. Tidepool uses it to read the whole library and start scans. Otherwise the last Navidrome admin who signed in to Tidepool is used.' },
       { key: 'navidromeServicePassword', label: 'Service user password', type: 'secret' },
       { key: 'triggerScan', label: 'Ask Navidrome to scan after downloads', type: 'bool' },
     ],
@@ -451,6 +451,16 @@ function People({ me }: { me: Me }) {
     }
   };
   const defaultName = instances.find((i) => i.isDefault)?.name ?? 'default';
+  const setRole = async (userId: string, value: string) => {
+    try {
+      const admin = value === 'follow' ? null : value === 'admin';
+      const r = await put<{ isAdmin: boolean }>(`/api/admin/users/${userId}/role`, { admin });
+      void qc.invalidateQueries({ queryKey: ['admin-users'] });
+      toast.success(r.isAdmin ? 'Saved. They’ll set up two-step sign-in the next time they sign in.' : 'Saved.');
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
   if (q.isLoading) return <Spinner className="mx-auto mt-10" />;
   if (q.isError) return <ErrorNote error={q.error} />;
   return (
@@ -466,6 +476,20 @@ function People({ me }: { me: Me }) {
               {u.totpEnabled ? ', two-step on' : ''}.
             </p>
             {!u.credsValid && <p className="text-sm text-sand">Navidrome password changed. They’ll be asked to sign in again.</p>}
+            <label className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-2">
+              Tidepool role
+              <select
+                value={u.adminOverride === null ? 'follow' : u.adminOverride ? 'admin' : 'member'}
+                disabled={u.id === me.id}
+                onChange={(e) => void setRole(u.id, e.target.value)}
+                aria-label={`${u.name}’s Tidepool role`}
+                className="h-9 rounded-full border border-line-strong bg-bg px-3 text-sm font-semibold text-ink outline-none focus:border-glass disabled:opacity-60"
+              >
+                <option value="follow">Same as Navidrome ({u.navidromeAdmin ? 'admin' : 'member'})</option>
+                <option value="admin">Admin</option>
+                <option value="member">Member</option>
+              </select>
+            </label>
             {instances.length > 1 && (
               <label className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-2">
                 Downloads go to

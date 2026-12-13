@@ -335,4 +335,9 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX lt_library ON library_tracks(library_id);
   ALTER TABLE users ADD COLUMN library_ids TEXT;             -- JSON array of library ids they can see; NULL = unknown (all)
   `,
+  /* 5: Tidepool decides who its admins are; Navidrome's admin role is only the starting point */ `
+  ALTER TABLE users ADD COLUMN nd_admin INTEGER NOT NULL DEFAULT 0;  -- admin in Navidrome (service account fallback)
+  ALTER TABLE users ADD COLUMN admin_override INTEGER;               -- NULL = follow Navidrome, 1 = admin, 0 = member
+  UPDATE users SET nd_admin = is_admin;
+  `,
 ];

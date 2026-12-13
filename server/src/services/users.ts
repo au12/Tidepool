@@ -7,7 +7,7 @@ import { seal, tryUnseal } from '../lib/crypto.js';
 import { NavidromeAuthError, NavidromeClient, type NdCreds, type NdLoginPayload } from '../integrations/navidrome.js';
 import type { AuthContext, UserRow } from '../security/sessions.js';
 import { isAdminNetwork } from '../security/guards.js';
-import { badRequest } from '../lib/errors.js';
+import { badRequest, notFound } from '../lib/errors.js';
 
 const prefsPatch = z
   .object({
@@ -71,13 +71,15 @@ export class UserService {
   upsertFromLogin(p: NdLoginPayload): UserRow {
     const now = nowIso();
     this.ctx.db.run(
-      `INSERT INTO users (id, username, name, is_admin, nd_salt, nd_token, creds_valid, created_at, last_login_at)
-       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET username = excluded.username, name = excluded.name, is_admin = excluded.is_admin,
+      `INSERT INTO users (id, username, name, is_admin, nd_admin, nd_salt, nd_token, creds_valid, created_at, last_login_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET username = excluded.username, name = excluded.name,
+         nd_admin = excluded.nd_admin, is_admin = COALESCE(users.admin_override, excluded.nd_admin),
          nd_salt = excluded.nd_salt, nd_token = excluded.nd_token, creds_valid = 1, last_login_at = excluded.last_login_at`,
       p.id,
       p.username,
       p.name || p.username,
+      p.isAdmin,
       p.isAdmin,
       seal(p.subsonicSalt, 'nd-creds'),
       seal(p.subsonicToken, 'nd-creds'),
@@ -107,7 +109,7 @@ export class UserService {
     if (!creds) return 'invalid';
     try {
       const info = await this.ctx.navidrome.getUser(creds, user.username);
-      if (info) this.ctx.db.run('UPDATE users SET is_admin = ? WHERE id = ?', info.adminRole, user.id);
+      if (info) this.ctx.db.run('UPDATE users SET nd_admin = ?, is_admin = COALESCE(admin_override, ?) WHERE id = ?', info.adminRole, info.adminRole, user.id);
       else await this.ctx.navidrome.ping(creds);
       return 'ok';
     } catch (err) {
@@ -152,13 +154,31 @@ export class UserService {
       return this.serviceCredsCache.creds;
     }
     const admin = this.ctx.db.get<UserRow>(
-      'SELECT * FROM users WHERE is_admin = 1 AND creds_valid = 1 AND nd_token IS NOT NULL ORDER BY last_seen_at DESC LIMIT 1',
+      'SELECT * FROM users WHERE nd_admin = 1 AND creds_valid = 1 AND nd_token IS NOT NULL ORDER BY last_seen_at DESC LIMIT 1',
     );
     if (admin) return this.creds(admin);
     if (purpose === 'admin') return null;
     // Read-only work (library sync) can use anyone's working credentials until an admin signs in.
     const anyone = this.ctx.db.get<UserRow>('SELECT * FROM users WHERE creds_valid = 1 AND nd_token IS NOT NULL ORDER BY last_seen_at DESC LIMIT 1');
     return anyone ? this.creds(anyone) : null;
+  }
+
+  /**
+   * Make someone a Tidepool admin or member, or (null) go back to their Navidrome role.
+   * A new admin is signed out everywhere so their next sign-in sets up two-step sign-in.
+   */
+  setAdmin(actor: UserRow, userId: string, admin: boolean | null): UserRow {
+    const target = this.get(userId);
+    if (!target) throw notFound('Person not found.');
+    if (target.id === actor.id) throw badRequest('Ask another admin to change your own role, so you can’t lock yourself out.');
+    const next = admin === null ? !!target.nd_admin : admin;
+    if (!next && target.is_admin) {
+      const others = this.ctx.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM users WHERE is_admin = 1 AND id != ?', userId)?.n ?? 0;
+      if (!others) throw badRequest('Tidepool needs at least one admin.');
+    }
+    this.ctx.db.run('UPDATE users SET admin_override = ?, is_admin = ? WHERE id = ?', admin === null ? null : admin ? 1 : 0, next, userId);
+    if (next && !target.is_admin) this.ctx.sessions.revokeAllForUser(userId);
+    return this.get(userId)!;
   }
 
   pendingApprovals(): number {

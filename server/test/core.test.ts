@@ -333,3 +333,31 @@ describe('library scope per person', () => {
     expect(lib.withUser('allison', () => lib.artistStatus({ id: '1', name: 'Artist' } as never)).have).toBe(3);
   });
 });
+
+describe('Tidepool admins', () => {
+  it('starts from the Navidrome role, keeps an override across sign-ins, and never drops the last admin', async () => {
+    const { UserService } = await import('../src/services/users.js');
+    const db = new Db(':memory:');
+    const revoked: string[] = [];
+    const users = new UserService({ db, sessions: { revokeAllForUser: (id: string) => revoked.push(id) } } as never);
+    const login = (id: string, isAdmin: boolean) =>
+      users.upsertFromLogin({ id, username: id, name: id, isAdmin, subsonicSalt: 's', subsonicToken: 't' });
+    const admin = login('admin', true);
+    const adam = login('adam', false);
+    expect(admin.is_admin).toBe(1);
+    expect(adam.is_admin).toBe(0);
+
+    users.setAdmin(admin, 'adam', true);
+    expect(users.get('adam')!.is_admin).toBe(1);
+    expect(revoked).toEqual(['adam']); // signs in again and sets up two-step
+    expect(login('adam', false).is_admin).toBe(1); // Navidrome still says member: override wins
+    expect(users.get('adam')!.nd_admin).toBe(0);
+
+    expect(() => users.setAdmin(adam, 'adam', false)).toThrow(/your own role/);
+    users.setAdmin(adam, 'admin', false);
+    expect(login('admin', true).is_admin).toBe(0);
+    expect(() => users.setAdmin(admin, 'adam', false)).toThrow(/at least one admin/);
+    users.setAdmin(adam, 'admin', null); // back to Navidrome's role
+    expect(users.get('admin')!.is_admin).toBe(1);
+  });
+});
