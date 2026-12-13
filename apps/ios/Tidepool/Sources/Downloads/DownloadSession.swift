@@ -3,7 +3,7 @@ import Foundation
 /// Background URLSession plumbing. Callbacks hop to the main actor to update `Downloads`.
 final class DownloadSession: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     static let shared = DownloadSession()
-    static let identifier = "app.tidepool.ios.downloads"
+    static let identifier = "com.au12.tidepool.downloads"
 
     var backgroundCompletion: (() -> Void)?
     private var wifi: URLSession!
