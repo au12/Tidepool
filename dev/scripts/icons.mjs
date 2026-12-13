@@ -1,104 +1,84 @@
-// Renders Tidepool's icons from one SVG source.  node dev/scripts/icons.mjs  (needs rsvg-convert)
+// Renders every Tidepool icon (web, PWA, Unraid, iOS, Android) from one SVG design.
+//   node dev/scripts/icons.mjs        (needs rsvg-convert and ImageMagick's `convert`)
+// The look: ocean blues deepening from pale surface to near-black navy, a fine flowing ridge texture,
+// and lume-white marks. VARIANT picks the layout: 1 deep water + play, 2 tide layers + play, 3 swell soundwave.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { water, bands, play, playPath, depth, LUME, S, c } from './icon-ocean.mjs';
 
+const VARIANT = '2';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const pub = path.join(root, 'web/public');
-const icons = path.join(pub, 'icons');
-mkdirSync(icons, { recursive: true });
-mkdirSync(path.join(root, 'assets'), { recursive: true });
 
-function star(cx, cy, outer, inner, rot = -90) {
-  const pts = [];
-  for (let i = 0; i < 10; i++) {
-    const r = i % 2 === 0 ? outer : inner;
-    const a = ((rot + i * 36) * Math.PI) / 180;
-    pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
-  }
-  let d = '';
-  for (let i = 0; i < 10; i += 2) {
-    const tip = pts[i];
-    const ni = pts[(i + 1) % 10];
-    const nt = pts[(i + 2) % 10];
-    if (i === 0) d += `M ${tip[0].toFixed(2)} ${tip[1].toFixed(2)} `;
-    const mid = [(ni[0] + nt[0]) / 2, (ni[1] + nt[1]) / 2];
-    d += `Q ${ni[0].toFixed(2)} ${ni[1].toFixed(2)} ${mid[0].toFixed(2)} ${mid[1].toFixed(2)} L ${nt[0].toFixed(2)} ${nt[1].toFixed(2)} `;
-  }
-  return `${d}Z`;
+/** Soundwave bars shaped like a rising swell, graduated pale to cobalt, one lume bar at the crest. */
+function swell() {
+  const heights = [0.18, 0.3, 0.46, 0.66, 0.86, 1, 0.8, 0.56, 0.36, 0.22];
+  const bw = 58, gap = 26, x0 = c - (heights.length * bw + (heights.length - 1) * gap) / 2;
+  const bars = (fill) =>
+    heights
+      .map((h, i) => {
+        const H = 560 * h, y = c + 40 - H / 2 - h * 60;
+        return `<rect x="${x0 + i * (bw + gap)}" y="${y.toFixed(1)}" width="${bw}" height="${H.toFixed(1)}" rx="${bw / 2}" fill="${fill(i)}"/>`;
+      })
+      .join('');
+  return `<g transform="translate(6 14)" opacity=".35">${bars(() => '#020730')}</g>${bars((i) => (i === 5 ? LUME : depth(0.02 + i * 0.05)))}`;
 }
 
-// The pool rim (same organic shape as the in-app mark, 64-unit design scaled up).
-const RIM =
-  'M32 6.5c9.6 0 15.9 3.1 20.6 8.6 4.3 5 6.4 10.6 5.8 17.6-.6 7.2-3.4 12.6-8.6 16.9-5.1 4.3-10.8 7-18.4 6.7-7.7-.3-13.5-3.2-18.1-8.1C8.8 43.6 6.2 38 6.6 30.9c.4-7.1 3.4-12.3 8.4-16.6 4.8-4.1 10-7.8 17-7.8Z';
-
-/** The mark on its own, in a 64x64 box. */
-function mark({ detail = true } = {}) {
-  return `
-  <defs>
-    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#11505d"/>
-      <stop offset="1" stop-color="#072b35"/>
-    </linearGradient>
-    <linearGradient id="coral" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#ff9a86"/>
-      <stop offset="1" stop-color="#ff6458"/>
-    </linearGradient>
-    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.4"/></filter>
-  </defs>
-  <path d="${RIM}" fill="url(#water)" stroke="#86ebd4" stroke-width="4.2" stroke-linejoin="round"/>
-  ${detail ? `<path d="M15.5 30c1.5-6.8 6-11.8 13.5-13.6" fill="none" stroke="#86ebd4" stroke-opacity=".45" stroke-width="2.2" stroke-linecap="round"/>
-  <path d="M22 46c3.5 2.6 8 3.6 13.5 3" fill="none" stroke="#86ebd4" stroke-opacity=".18" stroke-width="1.6" stroke-linecap="round"/>
-  <path d="${star(36.2, 38.4, 15.5, 7.4, -84)}" fill="#03161c" opacity=".45" filter="url(#soft)"/>` : ''}
-  <path d="${star(35.2, 36.4, 15.5, 7.4, -84)}" fill="url(#coral)" stroke="#ff7a70" stroke-width="1.6" stroke-linejoin="round"/>
-  <path d="M32.6 32.2v8.6l7.1-4.3Z" fill="#0b3a46" stroke="#0b3a46" stroke-width="1.2" stroke-linejoin="round"/>`;
-}
-
-function appIcon({ scale, rounded }) {
-  const s = 1024;
-  const m = (s * scale) / 64;
-  const off = (s - 64 * m) / 2;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 ${s} ${s}">
-  <defs>
-    <radialGradient id="bg" cx="50%" cy="28%" r="80%">
-      <stop offset="0" stop-color="#0f4855"/>
-      <stop offset=".55" stop-color="#082a34"/>
-      <stop offset="1" stop-color="#041a21"/>
-    </radialGradient>
-    <clipPath id="clip"><rect width="${s}" height="${s}" rx="${rounded ? 228 : 0}"/></clipPath>
-  </defs>
-  <g clip-path="url(#clip)">
-    <rect width="${s}" height="${s}" fill="url(#bg)"/>
-    <g fill="none" stroke="#86ebd4" stroke-linecap="round" opacity=".07" stroke-width="10">
-      <path d="M-40 210c160-60 300 40 470-10s290-90 640 20"/>
-      <path d="M-60 860c200-70 330 30 520-20s300-70 620 30"/>
-    </g>
-    <g transform="translate(${off.toFixed(2)} ${off.toFixed(2)}) scale(${m.toFixed(4)})">${mark()}</g>
-  </g>
-</svg>`;
-}
-
-const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${mark({ detail: false })}</svg>`;
-
-const badge = `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 64 64">
-  <path d="${star(32, 33.5, 25, 11.5, -84)}" fill="#fff"/>
-</svg>`;
-
-const files = {
-  'assets/icon.svg': appIcon({ scale: 0.74, rounded: false }),
-  'assets/icon-rounded.svg': appIcon({ scale: 0.74, rounded: true }),
-  'assets/icon-maskable.svg': appIcon({ scale: 0.58, rounded: false }),
-  'web/public/favicon.svg': favicon,
-  'assets/badge.svg': badge,
+/** Full-bleed background, and the mark that sits on it (centred in the 1024 box). */
+const designs = {
+  1: { backdrop: (detail) => water('w', { ridges: detail }), mark: (big) => play(c, c, big ? 470 : 400) },
+  2: {
+    backdrop: (detail) => bands(7) + (detail ? `<g opacity=".5">${water('w', { from: 0.5, to: 0.5, base: false })}</g>` : ''),
+    mark: (big) => play(c, c + 10, big ? 450 : 380),
+  },
+  3: { backdrop: (detail) => water('w', { from: 0.55, to: 1, ridges: detail }), mark: () => swell() },
 };
-for (const [rel, svg] of Object.entries(files)) writeFileSync(path.join(root, rel), svg);
+const { backdrop, mark } = designs[VARIANT];
 
-const render = (src, out, size) => execFileSync('rsvg-convert', ['-w', String(size), '-h', String(size), '-o', path.join(root, out), path.join(root, src)]);
+const svg = (body, { size = S, box = `0 0 ${S} ${S}` } = {}) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${box}">${body}</svg>\n`;
+const scaled = (body, k) => `<g transform="translate(${c - c * k} ${c - c * k}) scale(${k})">${body}</g>`;
+const rounded = (body, rx) => `<defs><clipPath id="round"><rect width="${S}" height="${S}" rx="${rx}"/></clipPath></defs><g clip-path="url(#round)">${body}</g>`;
+// Android adaptive icons draw on a 108dp canvas and show roughly the middle 72dp, so widen the view by 1.5x.
+const ADAPTIVE_BOX = `${-S / 4} ${-S / 4} ${S * 1.5} ${S * 1.5}`;
+
+const full = backdrop(true) + mark(false);
+const files = {
+  'assets/icon.svg': svg(full),
+  'assets/icon-rounded.svg': svg(rounded(full, 228)),
+  // PWA maskable: keep the mark inside the 80% safe circle.
+  'assets/icon-maskable.svg': svg(backdrop(true) + scaled(mark(false), 0.86)),
+  'assets/icon-android-background.svg': svg(backdrop(true), { box: ADAPTIVE_BOX }),
+  'assets/icon-android-foreground.svg': svg(mark(false), { box: ADAPTIVE_BOX }),
+  'web/public/favicon.svg': svg(rounded(backdrop(false) + mark(true), 220), { size: 64 }),
+  // Monochrome notification badge.
+  'assets/badge.svg': svg(`<path d="${playPath(c, c, 720)}" fill="#fff" stroke="#fff" stroke-width="110" stroke-linejoin="round"/>`, { size: 96 }),
+};
+mkdirSync(path.join(root, 'web/public/icons'), { recursive: true });
+for (const [rel, body] of Object.entries(files)) writeFileSync(path.join(root, rel), body);
+
+const abs = (p) => path.join(root, p);
+const render = (src, out, size) => execFileSync('rsvg-convert', ['-w', String(size), '-h', String(size), '-o', abs(out), abs(src)]);
+/** App stores and home screens want opaque PNGs. */
+const flat = (out) => execFileSync('convert', [abs(out), '-background', depth(1), '-alpha', 'remove', '-alpha', 'off', abs(out)]);
+
 render('assets/icon-rounded.svg', 'assets/icon-512.png', 512);
-render('assets/icon.svg', 'web/public/icons/icon-512.png', 512);
-render('assets/icon.svg', 'web/public/icons/icon-192.png', 192);
-render('assets/icon.svg', 'web/public/icons/apple-touch-icon.png', 180);
+for (const [out, size] of [['web/public/icons/icon-512.png', 512], ['web/public/icons/icon-192.png', 192], ['web/public/icons/apple-touch-icon.png', 180]]) {
+  render('assets/icon.svg', out, size);
+  flat(out);
+}
 render('assets/icon-maskable.svg', 'web/public/icons/maskable-512.png', 512);
+flat('web/public/icons/maskable-512.png');
 render('assets/badge.svg', 'web/public/icons/badge-96.png', 96);
-console.log('icons written');
+
+const ios = 'apps/ios/Tidepool/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png';
+render('assets/icon.svg', ios, 1024);
+flat(ios);
+
+const res = 'apps/android/app/src/main/res';
+for (const [dpi, k] of Object.entries({ mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 })) {
+  render('assets/icon-android-foreground.svg', `${res}/mipmap-${dpi}/ic_launcher_foreground.png`, 108 * k);
+  render('assets/icon-android-background.svg', `${res}/mipmap-${dpi}/ic_launcher_background.png`, 108 * k);
+  render('assets/icon-rounded.svg', `${res}/mipmap-${dpi}/ic_launcher.png`, 48 * k);
+}
+console.log(`icons written (variant ${VARIANT})`);
