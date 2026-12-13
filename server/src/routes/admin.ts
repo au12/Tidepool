@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { AdminStatus, AdminUser, AuditEntry } from '@tidepool/shared';
+import type { AdminStatus, AdminUser, AuditEntry, TidarrInstance } from '@tidepool/shared';
 import type { Ctx } from '../context.js';
 import { VERSION } from '../config.js';
 import { SETTING_DEFS, type SettingKey } from '../db/settings.js';
@@ -19,8 +19,6 @@ const urlish = z
 const settingsBody = z
   .object({
     publicUrl: urlish,
-    tidarrUrl: urlish,
-    tidarrApiKey: z.string().max(200),
     navidromeUrl: urlish,
     navidromePublicUrl: urlish,
     listenUrlTemplate: z.string().trim().max(500),
@@ -89,8 +87,60 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: Ctx): void {
     }
     const changed = ctx.settings.set(values);
     ctx.audit.log({ userId: auth.user.id, username: auth.user.username, ip: req.ip, action: 'settings.update', detail: { changed } });
-    if (changed.some((k) => k.startsWith('tidarr'))) ctx.tidal.clear();
     return ctx.settings.toAdmin();
+  });
+
+  /* -------- tidarr instances (download engines), each usually with its own music folder */
+  const tidarrBody = z
+    .object({
+      name: z.string().trim().min(1).max(60),
+      url: urlish.refine((v) => v.length > 0, 'Required'),
+      apiKey: z.string().max(200).optional(),
+      isDefault: z.boolean().optional(),
+    })
+    .strict();
+
+  app.get('/api/admin/tidarr', async (req): Promise<TidarrInstance[]> => {
+    lan(req);
+    return ctx.tidarrs.list();
+  });
+
+  app.post('/api/admin/tidarr', async (req): Promise<TidarrInstance> => {
+    const auth = lan(req);
+    const body = parse(tidarrBody, req.body);
+    const created = ctx.tidarrs.add(body);
+    ctx.audit.log({ userId: auth.user.id, username: auth.user.username, ip: req.ip, action: 'tidarr.add', detail: { id: created.id, name: created.name, url: created.url } });
+    return created;
+  });
+
+  app.put<{ Params: { id: string } }>('/api/admin/tidarr/:id', async (req): Promise<TidarrInstance> => {
+    const auth = lan(req);
+    const body = parse(tidarrBody.partial().strict(), req.body);
+    const updated = ctx.tidarrs.update(req.params.id, body);
+    ctx.audit.log({ userId: auth.user.id, username: auth.user.username, ip: req.ip, action: 'tidarr.update', detail: { id: updated.id, name: updated.name, changed: Object.keys(body) } });
+    return updated;
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/admin/tidarr/:id', async (req) => {
+    const auth = lan(req);
+    const name = ctx.tidarrs.name(req.params.id);
+    ctx.tidarrs.remove(req.params.id);
+    ctx.audit.log({ userId: auth.user.id, username: auth.user.username, ip: req.ip, action: 'tidarr.remove', detail: { id: req.params.id, name } });
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/admin/tidarr/:id/test', async (req) => {
+    lan(req);
+    if (!ctx.tidarrs.name(req.params.id)) throw badRequest('That tidarr doesn’t exist.');
+    return ctx.tidarrs.client(req.params.id).health();
+  });
+
+  app.put<{ Params: { id: string } }>('/api/admin/users/:id/tidarr', async (req) => {
+    const auth = lan(req);
+    const body = parse(z.object({ instanceId: z.string().max(64).nullable() }).strict(), req.body);
+    ctx.tidarrs.assignUser(req.params.id, body.instanceId);
+    ctx.audit.log({ userId: auth.user.id, username: auth.user.username, ip: req.ip, action: 'admin.user_tidarr', detail: { target: req.params.id, tidarr: ctx.tidarrs.name(body.instanceId) ?? 'default' } });
+    return { ok: true };
   });
 
   app.post('/api/admin/test/:service', async (req) => {
@@ -102,8 +152,14 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.get('/api/admin/status', async (req): Promise<AdminStatus> => {
     lan(req);
-    const [tidarr, navidrome] = await Promise.all([ctx.tidarr.health(), ctx.navidrome.configured ? ctx.navidrome.health(ctx.users.serviceCreds()) : Promise.resolve({ ok: false, message: 'Not configured', latencyMs: 0 })]);
-    return { version: VERSION, tidarr, navidrome, library: ctx.library.stats(), jobs: ctx.scheduler.status() };
+    const instances = ctx.tidarrs.list();
+    const [healths, navidrome] = await Promise.all([
+      Promise.all(instances.map((i) => ctx.tidarrs.client(i.id).health())),
+      ctx.navidrome.configured ? ctx.navidrome.health(ctx.users.serviceCreds()) : Promise.resolve({ ok: false, message: 'Not configured', latencyMs: 0 }),
+    ]);
+    const tidarrInstances = instances.map((i, n) => ({ id: i.id, name: i.name, isDefault: i.isDefault, health: healths[n]! }));
+    const tidarr = tidarrInstances.find((i) => i.isDefault)?.health ?? { ok: false, message: 'Not configured', latencyMs: 0 };
+    return { version: VERSION, tidarr, tidarrInstances, navidrome, library: ctx.library.stats(), jobs: ctx.scheduler.status() };
   });
 
   app.post('/api/admin/library/sync', async (req) => {
@@ -137,6 +193,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: Ctx): void {
       passkeys: ctx.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?', u.id)?.n ?? 0,
       totpEnabled: !!u.totp_enabled,
       credsValid: !!u.creds_valid,
+      tidarrInstanceId: u.tidarr_instance_id ?? null,
     }));
   });
 

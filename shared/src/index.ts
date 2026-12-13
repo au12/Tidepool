@@ -487,14 +487,12 @@ export interface CollectionOverview {
 
 export interface AdminSettingField<T = string> {
   value: T;
-  /** Set by an environment variable; read-only in the UI. */
+  /** Forced by a break-glass container variable (only ADMIN_CIDRS); read-only in the UI. */
   locked: boolean;
 }
 
 export interface AdminSettings {
   publicUrl: AdminSettingField;
-  tidarrUrl: AdminSettingField;
-  tidarrApiKey: AdminSettingField;
   navidromeUrl: AdminSettingField;
   navidromePublicUrl: AdminSettingField;
   listenUrlTemplate: AdminSettingField;
@@ -525,6 +523,29 @@ export interface AdminUser {
   passkeys: number;
   totpEnabled: boolean;
   credsValid: boolean;
+  /** The tidarr this person's downloads go to; null means the default one. */
+  tidarrInstanceId: string | null;
+}
+
+/** One tidarr (download engine). Each usually saves into its own music folder. */
+export interface TidarrInstance {
+  id: string;
+  name: string;
+  url: string;
+  hasApiKey: boolean;
+  /** New people, and anyone not assigned elsewhere, download here. Catalog lookups use it too. */
+  isDefault: boolean;
+  /** People assigned to it explicitly. */
+  people: number;
+  activeDownloads: number;
+}
+
+export interface TidarrInstanceInput {
+  name: string;
+  url: string;
+  /** Omit (or send the mask) to keep the stored key; empty string clears it. */
+  apiKey?: string;
+  isDefault?: boolean;
 }
 
 export interface AuditEntry {
@@ -544,7 +565,9 @@ export interface ServiceHealth {
 
 export interface AdminStatus {
   version: string;
+  /** The default tidarr (kept for older clients). */
   tidarr: ServiceHealth;
+  tidarrInstances: { id: string; name: string; isDefault: boolean; health: ServiceHealth }[];
   navidrome: ServiceHealth;
   library: { tracks: number; albums: number; artists: number; lastSyncAt: string | null; syncing: boolean };
   jobs: { name: string; lastRunAt: string | null; lastStatus: string | null; nextRunAt: string | null }[];

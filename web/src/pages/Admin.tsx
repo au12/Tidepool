@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, CircleAlert, CircleCheck, Lock, Play, RefreshCw, X } from 'lucide-react';
-import type { AdminSettings, Me } from '@tidepool/shared';
+import { Check, CircleAlert, CircleCheck, Lock, Play, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import type { AdminSettings, Me, TidarrInstance } from '@tidepool/shared';
 import { PageTitle } from '../components/Shell';
 import { Artwork } from '../components/Artwork';
 import { Button, Chip, Empty, ErrorNote, Pills, Spinner, Switch } from '../components/ui';
-import { useAdminSettings, useAdminStatus, useAdminUsers, useApprovals, useAudit } from '../lib/hooks';
-import { errorMessage, post, put } from '../lib/api';
+import { useAdminSettings, useAdminStatus, useAdminUsers, useApprovals, useAudit, useTidarrInstances } from '../lib/hooks';
+import { del, errorMessage, post, put } from '../lib/api';
 import { plural, relative } from '../lib/format';
 import { toast } from '../state/toast';
 
@@ -96,7 +96,10 @@ function Status() {
   return (
     <div className="mt-6 grid gap-6">
       <div className="grid gap-3 sm:grid-cols-2">
-        <Health ok={s.tidarr.ok} label="tidarr" message={s.tidarr.message} />
+        {s.tidarrInstances.length === 0 && <Health ok={false} label="tidarr" message="Not set up yet. Add one under Settings." />}
+        {s.tidarrInstances.map((t) => (
+          <Health key={t.id} ok={t.health.ok} label={s.tidarrInstances.length > 1 ? `tidarr · ${t.name}` : 'tidarr'} message={t.health.message} />
+        ))}
         <Health ok={s.navidrome.ok} label="Navidrome" message={s.navidrome.message} />
       </div>
       <div className="rounded-3xl bg-surface p-5">
@@ -142,8 +145,6 @@ const GROUPS: { title: string; note?: string; fields: Field[] }[] = [
     title: 'Connections',
     fields: [
       { key: 'publicUrl', label: 'Public address', hint: 'The https address people open, e.g. https://tidepool.example.com. Needed for passkeys.' },
-      { key: 'tidarrUrl', label: 'tidarr address', hint: 'How Tidepool reaches tidarr on your network.' },
-      { key: 'tidarrApiKey', label: 'tidarr API key', type: 'secret', hint: 'docker exec tidarr cat /shared/.tidarr-api-key' },
       { key: 'navidromeUrl', label: 'Navidrome address' },
       { key: 'navidromePublicUrl', label: 'Navidrome public address', hint: 'Used for the Listen buttons.' },
       { key: 'listenUrlTemplate', label: 'Listen link template', hint: 'Optional, e.g. https://music.example.com/app/#/album/{albumId}/show' },
@@ -172,6 +173,8 @@ const GROUPS: { title: string; note?: string; fields: Field[] }[] = [
   {
     title: 'Optional services',
     fields: [
+      { key: 'spotifyClientId', label: 'Spotify client ID', hint: 'Improves Spotify track links. Playlist import works without it.' },
+      { key: 'spotifyClientSecret', label: 'Spotify client secret', type: 'secret' },
       { key: 'lastfmApiKey', label: 'Last.fm API key', type: 'secret', hint: 'Lets people add their Last.fm history to their finds.' },
       { key: 'tidalClientId', label: 'TIDAL developer client ID', hint: 'Exact barcode and ISRC matching for imports and Discogs.' },
       { key: 'tidalClientSecret', label: 'TIDAL developer client secret', type: 'secret' },
@@ -204,7 +207,7 @@ function SettingsForm() {
       setBusy(false);
     }
   };
-  const test = async (svc: 'tidarr' | 'navidrome') => {
+  const test = async (svc: 'navidrome') => {
     try {
       const r = await post<{ ok: boolean; message: string }>(`/api/admin/test/${svc}`);
       (r.ok ? toast.success : toast.error)(r.message);
@@ -214,6 +217,7 @@ function SettingsForm() {
   };
   return (
     <div className="mt-6 max-w-2xl">
+      <TidarrInstances />
       {GROUPS.map((g) => (
         <section key={g.title} className="mb-8">
           <h2 className="text-xl font-[720]">{g.title}</h2>
@@ -224,7 +228,7 @@ function SettingsForm() {
               const v = draft[f.key];
               const lockedNote = meta.locked && (
                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink-3">
-                  <Lock className="h-3 w-3" /> Set in the container settings
+                  <Lock className="h-3 w-3" /> Forced by ADMIN_CIDRS on the container. Remove it there to edit this here.
                 </span>
               );
               if (f.type === 'bool') {
@@ -268,9 +272,6 @@ function SettingsForm() {
             })}
             {g.title === 'Connections' && (
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" onClick={() => void test('tidarr')}>
-                  Test tidarr
-                </Button>
                 <Button size="sm" onClick={() => void test('navidrome')}>
                   Test Navidrome
                 </Button>
@@ -288,9 +289,168 @@ function SettingsForm() {
   );
 }
 
+const inputCls = 'h-11 w-full rounded-2xl border border-line-strong bg-bg px-4 text-[0.95rem] outline-none focus:border-glass disabled:opacity-60';
+
+/** One tidarr: name, address, key. A blank one (no `inst`) is the “add another” form. */
+function TidarrCard({ inst, only, onDone }: { inst?: TidarrInstance; only: boolean; onDone?: () => void }) {
+  const qc = useQueryClient();
+  const initial = { name: inst?.name ?? '', url: inst?.url ?? '', apiKey: inst?.hasApiKey ? '••••••••' : '' };
+  const [draft, setDraft] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  useEffect(() => setDraft({ name: inst?.name ?? '', url: inst?.url ?? '', apiKey: inst?.hasApiKey ? '••••••••' : '' }), [inst?.name, inst?.url, inst?.hasApiKey]);
+  const dirty = !inst || draft.name !== initial.name || draft.url !== initial.url || draft.apiKey !== initial.apiKey;
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['admin-tidarr'] });
+    void qc.invalidateQueries({ queryKey: ['admin-status'] });
+    void qc.invalidateQueries({ queryKey: ['admin-users'] });
+  };
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = () =>
+    run(async () => {
+      const body = { name: draft.name, url: draft.url, ...(draft.apiKey !== '••••••••' ? { apiKey: draft.apiKey } : {}) };
+      if (inst) await put(`/api/admin/tidarr/${inst.id}`, body);
+      else await post('/api/admin/tidarr', body);
+      toast.success(inst ? 'Saved.' : `Added ${draft.name}.`);
+      refresh();
+      onDone?.();
+    });
+  const test = () =>
+    run(async () => {
+      const r = await post<{ ok: boolean; message: string }>(`/api/admin/tidarr/${inst!.id}/test`);
+      (r.ok ? toast.success : toast.error)(r.message);
+    });
+  const makeDefault = () =>
+    run(async () => {
+      await put(`/api/admin/tidarr/${inst!.id}`, { isDefault: true });
+      refresh();
+    });
+  const remove = () =>
+    run(async () => {
+      await del(`/api/admin/tidarr/${inst!.id}`);
+      toast.success(`Removed ${inst!.name}.`);
+      refresh();
+    });
+  return (
+    <div className="grid gap-3 rounded-3xl bg-surface p-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-0 flex-1 font-semibold">{inst ? inst.name : 'New tidarr'}</p>
+        {inst?.isDefault && !only && <Chip tone="glass">Default</Chip>}
+        {inst && !only && <span className="text-xs text-ink-3">{inst.isDefault ? 'Everyone not assigned elsewhere' : plural(inst.people, 'person', 'people')}</span>}
+      </div>
+      <label className="block">
+        <span className="mb-1.5 block text-sm font-semibold text-ink-2">Name</span>
+        <input value={draft.name} placeholder="e.g. Sarah’s music" onChange={(e) => setDraft({ ...draft, name: e.target.value })} className={inputCls} />
+      </label>
+      <label className="block">
+        <span className="mb-1.5 block text-sm font-semibold text-ink-2">Address</span>
+        <input value={draft.url} placeholder="http://192.168.1.10:8484" autoComplete="off" onChange={(e) => setDraft({ ...draft, url: e.target.value })} className={inputCls} />
+        <span className="mt-1 block text-xs text-ink-3">How Tidepool reaches this tidarr on your network.</span>
+      </label>
+      <label className="block">
+        <span className="mb-1.5 block text-sm font-semibold text-ink-2">API key</span>
+        <input
+          type="password"
+          value={draft.apiKey}
+          autoComplete="off"
+          onFocus={() => draft.apiKey === '••••••••' && setDraft({ ...draft, apiKey: '' })}
+          onBlur={() => inst?.hasApiKey && draft.apiKey === '' && setDraft({ ...draft, apiKey: '••••••••' })}
+          onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
+          className={inputCls}
+        />
+        <span className="mt-1 block text-xs text-ink-3">docker exec &lt;tidarr container&gt; cat /shared/.tidarr-api-key</span>
+      </label>
+      <div className="flex flex-wrap gap-2">
+        {dirty && (
+          <Button size="sm" variant="primary" loading={busy} disabled={!draft.name.trim() || !draft.url.trim()} onClick={() => void save()}>
+            {inst ? 'Save' : 'Add'}
+          </Button>
+        )}
+        {!inst && onDone && (
+          <Button size="sm" variant="ghost" onClick={onDone}>
+            Cancel
+          </Button>
+        )}
+        {inst && (
+          <Button size="sm" disabled={busy} onClick={() => void test()}>
+            Test
+          </Button>
+        )}
+        {inst && !inst.isDefault && (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void makeDefault()}>
+            Make default
+          </Button>
+        )}
+        {inst && (
+          <Button
+            size="sm"
+            variant="danger"
+            disabled={busy}
+            className="ml-auto"
+            aria-label={`Remove ${inst.name}`}
+            onClick={() => (confirmRemove ? void remove() : setConfirmRemove(true))}
+            onBlur={() => setConfirmRemove(false)}
+          >
+            <Trash2 className="h-4 w-4" /> {confirmRemove ? 'Tap again to remove' : 'Remove'}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TidarrInstances() {
+  const q = useTidarrInstances(true);
+  const [adding, setAdding] = useState(false);
+  if (q.isLoading) return <Spinner className="mx-auto my-6" />;
+  if (q.isError) return <ErrorNote error={q.error} retry={() => void q.refetch()} />;
+  const list = q.data ?? [];
+  return (
+    <section className="mb-8">
+      <h2 className="text-xl font-[720]">tidarr</h2>
+      <p className="mt-1 text-sm text-ink-2">
+        Downloads go through tidarr. Add more than one to keep separate music folders, then pick who uses which under People. Searching and previews use the default one.
+      </p>
+      <div className="mt-3 grid gap-3">
+        {list.map((inst) => (
+          <TidarrCard key={inst.id} inst={inst} only={list.length === 1} />
+        ))}
+        {(adding || list.length === 0) && <TidarrCard only={false} onDone={list.length ? () => setAdding(false) : undefined} />}
+        {!adding && list.length > 0 && (
+          <Button variant="secondary" className="justify-self-start" onClick={() => setAdding(true)}>
+            <Plus className="h-4 w-4" /> Add another tidarr
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function People({ me }: { me: Me }) {
   const q = useAdminUsers(true);
+  const tq = useTidarrInstances(true);
   const qc = useQueryClient();
+  const instances = tq.data ?? [];
+  const assign = async (userId: string, instanceId: string | null) => {
+    try {
+      await put(`/api/admin/users/${userId}/tidarr`, { instanceId });
+      void qc.invalidateQueries({ queryKey: ['admin-users'] });
+      void qc.invalidateQueries({ queryKey: ['admin-tidarr'] });
+      toast.success('Saved. New downloads go there from now on.');
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+  const defaultName = instances.find((i) => i.isDefault)?.name ?? 'default';
   if (q.isLoading) return <Spinner className="mx-auto mt-10" />;
   if (q.isError) return <ErrorNote error={q.error} />;
   return (
@@ -306,6 +466,24 @@ function People({ me }: { me: Me }) {
               {u.totpEnabled ? ', two-step on' : ''}.
             </p>
             {!u.credsValid && <p className="text-sm text-sand">Navidrome password changed. They’ll be asked to sign in again.</p>}
+            {instances.length > 1 && (
+              <label className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-2">
+                Downloads go to
+                <select
+                  value={u.tidarrInstanceId && instances.some((i) => i.id === u.tidarrInstanceId) ? u.tidarrInstanceId : ''}
+                  onChange={(e) => void assign(u.id, e.target.value || null)}
+                  aria-label={`Which tidarr ${u.name} downloads with`}
+                  className="h-9 rounded-full border border-line-strong bg-bg px-3 text-sm font-semibold text-ink outline-none focus:border-glass"
+                >
+                  <option value="">Default ({defaultName})</option>
+                  {instances.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
           <div className="flex gap-2">
             <Button size="sm" variant="ghost" onClick={async () => { await post(`/api/admin/users/${u.id}/signout`); void qc.invalidateQueries({ queryKey: ['admin-users'] }); toast.success(`Signed ${u.name} out everywhere.`); }}>

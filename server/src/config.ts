@@ -48,8 +48,14 @@ export interface StaticConfig {
   logLevel: string;
   trustProxy: string[];
   tz: string;
-  /** Values below can also be edited in Admin → Settings unless set here. */
-  env_overrides: Record<string, string>;
+  /**
+   * Old-style environment variables for settings that now live in Admin → Settings.
+   * They are copied into the database once (when the setting has never been saved) and
+   * ignored after that, so existing installs keep working after an upgrade.
+   */
+  legacyEnv: Record<string, string>;
+  /** Break-glass overrides that win over the database (only ADMIN_CIDRS, for lockouts). */
+  lockedOverrides: Record<string, string>;
   /** Dev/test knobs (not shown in the UI). */
   tidalResourcesUrl: string;
   extraAudioHosts: string[];
@@ -67,8 +73,12 @@ export interface StaticConfig {
   defaultAdminCidrs: string[];
 }
 
-/** Environment variables that seed (and lock) editable settings. */
-export const SETTING_ENV: Record<string, string> = {
+/**
+ * Environment variables from before settings moved into the app. Each one is imported into
+ * Admin → Settings on the first start that sees it, then ignored. tidarrUrl / tidarrApiKey seed
+ * the first download engine (see services/tidarrs.ts).
+ */
+export const LEGACY_SETTING_ENV: Record<string, string> = {
   publicUrl: 'PUBLIC_URL',
   tidarrUrl: 'TIDARR_URL',
   tidarrApiKey: 'TIDARR_API_KEY',
@@ -82,7 +92,6 @@ export const SETTING_ENV: Record<string, string> = {
   memberMaxTracks: 'MEMBER_MAX_TRACKS',
   memberDailyRequests: 'MEMBER_DAILY_REQUESTS',
   memberArtistNeedsApproval: 'MEMBER_ARTIST_NEEDS_APPROVAL',
-  adminCidrs: 'ADMIN_CIDRS',
   spotifyClientId: 'SPOTIFY_CLIENT_ID',
   spotifyClientSecret: 'SPOTIFY_CLIENT_SECRET',
   lastfmApiKey: 'LASTFM_API_KEY',
@@ -99,11 +108,15 @@ export function loadConfig(): StaticConfig {
   const cacheDir = path.join(configDir, 'cache');
   mkdirSync(cacheDir, { recursive: true, mode: 0o750 });
 
-  const env_overrides: Record<string, string> = {};
-  for (const [key, envName] of Object.entries(SETTING_ENV)) {
+  const legacyEnv: Record<string, string> = {};
+  for (const [key, envName] of Object.entries(LEGACY_SETTING_ENV)) {
     const v = str(envName);
-    if (v) env_overrides[key] = key.endsWith('Url') ? trimSlash(v) : v;
+    if (v) legacyEnv[key] = key.endsWith('Url') ? trimSlash(v) : v;
   }
+  // ADMIN_CIDRS stays an env override on purpose: it is how you get back in after a network
+  // change locks you out of Admin → Settings.
+  const lockedOverrides: Record<string, string> = {};
+  if (str('ADMIN_CIDRS')) lockedOverrides.adminCidrs = str('ADMIN_CIDRS');
 
   return {
     env,
@@ -116,7 +129,8 @@ export function loadConfig(): StaticConfig {
     logLevel: str('LOG_LEVEL', env === 'development' ? 'debug' : 'info'),
     trustProxy: list('TRUST_PROXY', ['loopback', 'linklocal', 'uniquelocal']),
     tz: str('TZ', Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
-    env_overrides,
+    legacyEnv,
+    lockedOverrides,
     tidalResourcesUrl: trimSlash(str('TIDAL_RESOURCES_URL', 'https://resources.tidal.com')),
     extraAudioHosts: list('EXTRA_AUDIO_HOSTS', []),
     songlinkUrl: trimSlash(str('SONGLINK_URL', 'https://api.song.link/v1-alpha.1')),

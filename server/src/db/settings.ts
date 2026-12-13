@@ -14,8 +14,6 @@ interface Def {
 
 export const SETTING_DEFS = {
   publicUrl: { kind: 'string', default: '' },
-  tidarrUrl: { kind: 'string', default: '' },
-  tidarrApiKey: { kind: 'secret', default: '' },
   navidromeUrl: { kind: 'string', default: '' },
   navidromePublicUrl: { kind: 'string', default: '' },
   listenUrlTemplate: { kind: 'string', default: '' },
@@ -60,7 +58,8 @@ function coerce(def: Def, raw: string): string | number | boolean {
 }
 
 /**
- * Settings precedence: environment variable (locked) → database → default.
+ * Settings live in the database and are edited in Admin → Settings.
+ * Precedence: break-glass override (only ADMIN_CIDRS) → database → default.
  * Secrets are sealed at rest and never returned to the browser in full.
  */
 export class Settings {
@@ -69,11 +68,45 @@ export class Settings {
 
   constructor(
     private db: Db,
-    private envOverrides: Record<string, string>,
+    private envOverrides: Record<string, string> = {},
   ) {}
 
   isLocked(key: SettingKey): boolean {
     return key in this.envOverrides;
+  }
+
+  private hasRow(key: string): boolean {
+    return !!this.db.get('SELECT 1 FROM settings WHERE key = ?', key);
+  }
+
+  /**
+   * One-time import of old-style environment variables: each value is saved only if that
+   * setting has never been saved, so the app stays the source of truth afterwards.
+   */
+  seedFromEnv(legacy: Record<string, string>): { imported: SettingKey[]; ignored: SettingKey[] } {
+    const imported: SettingKey[] = [];
+    const ignored: SettingKey[] = [];
+    const values: Partial<Record<SettingKey, string>> = {};
+    for (const [k, v] of Object.entries(legacy)) {
+      if (!(k in SETTING_DEFS)) continue;
+      const key = k as SettingKey;
+      if (this.hasRow(key)) ignored.push(key);
+      else {
+        values[key] = v;
+        imported.push(key);
+      }
+    }
+    if (imported.length) this.set(values);
+    return { imported, ignored };
+  }
+
+  /** Read and delete a stored value that is no longer a setting (for data migrations). */
+  takeRetired(key: string): string | null {
+    const row = this.db.get<{ value: string; secret: number }>('SELECT value, secret FROM settings WHERE key = ?', key);
+    if (!row) return null;
+    this.db.run('DELETE FROM settings WHERE key = ?', key);
+    const raw = row.secret ? (tryUnseal(row.value, 'settings') ?? '') : row.value;
+    return raw || null;
   }
 
   get<K extends SettingKey>(key: K): ValueOf<K> {

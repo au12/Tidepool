@@ -12,7 +12,7 @@ import { ACTIVE_REQUEST_STATUSES, artistNames } from '@tidepool/shared';
 import type { Ctx } from '../context.js';
 import { nowIso, parseJson } from '../db/index.js';
 import { uuid } from '../lib/crypto.js';
-import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound, unavailable } from '../lib/errors.js';
 import { tidalUrl } from '../integrations/tidal.js';
 import type { TidarrItem, TidarrQueueSnapshot } from '../integrations/tidarr.js';
 import type { UserRow } from '../security/sessions.js';
@@ -35,6 +35,7 @@ export interface RequestRow {
   source: RequestSource;
   meta: string | null;
   tidarr_id: string | null;
+  tidarr_instance_id: string | null;
   decided_by: string | null;
   navidrome_id: string | null;
   created_at: string;
@@ -83,24 +84,46 @@ export class RequestService {
   private active = new Map<string, RequestRef>();
   private missing = new Map<string, number>();
   private watchers = new Map<string, NodeJS.Timeout>();
-  private stopFeed: (() => void) | null = null;
+  /** One live queue feed per tidarr instance. */
+  private feeds = new Map<string, { key: string; stop: () => void }>();
+  private stopPoolWatch: (() => void) | null = null;
   private scanTimer: NodeJS.Timeout | null = null;
 
   constructor(private ctx: Ctx) {}
 
   start(): void {
     this.rebuildActive();
-    this.stopFeed = this.ctx.tidarr.subscribe(
-      (s) => this.onSnapshot(s),
-      (msg, err) => this.ctx.log.debug({ err }, msg),
-    );
+    this.syncFeeds();
+    this.stopPoolWatch = this.ctx.tidarrs.onChange(() => this.syncFeeds());
     for (const row of this.ctx.db.all<RequestRow>("SELECT * FROM requests WHERE status = 'importing'")) this.watchImport(row, 0);
   }
 
   stop(): void {
-    this.stopFeed?.();
+    this.stopPoolWatch?.();
+    for (const f of this.feeds.values()) f.stop();
+    this.feeds.clear();
     for (const t of this.watchers.values()) clearTimeout(t);
     this.watchers.clear();
+  }
+
+  /** Follow every tidarr's queue; reconnect the ones whose address or key changed. */
+  private syncFeeds(): void {
+    const pool = this.ctx.tidarrs;
+    const ids = new Set(pool.ids());
+    for (const [id, f] of this.feeds) {
+      if (!ids.has(id) || pool.connKey(id) !== f.key) {
+        f.stop();
+        this.feeds.delete(id);
+      }
+    }
+    for (const id of ids) {
+      if (this.feeds.has(id)) continue;
+      const stop = pool.client(id).subscribe(
+        (s) => this.onSnapshot(id, s),
+        (msg, err) => this.ctx.log.debug({ err, tidarr: pool.name(id) }, msg),
+      );
+      this.feeds.set(id, { key: pool.connKey(id) ?? '', stop });
+    }
   }
 
   /* -------------------------------------------------------------- lookups */
@@ -286,10 +309,13 @@ export class RequestService {
     const source = input.source ?? 'manual';
     if (!/^[\w-]{1,64}$/.test(id)) throw badRequest('Invalid id.');
 
+    // Only share a download with someone on the same tidarr: another instance saves into another folder.
+    const instanceId = this.ctx.tidarrs.forUser(user.id);
     const existing = this.ctx.db.get<RequestRow>(
-      `SELECT * FROM requests WHERE kind = ? AND tidal_id = ? AND status IN (${ACTIVE_REQUEST_STATUSES.map(() => '?').join(',')}) ORDER BY created_at LIMIT 1`,
+      `SELECT * FROM requests WHERE kind = ? AND tidal_id = ? AND tidarr_instance_id IS ? AND status IN (${ACTIVE_REQUEST_STATUSES.map(() => '?').join(',')}) ORDER BY created_at LIMIT 1`,
       kind,
       id,
+      instanceId,
       ...ACTIVE_REQUEST_STATUSES,
     );
     if (existing?.user_id === user.id) return { request: this.dto(existing), deduped: true };
@@ -317,6 +343,7 @@ export class RequestService {
       source,
       meta: JSON.stringify(meta),
       tidarr_id: null,
+      tidarr_instance_id: instanceId,
       decided_by: null,
       navidrome_id: null,
       created_at: now,
@@ -359,8 +386,8 @@ export class RequestService {
   private insert(r: RequestRow): void {
     this.ctx.db.run(
       `INSERT INTO requests (id, user_id, kind, tidal_id, title, subtitle, image, url, status, progress_current, progress_total, error, reason,
-        track_count, source, meta, tidarr_id, decided_by, navidrome_id, created_at, updated_at, dispatched_at, finished_at, completed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        track_count, source, meta, tidarr_id, tidarr_instance_id, decided_by, navidrome_id, created_at, updated_at, dispatched_at, finished_at, completed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       r.id,
       r.user_id,
       r.kind,
@@ -378,6 +405,7 @@ export class RequestService {
       r.source,
       r.meta,
       r.tidarr_id,
+      r.tidarr_instance_id,
       r.decided_by,
       r.navidrome_id,
       r.created_at,
@@ -414,16 +442,23 @@ export class RequestService {
     this.ctx.sse.toUser(row.user_id, { type: 'request', request: this.dto(row) });
   }
 
-  /** Hand the request to tidarr — unless tidarr is already working on the same item. */
+  /**
+   * Hand the request to the person's tidarr (as assigned now, so approvals and retries follow a
+   * reassignment) — unless that tidarr is already working on the same item.
+   */
   async dispatch(row: RequestRow): Promise<void> {
     try {
-      const queue = await this.ctx.tidarr.queue();
+      const instanceId = this.ctx.tidarrs.forUser(row.user_id);
+      if (!instanceId) throw unavailable('tidarr is not configured yet. An admin can set it up in Settings.');
+      if (instanceId !== row.tidarr_instance_id) this.ctx.db.run('UPDATE requests SET tidarr_instance_id = ? WHERE id = ?', instanceId, row.id);
+      const tidarr = this.ctx.tidarrs.client(instanceId);
+      const queue = await tidarr.queue();
       const inQueue = queue.find((q) => String(q.id) === row.tidal_id);
       if (inQueue && inQueue.status !== 'finished' && inQueue.status !== 'error') {
         this.update(row.id, { tidarr_id: row.tidal_id, status: mapTidarrStatus(inQueue), dispatched_at: nowIso(), error: null });
         return;
       }
-      await this.ctx.tidarr.save({
+      await tidarr.save({
         id: row.tidal_id,
         type: row.kind,
         url: row.url,
@@ -439,10 +474,11 @@ export class RequestService {
 
   /* -------------------------------------------------------------- queue feed */
 
-  onSnapshot(s: TidarrQueueSnapshot): void {
+  onSnapshot(instanceId: string, s: TidarrQueueSnapshot): void {
     const byId = new Map(s.items.map((i) => [String(i.id), i]));
     const rows = this.ctx.db.all<RequestRow>(
-      `SELECT * FROM requests WHERE tidarr_id IS NOT NULL AND status IN (${IN_FLIGHT.map(() => '?').join(',')})`,
+      `SELECT * FROM requests WHERE tidarr_instance_id = ? AND tidarr_id IS NOT NULL AND status IN (${IN_FLIGHT.map(() => '?').join(',')})`,
+      instanceId,
       ...IN_FLIGHT,
     );
     for (const row of rows) {
@@ -549,9 +585,10 @@ export class RequestService {
     const updated = this.update(row.id, { status: 'available', completed_at: nowIso(), navidrome_id: navidromeId, reason: note, error: null });
     // Everyone who joined this download is done too.
     const siblings = this.ctx.db.all<RequestRow>(
-      "SELECT * FROM requests WHERE kind = ? AND tidal_id = ? AND id != ? AND status = 'importing'",
+      "SELECT * FROM requests WHERE kind = ? AND tidal_id = ? AND tidarr_instance_id IS ? AND id != ? AND status = 'importing'",
       row.kind,
       row.tidal_id,
+      row.tidarr_instance_id,
       row.id,
     );
     for (const s of [updated ?? row, ...siblings]) {
@@ -613,13 +650,14 @@ export class RequestService {
     if (!row) throw notFound('Request not found.');
     if (row.user_id !== user.id && !user.is_admin) throw forbidden();
     if (!['pending_approval', 'queued'].includes(row.status)) throw conflict('It’s already downloading — it can’t be canceled now.');
-    if (row.status === 'queued' && row.tidarr_id) {
+    if (row.status === 'queued' && row.tidarr_id && row.tidarr_instance_id) {
       const others = this.ctx.db.get<{ n: number }>(
-        "SELECT COUNT(*) AS n FROM requests WHERE tidarr_id = ? AND id != ? AND status IN ('queued','downloading','processing')",
+        "SELECT COUNT(*) AS n FROM requests WHERE tidarr_id = ? AND tidarr_instance_id = ? AND id != ? AND status IN ('queued','downloading','processing')",
         row.tidarr_id,
+        row.tidarr_instance_id,
         row.id,
       )?.n;
-      if (!others) await this.ctx.tidarr.remove(row.tidarr_id).catch(() => {});
+      if (!others) await this.ctx.tidarrs.client(row.tidarr_instance_id).remove(row.tidarr_id).catch(() => {});
     }
     this.ctx.audit.log({ userId: user.id, username: user.username, action: 'request.cancel', detail: { id, title: row.title } });
     this.update(id, { status: 'canceled' });

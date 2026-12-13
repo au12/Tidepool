@@ -50,6 +50,11 @@ export class TidarrClient {
 
   constructor(private conn: () => TidarrConn) {}
 
+  /** Forget cached tidarr details (after its address or key changes). */
+  reset(): void {
+    this.settingsCache.clear();
+  }
+
   get configured(): boolean {
     const c = this.conn();
     return !!c.url;

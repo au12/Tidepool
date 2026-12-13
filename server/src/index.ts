@@ -1,4 +1,4 @@
-import { loadConfig, VERSION } from './config.js';
+import { LEGACY_SETTING_ENV, loadConfig, VERSION } from './config.js';
 import type { Ctx } from './context.js';
 import { Db } from './db/index.js';
 import { Settings } from './db/settings.js';
@@ -10,7 +10,7 @@ import { Audit } from './security/audit.js';
 import { Sessions } from './security/sessions.js';
 import { LoginThrottle } from './security/throttle.js';
 import { adminCidrs } from './security/guards.js';
-import { TidarrClient } from './integrations/tidarr.js';
+import { TidarrPool } from './services/tidarrs.js';
 import { TidalCatalog } from './integrations/tidal.js';
 import { NavidromeClient } from './integrations/navidrome.js';
 import { UserService } from './services/users.js';
@@ -34,8 +34,11 @@ async function main(): Promise<void> {
   const cfg = loadConfig();
   initSecretKey(cfg.configDir);
   const db = new Db(cfg.dbPath);
-  const settings = new Settings(db, cfg.env_overrides);
+  const settings = new Settings(db, cfg.lockedOverrides);
   const app = createFastify(cfg);
+  const seeded = settings.seedFromEnv(cfg.legacyEnv);
+  const tidarrs = new TidarrPool(db);
+  const tidarrSeed = tidarrs.bootstrap(settings, cfg.legacyEnv);
 
   const ctx = {} as Ctx;
   Object.assign(ctx, {
@@ -52,9 +55,10 @@ async function main(): Promise<void> {
     adminCidrs: () => adminCidrs(settings.get('adminCidrs'), cfg.defaultAdminCidrs),
   } satisfies Partial<Ctx>);
 
-  const tidarr = new TidarrClient(() => ({ url: settings.get('tidarrUrl'), apiKey: settings.get('tidarrApiKey') }));
+  const tidarr = tidarrs.catalog;
   Object.assign(ctx, {
     tidarr,
+    tidarrs,
     tidal: new TidalCatalog(tidarr),
     navidrome: new NavidromeClient(() => settings.get('navidromeUrl')),
   } satisfies Partial<Ctx>);
@@ -79,9 +83,13 @@ async function main(): Promise<void> {
   ctx.push.init();
   ctx.sessions.purgeExpired();
   ctx.imports.recover();
-  settings.onChange((keys) => {
-    if (keys.some((k) => k.startsWith('tidarr'))) ctx.tidal.clear();
-  });
+  tidarrs.onChange(() => ctx.tidal.clear());
+
+  const legacyNames = (keys: string[]) => keys.map((k) => LEGACY_SETTING_ENV[k]).filter(Boolean);
+  const imported = [...legacyNames(seeded.imported), ...(tidarrSeed.imported ? ['TIDARR_URL'] : [])];
+  const ignored = [...legacyNames(seeded.ignored), ...(tidarrSeed.ignoredEnv ? ['TIDARR_URL', 'TIDARR_API_KEY'] : [])];
+  if (imported.length) app.log.info({ variables: imported }, 'Copied these container variables into Admin → Settings. You can remove them from the container now.');
+  if (ignored.length) app.log.warn({ variables: ignored }, 'These container variables are ignored: the values in Admin → Settings are used instead. Remove them from the container.');
 
   await configureApp(app, ctx);
   registerJobs(ctx);
@@ -106,7 +114,7 @@ async function main(): Promise<void> {
   app.log.info(
     {
       version: VERSION,
-      tidarr: tidarr.configured ? 'configured' : 'not configured',
+      tidarr: tidarrs.configured ? `${tidarrs.ids().length} configured` : 'not configured',
       navidrome: ctx.navidrome.configured ? 'configured' : 'not configured',
       publicUrl: settings.get('publicUrl') || '(unset — passkeys disabled)',
     },

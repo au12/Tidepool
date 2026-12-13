@@ -40,6 +40,7 @@ It's built for the people in your house who just want to find music, not manage 
 
 **Get**
 - One tap to get a song, album or playlist. Downloads go to tidarr, Tidepool watches them through to Navidrome and gives you a Listen button when they land.
+- More than one tidarr: give someone their own tidarr (and music folder) so their downloads stay out of your library.
 - Guardrails for family members: very large requests and whole discographies wait for an admin to approve (approve from your phone, anywhere).
 - Duplicate-safe: asking for something already in the library or already on its way just joins it.
 
@@ -60,14 +61,15 @@ It's built for the people in your house who just want to find music, not manage 
    ```
    https://raw.githubusercontent.com/au12/Tidepool/main/unraid/tidepool.xml
    ```
-2. Fill in **tidarr URL**, **tidarr API key** and **Navidrome URL**. Get tidarr's key with:
+2. Pick the port and the appdata folder, then Apply. That's all the template asks for.
+3. Open the web UI from your home network. The first time, Tidepool asks where Navidrome is (for example `http://192.168.1.10:4533`).
+4. Sign in with your Navidrome admin account. You'll be asked to set up two-step sign-in, which you can only do from your home network.
+5. Open **Admin, Settings** and add your tidarr (address and API key), plus your **Public address** (the https address you'll use, like `https://music.example.com`; passkeys and notifications need it). Get tidarr's key with:
    ```sh
    docker exec tidarr cat /shared/.tidarr-api-key
    ```
-3. Set **Public URL** to the https address you'll use (for example `https://music.example.com`). Passkeys and notifications need it.
-4. Apply, open the web UI, and sign in with your Navidrome admin account. You'll be asked to set up two-step sign-in, which you can only do from your home network.
 
-You can also leave the integration fields empty and fill them in under **Admin, Server** after you sign in. Anything set in the template shows as locked in the app.
+Settings are saved in the database under `/config`, so they survive updates and you never have to edit the container to change them.
 
 > The image is `ghcr.io/au12/tidepool:latest` (amd64 and arm64). If the package is private on GitHub, make it public under the package settings or log Unraid in to GHCR.
 
@@ -82,10 +84,6 @@ services:
     ports: ["8433:8433"]
     volumes: ["./tidepool:/config"]
     environment:
-      PUBLIC_URL: https://music.example.com
-      TIDARR_URL: http://tidarr:8484
-      TIDARR_API_KEY: your-tidarr-key
-      NAVIDROME_URL: http://navidrome:4533
       TZ: America/New_York
     read_only: true
     tmpfs: ["/tmp:size=64m"]
@@ -125,26 +123,34 @@ The apps sign in to Tidepool (two-step sign-in rules still apply) and stream thr
 
 **Quality options and Navidrome.** "Original" always works. The converted formats use Navidrome's transcoding, which needs ffmpeg (included in the official image). Navidrome ships with MP3 and Opus entries (recent versions add AAC). Add any that are missing under Settings, Transcoding in Navidrome; for FLAC use target format `flac` and a command like `ffmpeg -i %s -ss %t -map 0:a:0 -v 0 -c:a flac -f flac -`. If a format isn't set up there, choose Original instead.
 
-## Settings reference
+## Settings
 
-All of these can also be set in the app under **Admin, Server**.
+Everything is set in the app under **Admin, Settings**, from your home network: Navidrome and tidarr addresses, the public address, Listen links, guardrails for family members, admin networks, preview quality, and the optional Spotify, Last.fm, TIDAL and Discogs keys.
+
+### More than one tidarr
+
+Tidepool can send downloads to several tidarr instances. Each tidarr usually saves into its own music folder, so one person's downloads don't fill up someone else's library.
+
+1. Run another tidarr container with its own download folder.
+2. In **Admin, Settings**, tap **Add another tidarr** and give it a name, its address and its API key. Tap **Test** to check it.
+3. In **Admin, People**, choose where each person's downloads go. Anyone you don't choose for uses the **default** tidarr, which also handles searching and previews.
+
+A download that someone else already asked for is only shared when you're both on the same tidarr. A tidarr can't be removed while it still has downloads going.
+
+### Container settings
+
+Only the things the container needs before the app starts:
 
 | Variable | What it's for |
 | --- | --- |
-| `PUBLIC_URL` | The https address people use. Needed for passkeys and push. |
-| `TIDARR_URL`, `TIDARR_API_KEY` | Where tidarr is and its API key. |
-| `NAVIDROME_URL` | Where Navidrome is. People sign in with their Navidrome accounts. |
-| `NAVIDROME_PUBLIC_URL` | The Navidrome address Listen buttons open. |
-| `NAVIDROME_LISTEN_URL_TEMPLATE` | Send Listen somewhere else, like Feishin: `https://feishin.example.com/library/albums/{albumId}` |
-| `NAVIDROME_SERVICE_USER`, `NAVIDROME_SERVICE_PASSWORD` | Optional account used for background library syncs. Otherwise the most recent admin's saved sign-in is used. |
-| `MEMBER_MAX_TRACKS`, `MEMBER_DAILY_REQUESTS`, `MEMBER_ARTIST_NEEDS_APPROVAL` | Guardrails for non-admins. |
-| `ADMIN_CIDRS` | Networks allowed to change settings. Defaults to private ranges. |
-| `TRUST_PROXY` | Proxies whose `X-Forwarded-For` is trusted. |
-| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | Optional, for Spotify track links. Playlist import works without them. |
-| `LASTFM_API_KEY` | Optional, so people can tune picks with Last.fm. ListenBrainz needs no key. |
-| `TIDAL_CLIENT_ID`, `TIDAL_CLIENT_SECRET` | Optional TIDAL developer app for faster, exact ISRC and barcode matching. |
-| `DISCOGS_USER_AGENT` | Optional custom user agent for Discogs. |
-| `PUID`, `PGID`, `TZ`, `LOG_LEVEL` | The usual. Defaults: 99, 100, UTC, info. |
+| `TZ` | Time zone for daily picks and the weekly digest. Default UTC. |
+| `PUID`, `PGID` | User and group the app runs as. Defaults: 99, 100. |
+| `LOG_LEVEL` | `debug`, `info`, `warn` or `error`. Default info. |
+| `TRUST_PROXY` | Proxies whose `X-Forwarded-For` is trusted. Defaults to loopback and private ranges. |
+| `SECRET_KEY` | Optional. Encryption key for secrets at rest. By default one is generated in `/config/secret.key`. |
+| `ADMIN_CIDRS` | Emergency only. If a network change locks you out of Admin, Settings, set this to your network (for example `192.168.1.0/24`), fix the setting in the app, then remove it. |
+
+**Upgrading from an older version?** Variables like `TIDARR_URL`, `NAVIDROME_URL` or `PUBLIC_URL` are copied into Admin, Settings the first time the new version starts (your old `TIDARR_URL` becomes the first tidarr). After that they're ignored, and the log tells you which ones you can delete from the container.
 
 Good to know:
 - Spotify playlist import reads the public embed, so very long playlists import their first 100 or so songs.
@@ -161,6 +167,8 @@ npm run dev:web      # Vite on :5173
 ```
 
 Mock sign-ins: `adam` / `tidepool` (admin) and `sarah` / `tidepool`. The mock catalog, artists and cover art are all made up.
+
+`dev/mock.env` still uses the old variables on purpose, so a fresh dev database shows the one-time import. The mock also runs a second tidarr at `http://localhost:9400/tidarr2` (API key `mock-tidarr2-key`) for trying more than one.
 
 `python3 dev/scripts/screens.py` takes the screenshots in this README.
 
