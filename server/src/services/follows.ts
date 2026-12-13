@@ -85,7 +85,7 @@ export class FollowService {
           known.add(album.id);
           const user = this.ctx.users.get(f.user_id);
           if (!user) continue;
-          const inLib = this.ctx.library.albumStatus(album).state === 'full';
+          const inLib = this.ctx.library.withUser(user.id, () => this.ctx.library.albumStatus(album).state === 'full');
           if (f.auto_grab && !inLib) {
             try {
               await this.ctx.requests.create(user, { kind: 'album', id: album.id, source: 'follow' });

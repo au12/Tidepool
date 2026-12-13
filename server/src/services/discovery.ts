@@ -168,7 +168,7 @@ export class DiscoveryService {
   async generate(user: UserRow): Promise<void> {
     const existing = this.generating.get(user.id);
     if (existing) return existing;
-    const p = this.doGenerate(user).finally(() => this.generating.delete(user.id));
+    const p = this.ctx.library.withUser(user.id, () => this.doGenerate(user)).finally(() => this.generating.delete(user.id));
     this.generating.set(user.id, p);
     return p;
   }

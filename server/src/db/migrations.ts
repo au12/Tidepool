@@ -330,4 +330,9 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE requests ADD COLUMN tidarr_instance_id TEXT;  -- where it was (or will be) downloaded
   CREATE INDEX requests_instance ON requests(tidarr_instance_id, status);
   `,
+  /* 4: Navidrome libraries, so "in your library" only counts music each person can see */ `
+  ALTER TABLE library_tracks ADD COLUMN library_id INTEGER;  -- Navidrome library (music folder) id; NULL = unknown
+  CREATE INDEX lt_library ON library_tracks(library_id);
+  ALTER TABLE users ADD COLUMN library_ids TEXT;             -- JSON array of library ids they can see; NULL = unknown (all)
+  `,
 ];

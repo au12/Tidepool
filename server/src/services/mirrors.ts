@@ -118,6 +118,12 @@ export class MirrorService {
 
   /** Push the current matches into the Navidrome playlist. Creates it on first sync. */
   async sync(id: string, refreshSource = false): Promise<void> {
+    const owner = this.ctx.db.get<{ user_id: string }>('SELECT user_id FROM mirrors WHERE id = ?', id)?.user_id;
+    if (!owner) return;
+    return this.ctx.library.withUser(owner, () => this.syncOwned(id, refreshSource));
+  }
+
+  private async syncOwned(id: string, refreshSource: boolean): Promise<void> {
     const r = this.ctx.db.get<MirrorRow>('SELECT * FROM mirrors WHERE id = ?', id);
     if (!r) return;
     const user = this.ctx.users.get(r.user_id);

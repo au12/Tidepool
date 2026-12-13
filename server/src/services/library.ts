@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Album, Artist, LibraryStatus, Track } from '@tidepool/shared';
 import type { Ctx } from '../context.js';
 import { nowIso } from '../db/index.js';
@@ -14,6 +15,20 @@ interface LtRow {
 }
 
 const PAGE = 500;
+
+/**
+ * Whose library a lookup is for. Set per request (from the signed-in person) and around
+ * per-person background work, so "in your library" only counts Navidrome libraries that
+ * person can see. No scope means everything.
+ */
+export const libraryScope = new AsyncLocalStorage<{ userId: string | null }>();
+
+/** SQL filter for a set of library ids; songs with an unknown library always count. */
+function libFilter(libs: number[] | null, col = 'library_id'): { sql: string; params: number[] } {
+  if (!libs) return { sql: '', params: [] };
+  if (!libs.length) return { sql: ` AND ${col} IS NULL`, params: [] };
+  return { sql: ` AND (${col} IS NULL OR ${col} IN (${libs.map(() => '?').join(',')}))`, params: libs };
+}
 
 /**
  * Local mirror of the Navidrome library, used to badge Tidal results as
@@ -41,7 +56,67 @@ export class LibraryService {
     };
   }
 
-  private upsertSongs(songs: NdSong[], seenAt: string): void {
+  /** Run `fn` with lookups scoped to what this person can see in Navidrome. */
+  withUser<T>(userId: string, fn: () => T): T {
+    return libraryScope.run({ userId }, fn);
+  }
+
+  /** Library ids the current person can see, or null for all. */
+  private scope(): number[] | null {
+    const userId = libraryScope.getStore()?.userId;
+    if (!userId) return null;
+    const raw = this.ctx.db.get<{ library_ids: string | null }>('SELECT library_ids FROM users WHERE id = ?', userId)?.library_ids;
+    if (!raw) return null;
+    try {
+      const ids = JSON.parse(raw) as unknown;
+      return Array.isArray(ids) ? ids.map(Number).filter(Number.isFinite) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Navidrome libraries, as last seen by the service account. One entry (or none) means a single library. */
+  folders(): { id: number; name: string }[] {
+    return this.ctx.kv.get<{ id: number; name: string }[]>('library:folders') ?? [];
+  }
+
+  private async loadFolders(creds: NonNullable<ReturnType<Ctx['users']['serviceCreds']>>): Promise<{ id: number; name: string }[]> {
+    try {
+      const f = await this.ctx.navidrome.musicFolders(creds);
+      this.ctx.kv.set('library:folders', f);
+      return f;
+    } catch (err) {
+      this.ctx.log.debug({ err }, 'getMusicFolders failed; treating Navidrome as one library');
+      return this.folders();
+    }
+  }
+
+  /** Library ids to query one by one (undefined = no filter, for a single library). */
+  private folderPasses(): (number | undefined)[] {
+    const f = this.folders();
+    return f.length > 1 ? f.map((x) => x.id) : [undefined];
+  }
+
+  private libraryIdFor(pass: number | undefined): number | null {
+    if (pass !== undefined) return pass;
+    const f = this.folders();
+    return f.length === 1 ? f[0]!.id : null;
+  }
+
+  /** Remember which libraries a person can see, using their own Navidrome sign-in. */
+  async refreshUserLibraries(userId: string): Promise<void> {
+    const user = this.ctx.users.get(userId);
+    const creds = user && this.ctx.users.creds(user);
+    if (!creds) return;
+    try {
+      const ids = (await this.ctx.navidrome.musicFolders(creds)).map((f) => f.id).sort((a, b) => a - b);
+      this.ctx.db.run('UPDATE users SET library_ids = ? WHERE id = ?', JSON.stringify(ids), userId);
+    } catch (err) {
+      this.ctx.log.debug({ err, user: user?.username }, 'could not read the libraries this person can see');
+    }
+  }
+
+  private upsertSongs(songs: NdSong[], seenAt: string, libraryId: number | null): void {
     const db = this.ctx.db;
     db.tx(() => {
       for (const s of songs) {
@@ -49,13 +124,14 @@ export class LibraryService {
         const isrc = (s.isrc ?? []).map(normIsrc).filter(Boolean).join(',') || null;
         db.run(
           `INSERT INTO library_tracks (id, title, artist, album, album_artist, album_id, artist_id, duration, track_no, disc_no, year, isrc, mbid,
-             n_title, n_artist, n_album, n_album_artist, seen_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             n_title, n_artist, n_album, n_album_artist, seen_at, library_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET title = excluded.title, artist = excluded.artist, album = excluded.album,
              album_artist = excluded.album_artist, album_id = excluded.album_id, artist_id = excluded.artist_id,
              duration = excluded.duration, track_no = excluded.track_no, disc_no = excluded.disc_no, year = excluded.year,
              isrc = excluded.isrc, mbid = excluded.mbid, n_title = excluded.n_title, n_artist = excluded.n_artist,
-             n_album = excluded.n_album, n_album_artist = excluded.n_album_artist, seen_at = excluded.seen_at`,
+             n_album = excluded.n_album, n_album_artist = excluded.n_album_artist, seen_at = excluded.seen_at,
+             library_id = COALESCE(excluded.library_id, library_tracks.library_id)`,
           s.id,
           s.title,
           s.artist ?? null,
@@ -74,6 +150,7 @@ export class LibraryService {
           normText(s.album),
           normArtist(albumArtist),
           seenAt,
+          libraryId,
         );
       }
     });
@@ -110,14 +187,19 @@ export class LibraryService {
     const started = nowIso();
     let total = 0;
     try {
-      for (let offset = 0; ; offset += PAGE) {
-        const songs = await this.ctx.navidrome.searchSongs(creds, '""', PAGE, offset);
-        if (songs.length === 0) break;
-        this.upsertSongs(songs, started);
-        total += songs.length;
-        this.syncProgress = total;
-        if (songs.length < PAGE) break;
+      await this.loadFolders(creds);
+      for (const pass of this.folderPasses()) {
+        const libraryId = this.libraryIdFor(pass);
+        for (let offset = 0; ; offset += PAGE) {
+          const songs = await this.ctx.navidrome.searchSongs(creds, '""', PAGE, offset, pass);
+          if (songs.length === 0) break;
+          this.upsertSongs(songs, started, libraryId);
+          total += songs.length;
+          this.syncProgress = total;
+          if (songs.length < PAGE) break;
+        }
       }
+      for (const u of this.ctx.db.all<{ id: string }>('SELECT id FROM users WHERE creds_valid = 1')) await this.refreshUserLibraries(u.id);
       // Only prune when the sync clearly succeeded (protects against a transient empty response)
       if (total > 0) this.ctx.db.run('DELETE FROM library_tracks WHERE seen_at < ?', started);
       this.rebuildArtists();
@@ -136,14 +218,16 @@ export class LibraryService {
     let n = 0;
     const seen = nowIso();
     for (const q of [...new Set(queries.map((s) => s.trim()).filter(Boolean))].slice(0, 6)) {
-      try {
-        const r = await this.ctx.navidrome.search(creds, q, { song: 200, album: 0, artist: 0 });
-        if (r.songs.length) {
-          this.upsertSongs(r.songs, seen);
-          n += r.songs.length;
+      for (const pass of this.folderPasses()) {
+        try {
+          const r = await this.ctx.navidrome.search(creds, q, { song: 200, album: 0, artist: 0 }, pass);
+          if (r.songs.length) {
+            this.upsertSongs(r.songs, seen, this.libraryIdFor(pass));
+            n += r.songs.length;
+          }
+        } catch (err) {
+          this.ctx.log.debug({ err, q }, 'library refresh query failed');
         }
-      } catch (err) {
-        this.ctx.log.debug({ err, q }, 'library refresh query failed');
       }
     }
     if (n) this.rebuildArtists();
@@ -162,14 +246,16 @@ export class LibraryService {
     for (const t of tracks.slice(0, max)) {
       const q = `${t.artists[0]?.name ?? ''} ${t.title}`.replace(/[()[\]"]/g, ' ').replace(/\s+/g, ' ').trim();
       if (!q) continue;
-      try {
-        const songs = await this.ctx.navidrome.searchSongs(creds, q, 10, 0);
-        if (songs.length) {
-          this.upsertSongs(songs, seen);
-          n += songs.length;
+      for (const pass of this.folderPasses()) {
+        try {
+          const songs = await this.ctx.navidrome.searchSongs(creds, q, 10, 0, pass);
+          if (songs.length) {
+            this.upsertSongs(songs, seen, this.libraryIdFor(pass));
+            n += songs.length;
+          }
+        } catch (err) {
+          this.ctx.log.debug({ err, q }, 'library track refresh failed');
         }
-      } catch (err) {
-        this.ctx.log.debug({ err, q }, 'library track refresh failed');
       }
     }
     if (n) this.rebuildArtists();
@@ -184,12 +270,14 @@ export class LibraryService {
     const artists = t.artists.map((a) => normArtist(a.name)).filter(Boolean);
     if (artists.length === 0) return [];
     const placeholders = artists.map(() => '?').join(',');
+    const lib = libFilter(this.scope());
     return this.ctx.db.all<LtRow>(
       `SELECT id, album_id, duration, n_title, n_album, isrc FROM library_tracks
-       WHERE n_title = ? AND (n_artist IN (${placeholders}) OR n_album_artist IN (${placeholders})) LIMIT 25`,
+       WHERE n_title = ? AND (n_artist IN (${placeholders}) OR n_album_artist IN (${placeholders}))${lib.sql} LIMIT 25`,
       nTitle,
       ...artists,
       ...artists,
+      ...lib.params,
     );
   }
 
@@ -197,12 +285,14 @@ export class LibraryService {
   findSong(t: Pick<Track, 'title' | 'artists' | 'duration' | 'isrc' | 'version'>): string | null {
     const isrc = normIsrc(t.isrc);
     if (isrc) {
+      const lib = libFilter(this.scope());
       const hit = this.ctx.db.get<{ id: string }>(
-        "SELECT id FROM library_tracks WHERE isrc = ? OR isrc LIKE ? OR isrc LIKE ? OR isrc LIKE ? LIMIT 1",
+        `SELECT id FROM library_tracks WHERE (isrc = ? OR isrc LIKE ? OR isrc LIKE ? OR isrc LIKE ?)${lib.sql} LIMIT 1`,
         isrc,
         `${isrc},%`,
         `%,${isrc}`,
         `%,${isrc},%`,
+        ...lib.params,
       );
       if (hit) return hit.id;
     }
@@ -226,13 +316,15 @@ export class LibraryService {
     const artists = a.artists.map((x) => normArtist(x.name)).filter(Boolean);
     if (!artists.length) return { state: 'none' };
     const ph = artists.map(() => '?').join(',');
+    const lib = libFilter(this.scope());
     const rows = this.ctx.db.all<{ album_id: string; n: number }>(
       `SELECT album_id, COUNT(DISTINCT n_title) AS n FROM library_tracks
-       WHERE n_album = ? AND (n_album_artist IN (${ph}) OR n_artist IN (${ph}))
+       WHERE n_album = ? AND (n_album_artist IN (${ph}) OR n_artist IN (${ph}))${lib.sql}
        GROUP BY album_id ORDER BY n DESC LIMIT 3`,
       nAlbum,
       ...artists,
       ...artists,
+      ...lib.params,
     );
     if (!rows.length) return { state: 'none' };
     const have = rows.reduce((sum, r) => sum + r.n, 0);
@@ -243,6 +335,20 @@ export class LibraryService {
   }
 
   artistStatus(a: Artist): LibraryStatus {
+    const libs = this.scope();
+    if (libs) {
+      const n = normArtist(a.name);
+      const lib = libFilter(libs);
+      const r = this.ctx.db.get<{ albums: number; navidrome_id: string | null }>(
+        `SELECT COUNT(DISTINCT album_id) AS albums, MAX(artist_id) AS navidrome_id FROM library_tracks
+         WHERE (n_album_artist = ? OR n_artist = ?)${lib.sql}`,
+        n,
+        n,
+        ...lib.params,
+      );
+      if (!r || r.albums === 0) return { state: 'none' };
+      return { state: 'full', have: r.albums, navidromeId: r.navidrome_id ?? undefined };
+    }
     const row = this.ctx.db.get<{ albums: number; navidrome_id: string | null }>(
       'SELECT albums, navidrome_id FROM library_artists WHERE n_name = ?',
       normArtist(a.name),
@@ -268,6 +374,7 @@ export class LibraryService {
   }
 
   hasArtist(name: string): boolean {
+    if (this.scope()) return this.artistStatus({ name } as Artist).state !== 'none';
     return !!this.ctx.db.get('SELECT 1 FROM library_artists WHERE n_name = ?', normArtist(name));
   }
 }
