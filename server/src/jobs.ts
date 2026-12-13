@@ -63,6 +63,11 @@ export function registerJobs(ctx: Ctx): void {
     await ctx.mirrors.refreshAll();
   });
 
+  // Downloads for "add to my playlist" land over minutes to hours; keep checking until done.
+  s.add('playlist-appends', '*/10 * * * *', async () => {
+    await ctx.appends.syncWaiting();
+  }, { runOnStart: true, startDelayMs: 90_000 });
+
   s.add('digest', '5 * * * *', async () => {
     await runDigest(ctx);
   });

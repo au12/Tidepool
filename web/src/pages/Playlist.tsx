@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, ListMusic, RefreshCw } from 'lucide-react';
 import type { MirrorInfo, PlaylistDetail, Track } from '@tidepool/shared';
+import { AddToPlaylistButton, AppendStatus } from '../components/AddToPlaylist';
 import { DetailHero } from '../components/DetailHero';
 import { GetButton } from '../components/GetButton';
 import { PlayButton } from '../components/PlayButton';
@@ -63,6 +64,14 @@ function MirrorButton({ detail }: { detail: PlaylistDetail }) {
 export function Playlist() {
   const { id = '' } = useParams();
   const q = usePlaylist(id);
+  const waiting = !!q.data?.appends?.some((a) => a.status === 'waiting');
+  const refetch = q.refetch;
+  // Songs join the chosen playlist as downloads land; keep the status line fresh meanwhile.
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(() => void refetch(), 20_000);
+    return () => clearInterval(t);
+  }, [waiting, refetch]);
   if (q.isLoading) return <div className="skeleton mx-auto mt-12 aspect-square w-64 rounded-[1.1rem]" />;
   if (q.isError || !q.data) return <ErrorNote error={q.error} retry={() => void q.refetch()} />;
   const { playlist: p, tracks } = q.data;
@@ -78,9 +87,11 @@ export function Playlist() {
             <PlayButton track={tracks.find((t) => t.streamable)} queue={tracks} context={p.title} size="lg" label={`Play ${p.title}`} />
             <GetButton kind="playlist" id={p.id} req={p.req} />
             <MirrorButton detail={q.data} />
+            <AddToPlaylistButton detail={q.data} />
           </>
         }
       >
+        <AppendStatus appends={q.data.appends} onChange={() => void refetch()} />
         {p.description && <p className="mx-auto mt-3 line-clamp-3 max-w-[60ch] text-ink-2 md:mx-0">{p.description}</p>}
         <Coverage tracks={tracks} />
       </DetailHero>

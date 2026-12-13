@@ -57,6 +57,30 @@ export function registerLibraryRoutes(app: FastifyInstance, ctx: Ctx): void {
     return { ok: true };
   });
 
+  /* add a Tidal playlist's songs to an existing Navidrome playlist */
+  app.get('/api/navidrome/playlists', async (req) => ctx.appends.navidromePlaylists(requireUser(req).user));
+
+  app.get('/api/appends', async (req) => ctx.appends.list(requireUser(req).user.id));
+
+  app.get<{ Params: { id: string } }>('/api/appends/:id', async (req) => ctx.appends.get(requireUser(req).user, req.params.id));
+
+  app.post('/api/appends', { config: { rateLimit: { max: 20, timeWindow: '10 minutes' } } }, async (req, reply) => {
+    const auth = requireUser(req);
+    const body = parse(
+      z.object({ playlistId: z.string().regex(/^[\w-]{1,64}$/), navidromePlaylistId: z.string().regex(/^[\w-]{1,64}$/) }).strict(),
+      req.body,
+    );
+    reply.code(201);
+    return ctx.appends.start(auth.user, body.playlistId, body.navidromePlaylistId);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/appends/:id/sync', async (req) => ctx.appends.retry(requireUser(req).user, req.params.id));
+
+  app.delete<{ Params: { id: string } }>('/api/appends/:id', async (req) => {
+    ctx.appends.remove(requireUser(req).user, req.params.id);
+    return { ok: true };
+  });
+
   /* Discogs collection */
   app.get('/api/collection', async (req) => ctx.collection.overview(requireUser(req).user));
 

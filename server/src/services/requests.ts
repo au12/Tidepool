@@ -52,6 +52,7 @@ interface RequestMeta {
   sample?: MatchTrack[];
   mirrorId?: string;
   importId?: string;
+  appendId?: string;
 }
 
 const IN_FLIGHT: RequestStatus[] = ['queued', 'downloading', 'processing'];
@@ -515,6 +516,8 @@ export class RequestService {
     const queries = [row.title, row.subtitle ? `${row.subtitle} ${row.title}` : ''];
     if (meta.track?.albumTitle) queries.push(meta.track.albumTitle);
     await lib.refreshFor(queries);
+    // Playlists and mixes span many albums, so searching their title finds nothing: look up the sample songs one by one.
+    if (row.kind !== 'track' && row.kind !== 'album' && meta.sample?.length) await lib.refreshTracks(meta.sample.slice(0, 20), 20);
 
     let navidromeId: string | null = null;
     let found = false;
@@ -565,6 +568,7 @@ export class RequestService {
     }
     this.ctx.sse.toAll({ type: 'library', changed: { tidalIds: [row.tidal_id] } });
     void this.ctx.mirrors.onLibraryChanged().catch(() => {});
+    void this.ctx.appends.onLibraryChanged().catch(() => {});
   }
 
   /* -------------------------------------------------------------- approvals & lifecycle */

@@ -119,6 +119,7 @@ export class CatalogService {
       playlist: this.playlists([playlist])[0]!,
       tracks: this.tracks(tracks),
       mirror: this.ctx.mirrors.find(user.id, 'tidal', id),
+      appends: this.ctx.appends.forPlaylist(user.id, id),
     };
   }
 

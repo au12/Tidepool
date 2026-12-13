@@ -18,6 +18,7 @@ import type {
   ImportSummary,
   Me,
   MirrorInfo,
+  PlaylistAppendInfo,
   MixDetail,
   PlaylistDetail,
   RequestKind,
@@ -74,6 +75,7 @@ export const useRequests = (scope: 'mine' | 'all' = 'mine') =>
 export const useSaved = () => useQuery({ queryKey: ['saved'], queryFn: () => get<Track[]>('/api/saved') });
 export const useFollows = () => useQuery({ queryKey: ['follows'], queryFn: () => get<FollowInfo[]>('/api/follows') });
 export const useMirrors = () => useQuery({ queryKey: ['mirrors'], queryFn: () => get<MirrorInfo[]>('/api/mirrors') });
+export const useAppends = () => useQuery({ queryKey: ['appends'], queryFn: () => get<PlaylistAppendInfo[]>('/api/appends') });
 export const useImports = () => useQuery({ queryKey: ['imports'], queryFn: () => get<ImportSummary[]>('/api/imports') });
 export const useImport = (id: string) =>
   useQuery({
@@ -98,7 +100,7 @@ export const useAudit = (enabled: boolean) => useQuery({ queryKey: ['audit'], qu
 /** Refetch anything that shows library badges (after a download lands). */
 export function refreshLibraryViews(qc: QueryClient = queryClient): void {
   void qc.invalidateQueries({
-    predicate: (q) => ['album', 'artist', 'playlist', 'mix', 'search', 'browse', 'foryou', 'saved', 'collection', 'mirrors'].includes(String(q.queryKey[0])),
+    predicate: (q) => ['album', 'artist', 'playlist', 'mix', 'search', 'browse', 'foryou', 'saved', 'collection', 'mirrors', 'appends'].includes(String(q.queryKey[0])),
   });
 }
 

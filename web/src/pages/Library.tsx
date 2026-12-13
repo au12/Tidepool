@@ -9,7 +9,8 @@ import { Artwork } from '../components/Artwork';
 import { GetButton } from '../components/GetButton';
 import { TrackRow } from '../components/TrackRow';
 import { Button, Chip, Empty, ErrorNote, Pills, Section, Sheet, Spinner, Switch, TextField } from '../components/ui';
-import { useCollection, useFollows, useImport, useImports, useMirrors, useRequests, useSaved } from '../lib/hooks';
+import { useAppends, useCollection, useFollows, useImport, useImports, useMirrors, useRequests, useSaved } from '../lib/hooks';
+import { appendSummary } from '../components/AddToPlaylist';
 import { del, errorMessage, get, patch, post, put } from '../lib/api';
 import { plural, relative } from '../lib/format';
 import { toast } from '../state/toast';
@@ -189,7 +190,67 @@ function Following() {
   );
 }
 
+function Appends() {
+  const q = useAppends();
+  const qc = useQueryClient();
+  const list = q.data ?? [];
+  if (!list.length) return null;
+  return (
+    <Section title="Added to your playlists">
+      <div className="grid gap-2">
+        {list.map((a) => (
+          <div key={a.id} className="flex items-center gap-3 rounded-2xl bg-surface p-3">
+            <Artwork image={a.image} size={112} className="h-14 w-14" />
+            <div className="min-w-0 flex-1">
+              <Link to={`/playlist/${a.playlistId}`} className="line-clamp-1 font-semibold hover:underline">
+                {a.title}
+              </Link>
+              <p className={`text-sm ${a.status === 'error' ? 'text-coral' : 'text-ink-2'}`}>{appendSummary(a)}</p>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Check again"
+              onClick={async () => {
+                await post(`/api/appends/${a.id}/sync`).catch((e) => toast.error(errorMessage(e)));
+                void qc.invalidateQueries({ queryKey: ['appends'] });
+              }}
+            >
+              <RefreshCw className="h-4 w-4" />
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Remove from this list"
+              onClick={async () => {
+                await del(`/api/appends/${a.id}`).catch((e) => toast.error(errorMessage(e)));
+                void qc.invalidateQueries({ queryKey: ['appends'] });
+              }}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-sm text-ink-3">Removing one here doesn’t touch your Navidrome playlist; Tidepool just stops adding to it.</p>
+    </Section>
+  );
+}
+
 function Playlists() {
+  const mirrors = useMirrors();
+  const appends = useAppends();
+  if (mirrors.isLoading || appends.isLoading) return <Spinner className="mx-auto mt-10" />;
+  const none = !mirrors.data?.length && !appends.data?.length;
+  return (
+    <>
+      {(none || !!mirrors.data?.length) && <KeptPlaylists />}
+      <Appends />
+    </>
+  );
+}
+
+function KeptPlaylists() {
   const q = useMirrors();
   const qc = useQueryClient();
   if (q.isLoading) return <Spinner className="mx-auto mt-10" />;
@@ -197,7 +258,7 @@ function Playlists() {
   if (!list.length)
     return (
       <Empty title="No playlists kept in Navidrome yet">
-        Open any Tidal playlist and choose “Keep it in Navidrome”, or import one from Spotify or Apple Music. It shows up as a real playlist in Navidrome and stays up to date.
+        Open any Tidal playlist and choose “Keep it in Navidrome” for a new playlist, or “Add to a playlist” to add its songs to one you already have. You can also import one from Spotify or Apple Music.
       </Empty>
     );
   return (

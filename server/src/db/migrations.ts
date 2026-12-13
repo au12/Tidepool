@@ -295,4 +295,25 @@ export const MIGRATIONS: string[] = [
     last_error TEXT
   );
   `,
+  /* 2: add a Tidal playlist's songs to an existing Navidrome playlist */ `
+  CREATE TABLE playlist_appends (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    tidal_playlist_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    image TEXT,
+    navidrome_playlist_id TEXT NOT NULL,
+    navidrome_playlist_name TEXT NOT NULL,
+    track_ids TEXT NOT NULL DEFAULT '[]',   -- JSON lite Tidal tracks, in playlist order
+    handled TEXT NOT NULL DEFAULT '{}',     -- JSON { tidalTrackId: 'added' | 'there' }
+    request_id TEXT,
+    status TEXT NOT NULL DEFAULT 'waiting', -- waiting | done | error
+    error TEXT,
+    created_at TEXT NOT NULL,
+    last_synced_at TEXT,
+    finished_at TEXT,
+    UNIQUE (user_id, tidal_playlist_id, navidrome_playlist_id)
+  );
+  CREATE INDEX playlist_appends_status ON playlist_appends(status);
+  `,
 ];

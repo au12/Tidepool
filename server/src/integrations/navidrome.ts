@@ -269,6 +269,13 @@ export class NavidromeClient {
     return id;
   }
 
+  /** Append songs to the end of an existing playlist (the caller must own it). */
+  async appendToPlaylist(creds: NdCreds, playlistId: string, songIds: string[]): Promise<void> {
+    for (let i = 0; i < songIds.length; i += 200) {
+      await this.call(creds, 'updatePlaylist', { playlistId, songIdToAdd: songIds.slice(i, i + 200) });
+    }
+  }
+
   async health(creds: NdCreds | null): Promise<{ ok: boolean; message: string; latencyMs: number }> {
     const start = Date.now();
     try {

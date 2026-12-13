@@ -60,6 +60,9 @@ export function connectEvents(): () => void {
         void queryClient.invalidateQueries({ queryKey: ['collection'] });
         break;
       case 'notice':
+        // Notices often follow background work (e.g. songs added to a playlist); refresh those views.
+        void queryClient.invalidateQueries({ queryKey: ['appends'] });
+        void queryClient.invalidateQueries({ queryKey: ['playlist'] });
         (e.level === 'error' ? toast.error : e.level === 'success' ? toast.success : toast.info)(e.message);
         break;
     }

@@ -82,6 +82,7 @@ const JOB_NAMES: Record<string, string> = {
   releases: 'Check for new releases',
   foryou: 'Pick everyone’s finds',
   mirrors: 'Update kept playlists',
+  'playlist-appends': 'Add songs to playlists',
   digest: 'Send weekly finds',
   housekeeping: 'Tidy up',
 };
