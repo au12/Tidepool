@@ -295,3 +295,41 @@ describe('adding a Tidal playlist to a Navidrome playlist', () => {
     expect(plan.handled).toEqual({ c: 'added' });
   });
 });
+
+describe('library scope per person', () => {
+  it('only counts Navidrome libraries the person can see', async () => {
+    const { LibraryService } = await import('../src/services/library.js');
+    const db = new Db(':memory:');
+    db.run("INSERT INTO users (id, username, name, created_at, library_ids) VALUES ('adam', 'adam', 'Adam', '2026-01-01', '[1]')");
+    db.run("INSERT INTO users (id, username, name, created_at, library_ids) VALUES ('allison', 'allison', 'Allison', '2026-01-01', '[1,2]')");
+    db.run("INSERT INTO users (id, username, name, created_at) VALUES ('old', 'old', 'Old', '2026-01-01')");
+    const add = (id: string, title: string, lib: number | null) =>
+      db.run(
+        `INSERT INTO library_tracks (id, title, artist, album, album_artist, album_id, duration, n_title, n_artist, n_album, n_album_artist, seen_at, library_id)
+         VALUES (?, ?, 'Artist', 'Album', 'Artist', ?, 200, ?, 'artist', ?, 'artist', '2026-01-01', ?)`,
+        id,
+        title,
+        `al-${title}`,
+        normText(title),
+        normText(`Album ${title}`),
+        lib,
+      );
+    add('s1', 'Shared Song', 1);
+    add('s2', 'Her Song', 2);
+    add('s3', 'Unknown Song', null);
+    const lib = new LibraryService({ db } as never);
+    const t = (title: string) => ({ title, version: null, duration: 200, isrc: null, artists: [{ id: '1', name: 'Artist' }] });
+    // No scope (background, admin views): everything
+    expect(lib.findSong(t('Her Song'))).toBe('s2');
+    lib.withUser('adam', () => {
+      expect(lib.findSong(t('Shared Song'))).toBe('s1');
+      expect(lib.findSong(t('Her Song'))).toBeNull();
+      expect(lib.findSong(t('Unknown Song'))).toBe('s3');
+    });
+    lib.withUser('allison', () => expect(lib.findSong(t('Her Song'))).toBe('s2'));
+    // Not known yet which libraries they see: everything
+    lib.withUser('old', () => expect(lib.findSong(t('Her Song'))).toBe('s2'));
+    expect(lib.withUser('adam', () => lib.artistStatus({ id: '1', name: 'Artist' } as never)).have).toBe(2);
+    expect(lib.withUser('allison', () => lib.artistStatus({ id: '1', name: 'Artist' } as never)).have).toBe(3);
+  });
+});

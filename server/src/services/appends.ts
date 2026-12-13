@@ -247,7 +247,7 @@ export class AppendService {
     if (!user) return;
     this.syncing.add(id);
     try {
-      await this.syncRow(r, user);
+      await this.ctx.library.withUser(user.id, () => this.syncRow(r, user));
     } finally {
       this.syncing.delete(id);
     }

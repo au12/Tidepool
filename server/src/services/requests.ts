@@ -545,6 +545,13 @@ export class RequestService {
   }
 
   private async checkImported(id: string, attempt: number): Promise<void> {
+    const owner = this.get(id)?.user_id;
+    if (!owner) return;
+    // Look only where the requester can see: a copy in someone else's library doesn't count.
+    return this.ctx.library.withUser(owner, () => this.checkImportedFor(id, attempt));
+  }
+
+  private async checkImportedFor(id: string, attempt: number): Promise<void> {
     const row = this.get(id);
     if (!row || row.status !== 'importing') return;
     const meta = parseJson<RequestMeta>(row.meta, {});
