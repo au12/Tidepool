@@ -64,6 +64,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: Ctx): void {
     audit(req, `login.ok.${method}`, user);
     // First sign-in after install: build the library index right away.
     if (!ctx.kv.get('library:lastSync') && !ctx.library.isSyncing) void ctx.scheduler.run('library-sync');
+    void ctx.library.refreshUserLibraries(user.id);
     const fresh = ctx.users.get(user.id)!;
     const me = ctx.users.buildMe({ user: fresh, session, via: native ? 'bearer' : 'cookie' }, req);
     return native ? { status: 'ok', me, token } : { status: 'ok', me };

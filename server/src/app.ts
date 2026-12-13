@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { libraryScope } from './services/library.js';
 import path from 'node:path';
 import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import cookie from '@fastify/cookie';
@@ -83,6 +84,11 @@ export async function configureApp(app: FastifyInstance, ctx: Ctx): Promise<void
     if (req.url.startsWith('/api/') || req.url.startsWith('/img/')) {
       req.auth = ctx.sessions.resolve(req) ?? undefined;
     }
+  });
+
+  // Scope "in your library" lookups to the Navidrome libraries this person can see.
+  app.addHook('onRequest', (req, _reply, done) => {
+    libraryScope.run({ userId: req.auth?.user.id ?? null }, done);
   });
 
   // Cross-site request defenses for anything that changes state.

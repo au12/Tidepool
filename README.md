@@ -28,7 +28,7 @@ It's built for the people in your house who just want to find music, not manage 
 ## What it does
 
 **Find**
-- Search Tidal for songs, albums, artists and playlists. Every result shows whether you already have it, have part of it, or it's on its way.
+- Search Tidal for songs, albums, artists and playlists. Every result shows whether you already have it, have part of it, or it's on its way. "Have it" only counts the Navidrome libraries you can see, so separate libraries stay separate.
 - Paste or share any Tidal, Spotify, Apple Music, YouTube Music or Deezer link and land on the matching music.
 - Browse Tidal's editorial pages, moods and genres.
 

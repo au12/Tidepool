@@ -262,16 +262,19 @@ function tidalProxy(p, qs, res) {
 }
 
 /* ------------------------------------------------------------------ Navidrome library */
+// Two Navidrome libraries, like a household that keeps one person's downloads apart:
+// 1 "Music Library" (everyone) and 2 "Second Library" (only adam). tidarr2 saves into library 2.
+const LIBRARIES = { 1: 'Music Library', 2: 'Second Library' };
 const USERS = {
-  adam: { id: 'u-adam', name: 'Adam', password: 'tidepool', isAdmin: true },
-  sarah: { id: 'u-sarah', name: 'Sarah', password: 'tidepool', isAdmin: false },
+  adam: { id: 'u-adam', name: 'Adam', password: 'tidepool', isAdmin: true, libs: [1, 2] },
+  sarah: { id: 'u-sarah', name: 'Sarah', password: 'tidepool', isAdmin: false, libs: [1] },
 };
-const library = new Map(); // tidal track id -> nd song
-function ndSong(t) {
+const library = new Map(); // "<lib>:<tidal track id>" -> nd song
+function ndSong(t, lib = 1) {
   const al = albumById.get(t.albumId);
   const ar = artistById.get(t.artistIds[0]);
   return {
-    id: `nd${t.id.toString(36)}`,
+    id: `nd${t.id.toString(36)}${lib === 1 ? '' : `l${lib}`}`,
     title: t.version ? `${t.title} (${t.version})` : t.title,
     artist: t.artistIds.map((id) => artistById.get(id).name).join(' feat. '),
     artistId: `nda${ar.id.toString(36)}`,
@@ -291,12 +294,13 @@ function ndSong(t) {
     playCount: 0,
     created: new Date().toISOString(),
     _tidal: t.id,
+    _lib: lib,
   };
 }
-function addToLibrary(trackIds) {
+function addToLibrary(trackIds, lib = 1) {
   for (const id of trackIds) {
     const t = trackById.get(id);
-    if (t && !library.has(id)) library.set(id, ndSong(t));
+    if (t && !library.has(`${lib}:${id}`)) library.set(`${lib}:${id}`, ndSong(t, lib));
   }
 }
 // Seed: ~35% of albums fully, a few partially
@@ -345,15 +349,19 @@ function albumsFrom(songs) {
   }
   return [...map.values()];
 }
-const strip = ({ _tidal, ...s }) => s;
+const strip = ({ _tidal, _lib, ...s }) => s;
 function navidromeRest(method, params, res, req) {
   const user = ndAuth(params);
   if (method === 'ping' && !params.get('u')) return ndOk(res, {});
   if (!user) return ndFail(res, 40, 'Wrong username or password');
-  const songs = [...library.values()];
+  const libs = USERS[user]?.libs ?? [1];
+  const folder = params.get('musicFolderId') ? Number(params.get('musicFolderId')) : null;
+  const songs = [...library.values()].filter((s) => libs.includes(s._lib) && (folder === null || s._lib === folder));
   switch (method) {
     case 'ping':
       return ndOk(res, {});
+    case 'getMusicFolders':
+      return ndOk(res, { musicFolders: { musicFolder: libs.map((id) => ({ id, name: LIBRARIES[id] })) } });
     case 'getUser':
       return ndOk(res, { user: { username: params.get('username'), adminRole: USERS[params.get('username')]?.isAdmin ?? false } });
     case 'search3': {
@@ -362,7 +370,7 @@ function navidromeRest(method, params, res, req) {
       const matches = q ? songs.filter((s) => words.every((w) => `${s.title} ${s.artist} ${s.album}`.toLowerCase().includes(w))) : songs;
       const off = Number(params.get('songOffset') || 0);
       const cnt = Number(params.get('songCount') ?? 20);
-      return ndOk(res, { searchResult3: { song: matches.slice(off, off + cnt).map(({ _tidal, ...s }) => s), album: albumsFrom(matches).slice(0, Number(params.get('albumCount') ?? 20)), artist: [] } });
+      return ndOk(res, { searchResult3: { song: matches.slice(off, off + cnt).map(({ _tidal, _lib, ...s }) => s), album: albumsFrom(matches).slice(0, Number(params.get('albumCount') ?? 20)), artist: [] } });
     }
     case 'getAlbumList2': {
       const type = params.get('type');
@@ -374,7 +382,7 @@ function navidromeRest(method, params, res, req) {
     }
     case 'getStarred2': {
       const ids = new Set(starred[user] ?? []);
-      return ndOk(res, { starred2: { song: songs.filter((s) => ids.has(s.id)).map(({ _tidal, ...s }) => ({ ...s, starred: new Date().toISOString() })), album: [], artist: [] } });
+      return ndOk(res, { starred2: { song: songs.filter((s) => ids.has(s.id)).map(({ _tidal, _lib, ...s }) => ({ ...s, starred: new Date().toISOString() })), album: [], artist: [] } });
     }
     case 'startScan':
       return ndOk(res, { scanStatus: { scanning: false, count: library.size } });
@@ -482,10 +490,10 @@ function navidromeRest(method, params, res, req) {
 
 /* ------------------------------------------------------------------ tidarr queues */
 // Two fake tidarrs, like a household with separate music folders: /tidarr (key mock-tidarr-key)
-// and /tidarr2 (key mock-tidarr2-key). Both land in the one mock Navidrome library.
+// and /tidarr2 (key mock-tidarr2-key), which saves into the mock's second Navidrome library.
 const TIDARRS = {
-  tidarr: { key: 'mock-tidarr-key', queue: [], sseClients: new Set(), working: false },
-  tidarr2: { key: 'mock-tidarr2-key', queue: [], sseClients: new Set(), working: false },
+  tidarr: { key: 'mock-tidarr-key', lib: 1, queue: [], sseClients: new Set(), working: false },
+  tidarr2: { key: 'mock-tidarr2-key', lib: 2, queue: [], sseClients: new Set(), working: false },
 };
 const snapshot = (t) => JSON.stringify({ items: t.queue, isPaused: false, batchCount: 0, batchResumeAt: null });
 const broadcast = (t) => {
@@ -523,7 +531,7 @@ async function work(t) {
       item.status = 'processing';
       broadcastT();
       await sleep(1200);
-      addToLibrary(ids);
+      addToLibrary(ids, t.lib);
       item.status = 'finished';
       item.loading = false;
       broadcastT();

@@ -192,9 +192,16 @@ export class NavidromeClient {
     }
   }
 
-  async searchSongs(creds: NdCreds, query: string, count: number, offset: number): Promise<NdSong[]> {
+  /** Navidrome libraries this account can see (Subsonic calls them music folders). */
+  async musicFolders(creds: NdCreds): Promise<{ id: number; name: string }[]> {
+    const r = await this.call<{ musicFolders?: { musicFolder?: { id: number | string; name?: string }[] } }>(creds, 'getMusicFolders');
+    return (r.musicFolders?.musicFolder ?? []).map((f) => ({ id: Number(f.id), name: f.name ?? String(f.id) })).filter((f) => Number.isFinite(f.id));
+  }
+
+  async searchSongs(creds: NdCreds, query: string, count: number, offset: number, musicFolderId?: number): Promise<NdSong[]> {
     const r = await this.call<{ searchResult3?: { song?: NdSong[] } }>(creds, 'search3', {
       query,
+      musicFolderId,
       songCount: count,
       songOffset: offset,
       albumCount: 0,
@@ -203,9 +210,10 @@ export class NavidromeClient {
     return r.searchResult3?.song ?? [];
   }
 
-  async search(creds: NdCreds, query: string, counts = { song: 20, album: 10, artist: 5 }) {
+  async search(creds: NdCreds, query: string, counts = { song: 20, album: 10, artist: 5 }, musicFolderId?: number) {
     const r = await this.call<{ searchResult3?: { song?: NdSong[]; album?: NdAlbum[]; artist?: NdArtist[] } }>(creds, 'search3', {
       query,
+      musicFolderId,
       songCount: counts.song,
       albumCount: counts.album,
       artistCount: counts.artist,
