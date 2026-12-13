@@ -305,6 +305,14 @@ C.albums.forEach((a, i) => {
   else if (i % 11 === 5) addToLibrary(a.trackIds.slice(0, Math.ceil(a.trackIds.length / 2)));
 });
 const playlistsNd = new Map();
+// A couple of hand-made playlists, so "Add to a playlist" has somewhere to add to.
+{
+  const seed = [...library.values()].map((s) => s.id);
+  const mk = (id, name, owner, ids) => playlistsNd.set(id, { id, name, owner, songCount: ids.length, entry: [...ids] });
+  mk('ndp-seed-1', 'Road trip', 'sarah', seed.filter((_, i) => i % 7 === 0).slice(0, 12));
+  mk('ndp-seed-2', 'Sunday morning', 'sarah', seed.filter((_, i) => i % 11 === 3).slice(0, 6));
+  mk('ndp-seed-3', 'Workout', 'adam', seed.filter((_, i) => i % 5 === 1).slice(0, 10));
+}
 const plays = { sarah: new Map(), adam: new Map() };
 [...library.values()].forEach((s, i) => {
   if (i % 4 === 0) plays.sarah.set(s.albumId, (plays.sarah.get(s.albumId) ?? 0) + 3 + (i % 7));

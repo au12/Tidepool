@@ -164,6 +164,8 @@ export interface PlaylistDetail {
   playlist: Playlist;
   tracks: Track[];
   mirror: MirrorInfo | null;
+  /** Times this person asked to add this playlist's songs to one of their Navidrome playlists. */
+  appends?: PlaylistAppendInfo[];
 }
 
 export interface MixDetail {
@@ -423,6 +425,35 @@ export interface MirrorInfo {
   lastSyncedAt: string | null;
   status: 'waiting' | 'synced' | 'error';
   error?: string | null;
+}
+
+/** A Navidrome playlist the signed-in person owns (so Tidepool can add songs to it). */
+export interface NavidromePlaylistOption {
+  id: string;
+  name: string;
+  songCount: number;
+}
+
+/**
+ * "Add this Tidal playlist's songs to my Navidrome playlist": Tidepool downloads what's
+ * missing, waits for Navidrome to pick the songs up, then appends any that aren't already in it.
+ */
+export interface PlaylistAppendInfo {
+  id: string;
+  playlistId: string; // Tidal playlist id
+  title: string;
+  image?: ImageRef | null;
+  navidromePlaylistId: string;
+  navidromePlaylistName: string;
+  trackCount: number;
+  addedCount: number;
+  alreadyThereCount: number;
+  /** Songs not in the library (yet). Once status is 'done' these couldn't be found. */
+  missingCount: number;
+  status: 'waiting' | 'done' | 'error';
+  error?: string | null;
+  createdAt: string;
+  lastSyncedAt: string | null;
 }
 
 export type CollectionStatus =

@@ -23,6 +23,7 @@ import { PushService } from './services/push.js';
 import { DiscoveryService } from './services/discovery.js';
 import { FollowService } from './services/follows.js';
 import { MirrorService } from './services/mirrors.js';
+import { AppendService } from './services/appends.js';
 import { ImportService } from './services/imports.js';
 import { CollectionService } from './services/collection.js';
 import { LinkService } from './services/links.js';
@@ -69,6 +70,7 @@ async function main(): Promise<void> {
     discovery: new DiscoveryService(ctx),
     follows: new FollowService(ctx),
     mirrors: new MirrorService(ctx),
+    appends: new AppendService(ctx),
     imports: new ImportService(ctx),
     collection: new CollectionService(ctx),
     links: new LinkService(ctx),

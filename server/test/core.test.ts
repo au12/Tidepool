@@ -189,3 +189,23 @@ describe('subsonic passthrough', () => {
     expect(SUBSONIC_METHODS.has('startScan')).toBe(false);
   });
 });
+
+describe('adding a Tidal playlist to a Navidrome playlist', () => {
+  const t = (id: string, title = `Song ${id}`) => ({ id, title, version: null, duration: 200, isrc: null, artists: [{ id: '1', name: 'Artist' }] });
+
+  it('appends only songs that are in the library and not already in the playlist', async () => {
+    const { planAppend } = await import('../src/services/appends.js');
+    const map: Record<string, string | null> = { a: 'nd-a', b: 'nd-b', c: null, d: 'nd-d', e: 'nd-a' };
+    const plan = planAppend([t('a'), t('b'), t('c'), t('d'), t('e')], {}, (x) => map[x.id] ?? null, new Set(['nd-b']));
+    expect(plan.toAdd).toEqual(['nd-a', 'nd-d']);
+    expect(plan.handled).toEqual({ a: 'added', b: 'there', d: 'added', e: 'there' });
+    expect(plan.missing.map((x) => x.id)).toEqual(['c']);
+  });
+
+  it('never re-adds songs it already handled (so removing one later sticks)', async () => {
+    const { planAppend } = await import('../src/services/appends.js');
+    const plan = planAppend([t('a'), t('c')], { a: 'added' }, (x) => (x.id === 'a' ? 'nd-a' : 'nd-c'), new Set());
+    expect(plan.toAdd).toEqual(['nd-c']);
+    expect(plan.handled).toEqual({ c: 'added' });
+  });
+});

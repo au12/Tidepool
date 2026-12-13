@@ -46,6 +46,7 @@ It's built for the people in your house who just want to find music, not manage 
 **Library**
 - Import Spotify and Apple Music playlists, review the matches, and get the missing songs.
 - Mirror a Tidal playlist into Navidrome and keep it in sync.
+- Add a Tidal playlist's songs to one of your existing Navidrome playlists: missing songs are downloaded first, songs already in it are skipped.
 - Connect your Discogs collection to see which of your CDs and records are still missing from the digital library, and fill the gaps.
 
 **Safe to put on the internet**

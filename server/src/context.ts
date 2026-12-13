@@ -21,6 +21,7 @@ import type { PushService } from './services/push.js';
 import type { DiscoveryService } from './services/discovery.js';
 import type { FollowService } from './services/follows.js';
 import type { MirrorService } from './services/mirrors.js';
+import type { AppendService } from './services/appends.js';
 import type { ImportService } from './services/imports.js';
 import type { CollectionService } from './services/collection.js';
 import type { LinkService } from './services/links.js';
@@ -50,6 +51,7 @@ export interface Ctx {
   discovery: DiscoveryService;
   follows: FollowService;
   mirrors: MirrorService;
+  appends: AppendService;
   imports: ImportService;
   collection: CollectionService;
   links: LinkService;

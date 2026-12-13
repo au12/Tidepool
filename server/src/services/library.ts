@@ -150,6 +150,32 @@ export class LibraryService {
     return n;
   }
 
+  /**
+   * Look up specific songs in Navidrome so freshly scanned tracks are known before the
+   * nightly full sync (a playlist download spans many albums, so title searches miss them).
+   */
+  async refreshTracks(tracks: Pick<Track, 'title' | 'artists'>[], max = 60): Promise<number> {
+    const creds = this.ctx.users.serviceCreds('read');
+    if (!creds) return 0;
+    let n = 0;
+    const seen = nowIso();
+    for (const t of tracks.slice(0, max)) {
+      const q = `${t.artists[0]?.name ?? ''} ${t.title}`.replace(/[()[\]"]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!q) continue;
+      try {
+        const songs = await this.ctx.navidrome.searchSongs(creds, q, 10, 0);
+        if (songs.length) {
+          this.upsertSongs(songs, seen);
+          n += songs.length;
+        }
+      } catch (err) {
+        this.ctx.log.debug({ err, q }, 'library track refresh failed');
+      }
+    }
+    if (n) this.rebuildArtists();
+    return n;
+  }
+
   /* ------------------------------------------------------------ matching */
 
   private trackCandidates(t: { title: string; artists: { name: string }[] }): LtRow[] {
