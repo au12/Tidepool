@@ -316,4 +316,18 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX playlist_appends_status ON playlist_appends(status);
   `,
+  /* 3: more than one tidarr (each with its own download folder), chosen per person */ `
+  CREATE TABLE tidarr_instances (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    api_key TEXT,                           -- sealed
+    is_default INTEGER NOT NULL DEFAULT 0,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+  ALTER TABLE users ADD COLUMN tidarr_instance_id TEXT;     -- NULL = the default instance
+  ALTER TABLE requests ADD COLUMN tidarr_instance_id TEXT;  -- where it was (or will be) downloaded
+  CREATE INDEX requests_instance ON requests(tidarr_instance_id, status);
+  `,
 ];

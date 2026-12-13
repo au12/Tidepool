@@ -19,6 +19,7 @@ export interface UserRow {
   created_at: string;
   last_login_at: string | null;
   last_seen_at: string | null;
+  tidarr_instance_id?: string | null;
 }
 
 export interface SessionRow {

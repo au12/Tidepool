@@ -19,24 +19,12 @@
   <CPUset/>
   <DonateText/>
   <DonateLink/>
-  <Requires>A running tidarr and Navidrome. Copy tidarr's API key with: docker exec tidarr cat /shared/.tidarr-api-key</Requires>
+  <Requires>A running tidarr (or several) and Navidrome. Everything else is set up in the app: sign in with your Navidrome admin account and open Admin, Settings. Copy a tidarr's API key with: docker exec tidarr cat /shared/.tidarr-api-key</Requires>
   <Config Name="Web UI port" Target="8433" Default="8433" Mode="tcp" Description="Port for the web app. Point your reverse proxy here." Type="Port" Display="always" Required="true" Mask="false">8433</Config>
   <Config Name="Config" Target="/config" Default="/mnt/user/appdata/tidepool" Mode="rw" Description="Database, encryption key and image cache. Back this up." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/tidepool</Config>
-  <Config Name="Public URL" Target="PUBLIC_URL" Default="" Mode="" Description="The https address people use, e.g. https://music.example.com. Required for passkeys and push notifications." Type="Variable" Display="always" Required="false" Mask="false"/>
-  <Config Name="tidarr URL" Target="TIDARR_URL" Default="http://tidarr:8484" Mode="" Description="How Tidepool reaches tidarr on your network, e.g. http://192.168.1.10:8484" Type="Variable" Display="always" Required="false" Mask="false"/>
-  <Config Name="tidarr API key" Target="TIDARR_API_KEY" Default="" Mode="" Description="From: docker exec tidarr cat /shared/.tidarr-api-key" Type="Variable" Display="always" Required="false" Mask="true"/>
-  <Config Name="Navidrome URL" Target="NAVIDROME_URL" Default="http://navidrome:4533" Mode="" Description="How Tidepool reaches Navidrome on your network. People sign in with their Navidrome accounts." Type="Variable" Display="always" Required="false" Mask="false"/>
-  <Config Name="Navidrome public URL" Target="NAVIDROME_PUBLIC_URL" Default="" Mode="" Description="Optional. The address of your Navidrome (or Feishin) that 'Listen' buttons should open." Type="Variable" Display="always" Required="false" Mask="false"/>
-  <Config Name="Listen link template" Target="NAVIDROME_LISTEN_URL_TEMPLATE" Default="" Mode="" Description="Optional. Where 'Listen' goes, with {albumId}, e.g. https://feishin.example.com/library/albums/{albumId}" Type="Variable" Display="advanced" Required="false" Mask="false"/>
   <Config Name="Timezone" Target="TZ" Default="America/New_York" Mode="" Description="Used for daily picks and digest timing." Type="Variable" Display="advanced" Required="false" Mask="false">America/New_York</Config>
   <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User the app runs as." Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
   <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group the app runs as." Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
-  <Config Name="Admin networks" Target="ADMIN_CIDRS" Default="" Mode="" Description="Optional. Networks allowed to change settings (defaults to private ranges), e.g. 10.0.10.0/24" Type="Variable" Display="advanced" Required="false" Mask="false"/>
   <Config Name="Trusted proxies" Target="TRUST_PROXY" Default="" Mode="" Description="Optional. Proxy addresses whose X-Forwarded-For is trusted (defaults to loopback and private ranges)." Type="Variable" Display="advanced" Required="false" Mask="false"/>
-  <Config Name="Spotify client ID" Target="SPOTIFY_CLIENT_ID" Default="" Mode="" Description="Optional. Improves Spotify track links. Playlist import works without it." Type="Variable" Display="advanced" Required="false" Mask="false"/>
-  <Config Name="Spotify client secret" Target="SPOTIFY_CLIENT_SECRET" Default="" Mode="" Description="Optional." Type="Variable" Display="advanced" Required="false" Mask="true"/>
-  <Config Name="Last.fm API key" Target="LASTFM_API_KEY" Default="" Mode="" Description="Optional. Lets people add their Last.fm name to tune daily picks." Type="Variable" Display="advanced" Required="false" Mask="true"/>
-  <Config Name="TIDAL developer client ID" Target="TIDAL_CLIENT_ID" Default="" Mode="" Description="Optional. Faster, more exact matching for imports and Discogs." Type="Variable" Display="advanced" Required="false" Mask="false"/>
-  <Config Name="TIDAL developer client secret" Target="TIDAL_CLIENT_SECRET" Default="" Mode="" Description="Optional." Type="Variable" Display="advanced" Required="false" Mask="true"/>
   <Config Name="Log level" Target="LOG_LEVEL" Default="info" Mode="" Description="debug, info, warn or error" Type="Variable" Display="advanced" Required="false" Mask="false">info</Config>
 </Container>

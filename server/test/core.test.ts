@@ -160,18 +160,104 @@ describe('login throttle', () => {
 });
 
 describe('settings', () => {
-  it('env overrides lock values and secrets are sealed at rest', () => {
+  it('secrets are sealed at rest and only ADMIN_CIDRS can lock a value', () => {
     const db = new Db(':memory:');
-    const s = new Settings(db, { tidarrUrl: 'http://tidarr:8484' });
-    expect(s.get('tidarrUrl')).toBe('http://tidarr:8484');
-    expect(s.set({ tidarrUrl: 'http://other' })).toEqual([]);
-    s.set({ tidarrApiKey: 'super-secret', memberMaxTracks: 99999 });
-    expect(s.get('tidarrApiKey')).toBe('super-secret');
+    const s = new Settings(db, { adminCidrs: '10.0.0.0/8' });
+    expect(s.get('adminCidrs')).toBe('10.0.0.0/8');
+    expect(s.set({ adminCidrs: '192.168.1.0/24' })).toEqual([]);
+    s.set({ lastfmApiKey: 'super-secret', memberMaxTracks: 99999 });
+    expect(s.get('lastfmApiKey')).toBe('super-secret');
     expect(s.get('memberMaxTracks')).toBe(5000);
-    const raw = db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'tidarrApiKey'");
+    const raw = db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'lastfmApiKey'");
     expect(raw?.value.startsWith('v1.')).toBe(true);
-    expect(s.toAdmin().tidarrApiKey.value).toBe('••••••••');
-    expect(s.toAdmin().tidarrUrl.locked).toBe(true);
+    expect(s.toAdmin().lastfmApiKey.value).toBe('••••••••');
+    expect(s.toAdmin().adminCidrs.locked).toBe(true);
+    expect(s.toAdmin().publicUrl.locked).toBe(false);
+  });
+
+  it('copies old container variables in once, then the app wins', () => {
+    const db = new Db(':memory:');
+    const s = new Settings(db);
+    const first = s.seedFromEnv({ publicUrl: 'https://music.example.com', navidromeUrl: 'http://nd:4533', unknownThing: 'x' });
+    expect(first.imported.sort()).toEqual(['navidromeUrl', 'publicUrl']);
+    expect(s.get('publicUrl')).toBe('https://music.example.com');
+    s.set({ publicUrl: 'https://new.example.com' });
+    const again = new Settings(db).seedFromEnv({ publicUrl: 'https://music.example.com' });
+    expect(again).toEqual({ imported: [], ignored: ['publicUrl'] });
+    expect(new Settings(db).get('publicUrl')).toBe('https://new.example.com');
+  });
+});
+
+describe('tidarr instances', () => {
+  const user = (db: Db, id: string) =>
+    db.run("INSERT INTO users (id, username, name, created_at) VALUES (?, ?, ?, '2026-01-01')", id, id, id);
+
+  it('turns the old single tidarr into the first instance and backfills old requests', async () => {
+    const { TidarrPool } = await import('../src/services/tidarrs.js');
+    const db = new Db(':memory:');
+    const s = new Settings(db);
+    // An older version saved tidarr in settings
+    db.run("INSERT INTO settings (key, value, secret) VALUES ('tidarrUrl', 'http://old:8484', 0)");
+    db.run("INSERT INTO settings (key, value, secret) VALUES ('tidarrApiKey', ?, 1)", seal('old-key', 'settings'));
+    user(db, 'u1');
+    db.run(
+      `INSERT INTO requests (id, user_id, kind, tidal_id, title, url, status, source, created_at, updated_at)
+       VALUES ('r1', 'u1', 'album', '1', 'A', 'u', 'queued', 'manual', '2026-01-01', '2026-01-01')`,
+    );
+    const pool = new TidarrPool(db);
+    expect(pool.bootstrap(s, {})).toEqual({ imported: true, ignoredEnv: false });
+    const [main] = pool.list();
+    expect(main).toMatchObject({ name: 'tidarr', url: 'http://old:8484', hasApiKey: true, isDefault: true });
+    expect(db.get('SELECT 1 FROM settings WHERE key = ?', 'tidarrUrl')).toBeUndefined();
+    expect(db.get<{ t: string }>("SELECT tidarr_instance_id AS t FROM requests WHERE id = 'r1'")?.t).toBe(main!.id);
+    // Second start: nothing more to import; a leftover env var is reported as ignored
+    expect(pool.bootstrap(s, { tidarrUrl: 'http://env:8484' })).toEqual({ imported: false, ignoredEnv: true });
+  });
+
+  it('prefers the env value over a stored one, like the old lock did', async () => {
+    const { TidarrPool } = await import('../src/services/tidarrs.js');
+    const db = new Db(':memory:');
+    db.run("INSERT INTO settings (key, value, secret) VALUES ('tidarrUrl', 'http://stored:8484', 0)");
+    const pool = new TidarrPool(db);
+    pool.bootstrap(new Settings(db), { tidarrUrl: 'http://env:8484', tidarrApiKey: 'k' });
+    expect(pool.list()[0]).toMatchObject({ url: 'http://env:8484', hasApiKey: true });
+  });
+
+  it('assigns people, keeps one default, and refuses to remove a busy instance', async () => {
+    const { TidarrPool } = await import('../src/services/tidarrs.js');
+    const db = new Db(':memory:');
+    const pool = new TidarrPool(db);
+    const adam = pool.add({ name: 'Adam', url: 'http://tidarr:8484/', apiKey: 'a' });
+    const sarah = pool.add({ name: 'Sarah', url: 'http://tidarr-sarah:8484', apiKey: 'b' });
+    expect(adam.isDefault).toBe(true);
+    expect(adam.url).toBe('http://tidarr:8484');
+    user(db, 'adam');
+    user(db, 'sarah');
+    pool.assignUser('sarah', sarah.id);
+    expect(pool.forUser('adam')).toBe(adam.id);
+    expect(pool.forUser('sarah')).toBe(sarah.id);
+    expect(pool.client(sarah.id)).toBe(pool.client(sarah.id));
+
+    // Masked key leaves the stored key alone
+    pool.update(sarah.id, { apiKey: '••••••••', name: 'Sarah’s music' });
+    expect(pool.list().find((i) => i.id === sarah.id)).toMatchObject({ name: 'Sarah’s music', hasApiKey: true, people: 1 });
+
+    pool.update(sarah.id, { isDefault: true });
+    expect(pool.defaultId()).toBe(sarah.id);
+    expect(pool.list().filter((i) => i.isDefault)).toHaveLength(1);
+
+    db.run(
+      `INSERT INTO requests (id, user_id, kind, tidal_id, title, url, status, source, tidarr_instance_id, created_at, updated_at)
+       VALUES ('r1', 'sarah', 'album', '1', 'A', 'u', 'downloading', 'manual', ?, '2026-01-01', '2026-01-01')`,
+      sarah.id,
+    );
+    expect(() => pool.remove(sarah.id)).toThrow(/still has 1 download/);
+    db.run("UPDATE requests SET status = 'available' WHERE id = 'r1'");
+    pool.remove(sarah.id);
+    expect(pool.defaultId()).toBe(adam.id);
+    expect(pool.forUser('sarah')).toBe(adam.id);
+    expect(() => pool.add({ name: ' ', url: 'http://x' })).toThrow();
+    expect(() => pool.add({ name: 'x', url: 'ftp://x' })).toThrow();
   });
 });
 

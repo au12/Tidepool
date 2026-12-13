@@ -8,6 +8,7 @@ import type { LoginThrottle } from './security/throttle.js';
 import type { SseHub } from './lib/sse.js';
 import type { KvCache } from './lib/cache.js';
 import type { TidarrClient } from './integrations/tidarr.js';
+import type { TidarrPool } from './services/tidarrs.js';
 import type { TidalCatalog } from './integrations/tidal.js';
 import type { NavidromeClient } from './integrations/navidrome.js';
 import type { UserService } from './services/users.js';
@@ -38,7 +39,9 @@ export interface Ctx {
   kv: KvCache;
   log: FastifyBaseLogger;
   scheduler: Scheduler;
+  /** Catalog reads (Tidal proxy, region, previews): the default tidarr. Downloads go through `tidarrs`. */
   tidarr: TidarrClient;
+  tidarrs: TidarrPool;
   tidal: TidalCatalog;
   navidrome: NavidromeClient;
   users: UserService;

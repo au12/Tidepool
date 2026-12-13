@@ -1,5 +1,6 @@
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  TidarrInstance,
   AdminSettings,
   AdminStatus,
   AdminUser,
@@ -95,6 +96,8 @@ export const useAdminSettings = (enabled: boolean) => useQuery({ queryKey: ['adm
 export const useAdminStatus = (enabled: boolean) =>
   useQuery({ queryKey: ['admin-status'], queryFn: () => get<AdminStatus>('/api/admin/status'), enabled, retry: false, refetchInterval: 15_000 });
 export const useAdminUsers = (enabled: boolean) => useQuery({ queryKey: ['admin-users'], queryFn: () => get<AdminUser[]>('/api/admin/users'), enabled, retry: false });
+export const useTidarrInstances = (enabled: boolean) =>
+  useQuery({ queryKey: ['admin-tidarr'], queryFn: () => get<TidarrInstance[]>('/api/admin/tidarr'), enabled, retry: false });
 export const useAudit = (enabled: boolean) => useQuery({ queryKey: ['audit'], queryFn: () => get<AuditEntry[]>('/api/admin/audit?limit=300'), enabled, retry: false });
 
 /** Refetch anything that shows library badges (after a download lands). */

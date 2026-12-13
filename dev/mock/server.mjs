@@ -480,13 +480,17 @@ function navidromeRest(method, params, res, req) {
   }
 }
 
-/* ------------------------------------------------------------------ tidarr queue */
-const queue = [];
-const sseClients = new Set();
-const snapshot = () => JSON.stringify({ items: queue, isPaused: false, batchCount: 0, batchResumeAt: null });
-const broadcast = () => {
-  const s = snapshot();
-  for (const c of sseClients) c.write(`data: ${s}\n\n`);
+/* ------------------------------------------------------------------ tidarr queues */
+// Two fake tidarrs, like a household with separate music folders: /tidarr (key mock-tidarr-key)
+// and /tidarr2 (key mock-tidarr2-key). Both land in the one mock Navidrome library.
+const TIDARRS = {
+  tidarr: { key: 'mock-tidarr-key', queue: [], sseClients: new Set(), working: false },
+  tidarr2: { key: 'mock-tidarr2-key', queue: [], sseClients: new Set(), working: false },
+};
+const snapshot = (t) => JSON.stringify({ items: t.queue, isPaused: false, batchCount: 0, batchResumeAt: null });
+const broadcast = (t) => {
+  const s = snapshot(t);
+  for (const c of t.sseClients) c.write(`data: ${s}\n\n`);
 };
 function tracksForItem(item) {
   const id = item.id;
@@ -497,35 +501,35 @@ function tracksForItem(item) {
   if (item.type === 'mix') return mixTracks(id).map((t) => t.id);
   return [];
 }
-let working = false;
-async function work() {
-  if (working) return;
-  working = true;
+async function work(t) {
+  if (t.working) return;
+  t.working = true;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const broadcastT = () => broadcast(t);
   try {
     for (;;) {
-      const item = queue.find((q) => q.status === 'queue_download');
+      const item = t.queue.find((q) => q.status === 'queue_download');
       if (!item) break;
       const ids = tracksForItem(item);
       await sleep(800);
       item.status = 'download';
       item.progress = { current: 0, total: Math.max(ids.length, 1) };
-      broadcast();
+      broadcastT();
       for (let i = 0; i < item.progress.total; i++) {
         await sleep(item.progress.total > 20 ? 250 : 650);
         item.progress = { current: i + 1, total: item.progress.total };
-        broadcast();
+        broadcastT();
       }
       item.status = 'processing';
-      broadcast();
+      broadcastT();
       await sleep(1200);
       addToLibrary(ids);
       item.status = 'finished';
       item.loading = false;
-      broadcast();
+      broadcastT();
     }
   } finally {
-    working = false;
+    t.working = false;
   }
 }
 
@@ -576,12 +580,16 @@ const server = http.createServer(async (req, res) => {
   const qs = u.searchParams;
   try {
     // ---------- tidarr
-    if (p.startsWith('/tidarr/')) {
-      const sub = p.slice('/tidarr'.length);
+    const tm = /^\/(tidarr2?)(\/.*)$/.exec(p);
+    if (tm) {
+      const t = TIDARRS[tm[1]];
+      const prefix = `/${tm[1]}`;
+      const sub = tm[2];
+      const { queue, sseClients } = t;
       const key = req.headers['x-api-key'] || qs.get('apikey');
-      if (sub !== '/api/is-auth-active' && key !== 'mock-tidarr-key') return json(res, { error: true, message: 'Invalid API key' }, 403);
+      if (sub !== '/api/is-auth-active' && key !== t.key) return json(res, { error: true, message: 'Invalid API key' }, 403);
       if (sub.startsWith('/proxy/tidal/')) return tidalProxy(sub.slice('/proxy/tidal'.length), qs, res);
-      if (sub === '/api/settings') return json(res, { noToken: false, parameters: { TIDARR_VERSION: '1.2.6 (mock)' }, tiddl_config: { auth: { country_code: 'US', user_id: '1', token: 'MOCK-TOKEN-MUST-NOT-LEAK' }, download: { track_quality: 'max' } } });
+      if (sub === '/api/settings') return json(res, { noToken: false, parameters: { TIDARR_VERSION: `1.2.6 (mock ${tm[1]})` }, tiddl_config: { auth: { country_code: 'US', user_id: '1', token: 'MOCK-TOKEN-MUST-NOT-LEAK' }, download: { track_quality: 'max' } } });
       if (sub === '/api/queue/list') return json(res, { total: queue.length, offset: 0, limit: null, queue: [...queue].reverse() });
       if (sub === '/api/save' && req.method === 'POST') {
         const body = JSON.parse(await readBody(req));
@@ -589,8 +597,8 @@ const server = http.createServer(async (req, res) => {
         const i = queue.findIndex((q) => q.id === item.id);
         if (i >= 0) queue.splice(i, 1);
         queue.push(item);
-        broadcast();
-        void work();
+        broadcast(t);
+        void work(t);
         res.writeHead(201).end();
         return;
       }
@@ -598,19 +606,19 @@ const server = http.createServer(async (req, res) => {
         const body = JSON.parse(await readBody(req));
         const i = queue.findIndex((q) => q.id === body.id);
         if (i >= 0) queue.splice(i, 1);
-        broadcast();
+        broadcast(t);
         res.writeHead(204).end();
         return;
       }
       if (sub === '/api/stream-processing') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
-        res.write(`data: ${snapshot()}\n\n`);
+        res.write(`data: ${snapshot(t)}\n\n`);
         sseClients.add(res);
         req.on('close', () => sseClients.delete(res));
         return;
       }
       const sign = /^\/api\/stream\/sign\/(\d+)$/.exec(sub);
-      if (sign) return json(res, { url: `/tidarr/api/stream/play/${sign[1]}?exp=9999999999&sig=mock` });
+      if (sign) return json(res, { url: `${prefix}/api/stream/play/${sign[1]}?exp=9999999999&sig=mock` });
       const play = /^\/api\/stream\/play\/(\d+)$/.exec(sub);
       if (play) return serveAudio(req, res, play[1]);
       return json(res, { error: 'mock tidarr: unknown route' }, 404);
