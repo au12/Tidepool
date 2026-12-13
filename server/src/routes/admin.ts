@@ -135,6 +135,15 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: Ctx): void {
     return ctx.tidarrs.client(req.params.id).health();
   });
 
+  app.put<{ Params: { id: string } }>('/api/admin/users/:id/role', async (req) => {
+    const auth = lan(req);
+    const body = parse(z.object({ admin: z.boolean().nullable() }).strict(), req.body);
+    const u = ctx.users.setAdmin(auth.user, req.params.id, body.admin);
+    ctx.audit.log({ userId: auth.user.id, username: auth.user.username, ip: req.ip, action: 'admin.user_role', detail: { target: u.username, admin: !!u.is_admin, override: body.admin } });
+    ctx.sse.toAdmins({ type: 'approvals', pending: ctx.users.pendingApprovals() });
+    return { ok: true, isAdmin: !!u.is_admin };
+  });
+
   app.put<{ Params: { id: string } }>('/api/admin/users/:id/tidarr', async (req) => {
     const auth = lan(req);
     const body = parse(z.object({ instanceId: z.string().max(64).nullable() }).strict(), req.body);
@@ -194,6 +203,8 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: Ctx): void {
       totpEnabled: !!u.totp_enabled,
       credsValid: !!u.creds_valid,
       tidarrInstanceId: u.tidarr_instance_id ?? null,
+      navidromeAdmin: !!u.nd_admin,
+      adminOverride: u.admin_override === null || u.admin_override === undefined ? null : !!u.admin_override,
     }));
   });
 

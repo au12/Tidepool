@@ -137,6 +137,12 @@ Tidepool can send downloads to several tidarr instances. Each tidarr usually sav
 
 A download that someone else already asked for is only shared when you're both on the same tidarr. A tidarr can't be removed while it still has downloads going.
 
+### Who's an admin
+
+Navidrome admins start out as Tidepool admins. In **Admin, People** you can make anyone a Tidepool admin (or a member) without changing Navidrome, so you can use an everyday Navidrome account and keep the Navidrome admin account for fixes. Someone made an admin is signed out and sets up two-step sign-in the next time they sign in. You can't change your own role, and there's always at least one admin.
+
+When your Tidepool admins aren't Navidrome admins, set **Navidrome service user** in Admin, Settings to a Navidrome admin account. Tidepool uses it to read every library and to ask Navidrome to scan after downloads.
+
 ### Container settings
 
 Only the things the container needs before the app starts:

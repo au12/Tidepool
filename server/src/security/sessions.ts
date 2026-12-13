@@ -20,6 +20,9 @@ export interface UserRow {
   last_login_at: string | null;
   last_seen_at: string | null;
   tidarr_instance_id?: string | null;
+  /** Admin in Navidrome. `is_admin` is the Tidepool admin flag (Navidrome's role unless overridden). */
+  nd_admin?: number;
+  admin_override?: number | null;
 }
 
 export interface SessionRow {
