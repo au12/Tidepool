@@ -11,6 +11,7 @@ import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
 import app.tidepool.android.TidepoolApp
 import app.tidepool.android.core.Toasts
+import app.tidepool.android.core.json
 import app.tidepool.android.playback.song
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -122,7 +123,7 @@ class SpeakerPlayer(
     private suspend fun control(action: String, value: Double? = null) {
         quietUntil = now() + 1500
         runCatching {
-            app.api.post<CastStateEnvelope>("$path/control", app.tidepool.android.core.json.encodeToString(ControlBody(action, value)))
+            app.api.post<CastStateEnvelope>("$path/control", json.encodeToString(ControlBody(action, value)))
         }.onSuccess { r -> r.state?.let { apply(it) } }
             .onFailure { Toasts.show(it.message ?: "${device.name} didn't answer.") }
     }
@@ -133,7 +134,7 @@ class SpeakerPlayer(
         quietUntil = now() + 3000
         scope.launch {
             runCatching {
-                app.api.post<CastStateEnvelope>("$path/play", app.tidepool.android.core.json.encodeToString(PlayBody(c.first, c.second, if (position > 1000) position / 1000.0 else null)))
+                app.api.post<CastStateEnvelope>("$path/play", json.encodeToString(PlayBody(c.first, c.second, if (position > 1000) position / 1000.0 else null)))
             }.onSuccess { r -> r.state?.let { apply(it) } }
                 .onFailure { onLost("Couldn't play on ${device.name}: ${it.message}") }
         }
@@ -144,7 +145,7 @@ class SpeakerPlayer(
         val c = castable() ?: return
         sent = c.first
         scope.launch {
-            runCatching { app.api.post<CastStateEnvelope>("$path/queue", app.tidepool.android.core.json.encodeToString(QueueBody(c.first, c.second))) }
+            runCatching { app.api.post<CastStateEnvelope>("$path/queue", json.encodeToString(QueueBody(c.first, c.second))) }
         }
     }
 
@@ -259,7 +260,7 @@ class SpeakerPlayer(
         poll?.cancel()
         app.scope.launch {
             withContext(NonCancellable) {
-                runCatching { app.api.post<CastStateEnvelope>("$path/control", app.tidepool.android.core.json.encodeToString(ControlBody("stop"))) }
+                runCatching { app.api.post<CastStateEnvelope>("$path/control", json.encodeToString(ControlBody("stop"))) }
             }
         }
     }

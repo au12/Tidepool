@@ -86,6 +86,7 @@ import app.tidepool.android.core.Song
 import app.tidepool.android.core.StructuredLyrics
 import app.tidepool.android.downloads.DownloadRecord
 import app.tidepool.android.playback.PlayerConnection
+import app.tidepool.android.playback.QueueRow
 import app.tidepool.android.ui.Nav
 import app.tidepool.android.ui.components.Artwork
 import app.tidepool.android.ui.components.Badge
