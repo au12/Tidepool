@@ -1,7 +1,33 @@
 import SwiftUI
 
-/// Find new music on Tidal and get it into the library, using Tidepool's own features.
+/// The Discover tab opens on the swipe deck; search and the Fresh finds list are a tap away.
 struct DiscoverView: View {
+    @Environment(NetworkMonitor.self) private var net
+    @State private var tint: Color = Theme.coral
+
+    var body: some View {
+        Group {
+            if net.offline {
+                VStack { OfflineBanner(); StateView(emptyTitle: "Discover needs a connection.", emptySystemImage: "wifi.slash") }
+            } else {
+                DeckView(tint: $tint)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(PoolBackground(tint: tint, strength: 0.6))
+        .navigationTitle("Discover")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink(value: Route.discoverBrowse) { Image(systemName: "magnifyingglass") }
+                    .accessibilityLabel("Search Tidal and fresh finds")
+            }
+        }
+    }
+}
+
+/// Find new music on Tidal and get it into the library, using Tidepool's own features.
+struct DiscoverBrowseView: View {
     @Environment(NetworkMonitor.self) private var net
     @State private var query = ""
     @State private var forYou: TPForYou?
@@ -25,7 +51,7 @@ struct DiscoverView: View {
             .padding(.vertical, 12)
         }
         .background(PoolBackground(tint: Theme.coral, strength: 0.16))
-        .navigationTitle("Discover")
+        .navigationTitle("Fresh finds")
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search all of Tidal")
         .task(id: query) {
             let q = query.trimmingCharacters(in: .whitespaces)
@@ -140,36 +166,48 @@ struct DiscoverView: View {
 }
 
 enum DiscoverActions {
+    /// The song to play for a Tidal track: the library copy when we have it, otherwise a full-length preview.
+    @MainActor
+    static func song(for track: TPTrack) async -> Song? {
+        let api = AppSession.shared.api
+        if let nd = track.lib?.navidromeId, track.lib?.state == "full",
+           let song = try? await api.subsonic(SongBody.self, "getSong", ["id": nd]).song {
+            return song
+        }
+        guard track.streamable else { Toast.show("This song can't be previewed."); return nil }
+        do {
+            let signed = try await api.send(TPSignedURL.self, "/api/preview/sign/\(track.id)")
+            return Song(
+                id: "tidal-\(track.id)", title: track.fullTitle, album: track.album?.title, albumId: nil,
+                artist: track.artistLine, artistId: nil, duration: track.duration,
+                externalURL: signed.url, imageRef: track.album?.cover
+            )
+        } catch {
+            Toast.show(error.localizedDescription)
+            return nil
+        }
+    }
+
     /// Plays from the library when we have it, otherwise a full-length preview from Tidal.
     @MainActor
     static func play(_ track: TPTrack, queue: [TPTrack]) {
         Task {
-            let api = AppSession.shared.api
-            do {
-                if let nd = track.lib?.navidromeId, track.lib?.state == "full",
-                   let song = try? await api.subsonic(SongBody.self, "getSong", ["id": nd]).song {
-                    Player.shared.play(song, context: "Discover")
-                    return
-                }
-                guard track.streamable else { Toast.show("This song can't be previewed."); return }
-                let signed = try await api.send(TPSignedURL.self, "/api/preview/sign/\(track.id)")
-                let song = Song(
-                    id: "tidal-\(track.id)", title: track.fullTitle, album: track.album?.title, albumId: nil,
-                    artist: track.artistLine, artistId: nil, duration: track.duration,
-                    externalURL: signed.url, imageRef: track.album?.cover
-                )
-                Player.shared.play(song, context: "Discover preview")
-            } catch {
-                Toast.show(error.localizedDescription)
-            }
+            guard let song = await song(for: track) else { return }
+            Player.shared.play(song, context: song.id.hasPrefix("tidal-") ? "Discover preview" : "Discover")
         }
     }
 
+    /// Where "the catchy part" starts, the same rule as the web: about a third in, between 20 s and a minute.
+    static func goodPart(_ duration: Int) -> Int {
+        guard duration >= 90 else { return 0 }
+        return min(60, max(20, Int((Double(duration) * 0.3).rounded())))
+    }
+
     @MainActor
-    static func get(kind: String, id: String) async -> TPDownloadRequest? {
-        struct Body: Encodable { var kind: String; var id: String; var source = "manual" }
+    static func get(kind: String, id: String, source: String = "manual") async -> TPDownloadRequest? {
+        struct Body: Encodable { var kind: String; var id: String; var source: String }
         do {
-            let r = try await AppSession.shared.api.send(TPCreateRequestResult.self, "/api/requests", method: "POST", body: Body(kind: kind, id: id))
+            let r = try await AppSession.shared.api.send(TPCreateRequestResult.self, "/api/requests", method: "POST", body: Body(kind: kind, id: id, source: source))
             Haptics.success()
             Toast.show(r.deduped ? "Already on its way" : (r.request.status == "pending_approval" ? "Sent for approval" : "Getting it for you"))
             return r.request
@@ -200,12 +238,32 @@ struct GetButton: View {
     let id: String
     var lib: TPLibraryStatus?
     var req: TPRequestRef?
+    var source = "manual"
+    /// "Get this song" pill (the Discover deck) instead of the small row button.
+    var wide = false
     @State private var localStatus: String?
 
     var body: some View {
         let status = localStatus ?? req?.status
         Group {
-            if lib?.state == "full" {
+            if wide {
+                if lib?.state == "full" {
+                    Label("In your library", systemImage: "checkmark").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.glass)
+                        .padding(.horizontal, 14).frame(height: 40)
+                } else if let status, ["queued", "downloading", "processing", "importing", "pending_approval", "available"].contains(status) {
+                    Label(status == "available" ? "In your library" : "On its way", systemImage: status == "available" ? "checkmark" : "water.waves")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.glass)
+                        .padding(.horizontal, 14).frame(height: 40)
+                } else {
+                    Button {
+                        Task { if let r = await DiscoverActions.get(kind: kind, id: id, source: source) { localStatus = r.status } }
+                    } label: {
+                        Label("Get this song", systemImage: "arrow.down").font(.subheadline.weight(.bold)).foregroundStyle(Theme.glassInk)
+                            .padding(.horizontal, 16).frame(height: 40).background(Theme.glass, in: Capsule())
+                    }
+                    .buttonStyle(SquishStyle())
+                }
+            } else if lib?.state == "full" {
                 Label("In library", systemImage: "checkmark").labelStyle(.iconOnly)
                     .font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.glass)
                     .frame(width: 34, height: 34).background(Theme.glass.opacity(0.14), in: Circle())
@@ -217,7 +275,7 @@ struct GetButton: View {
                     .frame(width: 34, height: 34).background(Theme.glass.opacity(0.14), in: Circle())
             } else {
                 Button {
-                    Task { if let r = await DiscoverActions.get(kind: kind, id: id) { localStatus = r.status } }
+                    Task { if let r = await DiscoverActions.get(kind: kind, id: id, source: source) { localStatus = r.status } }
                 } label: {
                     Text("Get").font(.subheadline.weight(.bold)).foregroundStyle(Theme.glassInk)
                         .padding(.horizontal, 14).frame(height: 32).background(Theme.glass, in: Capsule())
@@ -316,6 +374,12 @@ struct DiscoverAlbumView: View {
         }
         .modifier(ArtTint(source: source))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                let lib = detail?.album.lib
+                AlbumSourceSwitch(current: .tidal, libraryID: lib?.state == "none" ? nil : lib?.navidromeId, tidalID: albumID)
+            }
+        }
         .task { await load() }
     }
 
