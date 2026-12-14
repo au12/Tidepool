@@ -27,6 +27,12 @@ import type { ImportService } from './services/imports.js';
 import type { CollectionService } from './services/collection.js';
 import type { LinkService } from './services/links.js';
 import type { Cidr } from './lib/ip.js';
+import type { LibraryToolsService } from './services/libtools/service.js';
+import type { BackupService } from './services/backups.js';
+import type { HouseholdService } from './services/household.js';
+import type { RadioService } from './services/radio.js';
+import type { ConnectHub } from './services/connect.js';
+import type { AutoEqService } from './services/autoeq.js';
 import type { CastService } from './cast/service.js';
 import type { SmartPlaylistService } from './services/smartPlaylists.js';
 
@@ -60,6 +66,14 @@ export interface Ctx {
   imports: ImportService;
   collection: CollectionService;
   links: LinkService;
+  libtools: LibraryToolsService;
+  backups: BackupService;
+  household: HouseholdService;
+  radio: RadioService;
+  connect: ConnectHub;
+  autoeq: AutoEqService;
+  /** Stops cleanly and asks the supervisor to start Tidepool again. */
+  restart: () => void;
   cast: CastService;
   smart: SmartPlaylistService;
   adminCidrs(): Cidr[];

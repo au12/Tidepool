@@ -9,10 +9,20 @@ export function registerMiscRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.get('/healthz', { config: { rateLimit: false } }, async () => ({ ok: true }));
 
   /** Live updates for this user (request progress, approvals, imports…). */
-  app.get('/api/events', async (req, reply) => {
+  app.get<{ Querystring: { device?: string; name?: string; kind?: string } }>('/api/events', async (req, reply) => {
     const auth = requireUser(req);
+    const q = req.query;
+    const device = typeof q.device === 'string' && /^[\w-]{6,64}$/.test(q.device) ? q.device : undefined;
     reply.hijack();
-    ctx.sse.attach(auth.user.id, !!auth.user.is_admin, reply.raw);
+    ctx.sse.attach(auth.user.id, !!auth.user.is_admin, reply.raw, device);
+    if (device) {
+      const kinds = ['web', 'ios', 'android', 'mac'] as const;
+      const kind = kinds.find((k) => k === q.kind) ?? 'web';
+      const name = typeof q.name === 'string' && q.name.trim() ? q.name.trim() : describeDevice(req.headers['user-agent']);
+      const done = ctx.connect.register(auth.user.id, { id: device, name, kind }, true);
+      reply.raw.on('close', done);
+      reply.raw.write(`data: ${JSON.stringify({ type: 'connect', devices: ctx.connect.list(auth.user.id) })}\n\n`);
+    }
     reply.raw.write(`data: ${JSON.stringify({ type: 'approvals', pending: auth.user.is_admin ? ctx.users.pendingApprovals() : 0 })}\n\n`);
   });
 

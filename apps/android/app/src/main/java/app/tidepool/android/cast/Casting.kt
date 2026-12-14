@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import app.tidepool.android.core.Song
 
 /** A UPnP/DLNA speaker or receiver an admin added in Tidepool (Admin → Speakers on the web). */
 @Serializable
@@ -107,4 +108,4 @@ class TidepoolCastOptions : OptionsProvider {
     override fun getAdditionalSessionProviders(context: Context): List<SessionProvider>? = null
 }
 
-internal fun songJson(s: app.tidepool.android.core.Song): String = json.encodeToString(app.tidepool.android.core.Song.serializer(), s)
+internal fun songJson(s: Song): String = json.encodeToString(Song.serializer(), s)

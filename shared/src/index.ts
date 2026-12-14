@@ -222,7 +222,8 @@ export type RequestSource =
   | 'import'
   | 'collection'
   | 'mirror'
-  | 'digest';
+  | 'digest'
+  | 'library';
 
 export interface DownloadRequest {
   id: string;
@@ -288,6 +289,12 @@ export interface UserPrefs {
   digestDay: number;
   digestHour: number;
   timezone: string | null;
+  /** Follow (for new-release alerts) every artist you star in your library. */
+  followStarred: boolean;
+  /** Let the family see what you're playing and mix your favorites into Blend. Off until you turn it on. */
+  shareListening: boolean;
+  /** When the queue runs out, keep going with similar songs. */
+  autoplay: boolean;
 }
 
 export const DEFAULT_PREFS: UserPrefs = {
@@ -307,6 +314,9 @@ export const DEFAULT_PREFS: UserPrefs = {
   digestDay: 5,
   digestHour: 9,
   timezone: null,
+  followStarred: true,
+  shareListening: false,
+  autoplay: true,
 };
 
 export interface FeatureFlags {
@@ -330,6 +340,8 @@ export interface Me {
   csrf: string;
   credsValid: boolean;
   pendingApprovals: number;
+  /** Addresses the apps can use: the home (LAN) one is tried first when it answers. */
+  addresses: { home: string | null; away: string | null };
 }
 
 export type LoginResult =
@@ -410,6 +422,12 @@ export interface FollowInfo {
   name: string;
   picture?: ImageRef | null;
   autoGrab: boolean;
+  /** Which new releases auto-grab takes: albums only, albums and EPs, or everything (singles too). */
+  grabTypes: 'albums' | 'albums_eps' | 'all';
+  /** Also fetch older albums missing from the library, a few at a time. */
+  keepComplete: boolean;
+  /** Followed because you starred the artist in your library. */
+  fromStars: boolean;
   createdAt: string;
   lastCheckedAt?: string | null;
 }
@@ -550,6 +568,14 @@ export interface AdminSettings {
   tidalClientId: AdminSettingField;
   tidalClientSecret: AdminSettingField;
   discogsUserAgent: AdminSettingField;
+  libraryFolders: AdminSettingField;
+  autoMergeAlbums: AdminSettingField<boolean>;
+  autoGenreRules: AdminSettingField<boolean>;
+  libraryTidarrs: AdminSettingField;
+  fillLyrics: AdminSettingField<boolean>;
+  autoGrabMonthlyCap: AdminSettingField<number>;
+  homeUrl: AdminSettingField;
+  autoBackups: AdminSettingField<boolean>;
   castBaseUrl: AdminSettingField;
 }
 
@@ -625,6 +651,9 @@ export type ServerEvent =
   | { type: 'foryou'; ready: boolean }
   | { type: 'import'; import: ImportSummary }
   | { type: 'collection'; progress: Progress | null; syncing: boolean }
+  | { type: 'libop'; op: LibOp }
+  | { type: 'connect'; devices: ConnectDevice[] }
+  | { type: 'connect-command'; command: ConnectCommand }
   | { type: 'notice'; level: 'info' | 'success' | 'warning' | 'error'; message: string }
   | { type: 'cast'; deviceId: string; state: CastState | null };
 
@@ -714,6 +743,8 @@ export function imageUrl(ref: ImageRef | null | undefined, size: number): string
   if (!ref) return null;
   // Navidrome art ("nd:<coverArt id>") comes straight from Navidrome through the Subsonic route.
   if (ref.startsWith('nd:')) return `/api/subsonic/getCoverArt?id=${encodeURIComponent(ref.slice(3))}&size=${size}`;
+  // Internet radio logos come through Tidepool (they live all over the web).
+  if (ref.startsWith('radio:')) return `/api/radio/${encodeURIComponent(ref.slice(6))}/icon`;
   return `/img/${encodeURIComponent(ref)}/${size}`;
 }
 
@@ -721,4 +752,300 @@ export function artistNames(artists: ArtistRef[] | undefined, max = 3): string {
   if (!artists || artists.length === 0) return '';
   const names = artists.slice(0, max).map((a) => a.name);
   return names.join(', ');
+}
+
+/* ------------------------------------------------------------------ library tools */
+
+export interface LibFolder {
+  libraryId: number;
+  name: string;
+  /** Path as Navidrome sees it, e.g. /music. */
+  navidromePath: string;
+  /** Matching folder inside the Tidepool container, e.g. /media/Music. */
+  folder: string | null;
+  detected: boolean;
+  songs: number;
+}
+
+export interface LibToolsStatus {
+  mounted: boolean;
+  mediaDir: string;
+  ready: boolean;
+  message: string | null;
+  folders: LibFolder[];
+  candidates: string[];
+  autoMerge: boolean;
+  autoGenreRules: boolean;
+  fillLyrics: boolean;
+}
+
+export interface DupAlbum {
+  id: string;
+  name: string;
+  artist: string;
+  songCount: number;
+  year: number | null;
+  quality: string;
+  folder: string;
+  coverId: string;
+}
+
+export interface DupGroup {
+  key: string;
+  libraryId: number;
+  libraryName: string;
+  name: string;
+  artist: string;
+  /** same: identical names, almost surely one album split in two. edition: names differ only by an edition note. */
+  confidence: 'same' | 'edition';
+  albums: DupAlbum[];
+  targetId: string;
+}
+
+export type MergeActionKind = 'move' | 'replace' | 'remove-duplicate';
+
+export interface MergeAction {
+  kind: MergeActionKind;
+  songId: string;
+  title: string;
+  fromAlbum: string;
+  /** Why: e.g. "already on the album in better quality". */
+  note: string;
+  from: string;
+  to: string | null;
+}
+
+export interface MergePlan {
+  key: string;
+  target: DupAlbum;
+  sources: DupAlbum[];
+  /** Album-wide tags every merged song gets. */
+  tags: { album: string; albumArtist: string; year: number | null; genres: string[] };
+  actions: MergeAction[];
+  warnings: string[];
+}
+
+export interface LibOp {
+  id: string;
+  kind: 'merge' | 'genre' | 'retag' | 'upgrade' | 'undo';
+  summary: string;
+  status: 'running' | 'done' | 'failed' | 'undone';
+  files: number;
+  auto: boolean;
+  by: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+  error: string | null;
+  canUndo: boolean;
+}
+
+export interface GenreRow {
+  id: string;
+  name: string;
+  albums: number;
+  songs: number;
+}
+
+export interface GenreSuggestion {
+  /** Spellings that look like the same genre, most used first. */
+  names: string[];
+  to: string;
+  songs: number;
+}
+
+export interface GenreRule {
+  from: string;
+  to: string;
+}
+
+export interface GenreOverview {
+  genres: GenreRow[];
+  suggestions: GenreSuggestion[];
+  rules: GenreRule[];
+  albumsWithoutGenre: number;
+}
+
+export interface AlbumGenreRow {
+  id: string;
+  name: string;
+  artist: string;
+  year: number | null;
+  genres: string[];
+  coverId: string;
+  /** Best guess, from the artist's other albums, Last.fm or MusicBrainz. */
+  suggested: string[];
+  suggestedFrom: string | null;
+}
+
+export interface PartialAlbum {
+  albumId: string;
+  name: string;
+  artist: string;
+  have: number;
+  total: number;
+  tidalId: string | null;
+  coverId: string;
+  quality: string;
+  requested: boolean;
+}
+
+/* ---------------------------------------------------------------- backups */
+
+export interface BackupInfo {
+  name: string;
+  size: number;
+  createdAt: string;
+  kind: 'nightly' | 'before-restore';
+}
+
+export interface BackupsStatus {
+  auto: boolean;
+  keep: number;
+  folder: string;
+  backups: BackupInfo[];
+  lastError: string | null;
+}
+
+/* ---------------------------------------------------------------- household */
+
+/** A Subsonic song as the web player and apps use it (only the fields Tidepool relies on). */
+export interface SubsonicSong {
+  id: string;
+  title: string;
+  artist?: string;
+  artistId?: string;
+  album?: string;
+  albumId?: string;
+  coverArt?: string;
+  duration?: number;
+  track?: number;
+  year?: number;
+  suffix?: string;
+  bitRate?: number;
+  [key: string]: unknown;
+}
+
+export interface FamilyMember {
+  id: string;
+  name: string;
+}
+
+export interface FamilyPlaylist {
+  id: string;
+  name: string;
+  songCount: number;
+  createdBy: FamilyMember | null;
+  contributors: FamilyMember[];
+  createdAt: string;
+  updatedAt: string | null;
+}
+
+export interface FamilyPlaylistDetail extends FamilyPlaylist {
+  songs: (SubsonicSong & { addedBy: FamilyMember | null; addedAt: string | null })[];
+}
+
+export interface BlendMix {
+  members: FamilyMember[];
+  songs: (SubsonicSong & { from: FamilyMember })[];
+  generatedAt: string;
+}
+
+export interface NowPlayingEntry {
+  member: FamilyMember;
+  song: SubsonicSong;
+  minutesAgo: number;
+  player: string | null;
+}
+
+/* ---------------------------------------------------------------- radio */
+
+export interface RadioStation {
+  id: string;
+  name: string;
+  homePageUrl: string | null;
+  favicon: string | null;
+  tags: string[];
+  country: string | null;
+  codec: string | null;
+  bitrate: number | null;
+}
+
+export interface RadioSearchResult extends Omit<RadioStation, 'id'> {
+  uuid: string;
+  streamUrl: string;
+}
+
+/* ---------------------------------------------------------------- Tidepool Connect */
+
+export type ConnectKind = 'web' | 'ios' | 'android' | 'mac' | 'upnp';
+
+export interface ConnectState {
+  playing: boolean;
+  song: SubsonicSong | null;
+  positionMs: number;
+  durationMs: number;
+  /** 0..1 */
+  volume: number;
+  index: number;
+  shuffle: boolean;
+  repeat: 'off' | 'all' | 'one';
+  /** Bumped whenever the queue changes, so the queue itself is only sent then. */
+  queueVersion: number;
+  /** When the device sent this (ms since epoch); the position moves on from here while playing. */
+  at: number;
+}
+
+export interface ConnectDevice {
+  id: string;
+  name: string;
+  kind: ConnectKind;
+  online: boolean;
+  state: ConnectState | null;
+  queueLength: number;
+  lastSeen: string;
+}
+
+export type ConnectAction = 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'seek' | 'volume' | 'load' | 'jump';
+
+export interface ConnectCommand {
+  id: string;
+  /** Device that sent it (or null for the server). */
+  from: string | null;
+  action: ConnectAction;
+  positionMs?: number;
+  volume?: number;
+  index?: number;
+  /** For 'load': the queue to play, where to start and whether to start playing. */
+  queue?: SubsonicSong[];
+  autoplay?: boolean;
+  shuffle?: boolean;
+  repeat?: 'off' | 'all' | 'one';
+}
+
+/* ---------------------------------------------------------------- equalizer */
+
+export type EqFilterType = 'peak' | 'lowshelf' | 'highshelf';
+
+export interface EqFilter {
+  type: EqFilterType;
+  /** Hz */
+  freq: number;
+  /** dB */
+  gain: number;
+  q: number;
+}
+
+export interface EqProfile {
+  name: string;
+  source: string | null;
+  /** dB, usually negative so boosts don't clip. */
+  preamp: number;
+  filters: EqFilter[];
+}
+
+export interface EqSearchResult {
+  name: string;
+  source: string;
+  /** Path inside the AutoEq results folder. */
+  path: string;
 }

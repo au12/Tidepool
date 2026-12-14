@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.mediarouter.media.MediaRouter
 import app.tidepool.android.cast.Casting
 import app.tidepool.android.ui.theme.Pool
+import app.tidepool.android.ui.components.ConnectDevices
 
 /** The "Play on" button: lit while the music plays somewhere else. */
 @Composable
@@ -107,6 +108,8 @@ fun PlayOnSheet(onDismiss: () -> Unit) {
             TargetRow(Icons.Rounded.PhoneAndroid, "This phone", if (remote == null) "Playing here" else null, remote == null) {
                 Casting.playHere(); onDismiss()
             }
+
+            ConnectDevices { onDismiss() }
 
             remote?.let { name ->
                 if (remoteVolume != null) {

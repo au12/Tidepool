@@ -31,6 +31,11 @@ export function initSecretKey(configDir: string): void {
   }
 }
 
+/** The master key as base64, for passphrase-locked backups. */
+export function exportMasterKey(): string {
+  return key().toString('base64');
+}
+
 function key(): Buffer {
   if (!masterKey) throw new Error('secret key not initialised');
   return masterKey;

@@ -46,12 +46,17 @@ async function runDigest(ctx: Ctx): Promise<void> {
 
 export function registerJobs(ctx: Ctx): void {
   const s = ctx.scheduler;
+  s.add('backup', '45 3 * * *', async () => {
+    ctx.backups.runNightly();
+  });
+
   s.add('library-sync', '15 4 * * *', async () => {
     await ctx.library.sync();
   }, { runOnStart: true, startDelayMs: 15_000 });
 
   s.add('releases', '30 5 * * *', async () => {
     await ctx.discovery.refreshReleases();
+    await ctx.follows.followStarred().catch(() => {});
     await ctx.follows.check();
   }, { runOnStart: true, startDelayMs: 5 * 60_000 });
 
@@ -72,12 +77,18 @@ export function registerJobs(ctx: Ctx): void {
     await runDigest(ctx);
   });
 
+  s.add('library-completion', '40 2 * * *', async () => {
+    await ctx.libtools.completion.check();
+    await ctx.libtools.lyrics.fill();
+  }, { runOnStart: true, startDelayMs: 10 * 60_000 });
+
   s.add('housekeeping', '20 3 * * *', async () => {
     ctx.sessions.purgeExpired();
     ctx.audit.prune();
     ctx.kv.purgeExpired();
     ctx.requests.purgeOld();
     ctx.images.prune();
+    void ctx.libtools.purgeTrash().catch(() => {});
     ctx.db.run("DELETE FROM login_throttle WHERE last_failure_at < datetime('now', '-2 days')");
   }, { runOnStart: true, startDelayMs: 60_000 });
 }

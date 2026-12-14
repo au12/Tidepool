@@ -12,7 +12,15 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.common.audio.AudioProcessor
+import app.tidepool.android.core.ConnectCommand
+import app.tidepool.android.core.ConnectState
+import app.tidepool.android.core.MusicActions
+import app.tidepool.android.core.similar
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
@@ -46,6 +54,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlin.math.pow
+import app.tidepool.android.core.Album
+import app.tidepool.android.core.Bookmarks
+import app.tidepool.android.core.SongBody
+import app.tidepool.android.ui.components.formatTime
 
 /** Background playback, lock screen/notification controls, and the Android Auto browse tree. */
 @OptIn(UnstableApi::class)
@@ -60,12 +72,27 @@ class PlaybackService : MediaLibraryService() {
     /** The Cast queue as last seen, to bring it back if the Chromecast drops off. */
     private var lastCast: Triple<List<MediaItem>, Int, Long>? = null
     private var castEndedHere = false
+    /** Songs autoplay already extended the queue from. */
+    private val autoplayedFrom = mutableSetOf<String>()
+    private var lastBookmarkAt = 0L
+    private var queueSignature = 0
+    private var queueVersion = 0
+    private var sentVersion = -1
 
     override fun onCreate() {
         super.onCreate()
         val http = OkHttpDataSource.Factory(app.authedClient)
         val data = DefaultDataSource.Factory(this, http)
-        player = ExoPlayer.Builder(this)
+        // The equalizer runs inside the audio sink, after decoding, for streams and downloads alike.
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf<AudioProcessor>(EqProcessor()))
+                    .build()
+        }
+        player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(data))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -78,6 +105,8 @@ class PlaybackService : MediaLibraryService() {
         restoreQueue()
         instance = this
         scope.launch { tick() }
+        scope.launch { connectLoop() }
+        app.connect.reportNow = { scope.launch { reportConnect() } }
         setUpCast()
         scope.launch { rejoinSpeaker() }
     }
@@ -106,6 +135,20 @@ class PlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             applyReplayGain()
             mediaItem?.song?.let { app.scrobbler.started(it) }
+            // The song before finished on its own: next time it starts from the top.
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                val prev = player.previousMediaItemIndex
+                if (prev != C.INDEX_UNSET) player.getMediaItemAt(prev).song?.let { app.bookmarks.forget(it) }
+            }
+            mediaItem?.song?.let { s ->
+                val at = app.bookmarks.position(s)
+                if (at != null && player.currentPosition < 5000) {
+                    player.seekTo(at)
+                    Toasts.show("Picking up at ${formatTime(at)}")
+                }
+            }
+            lastBookmarkAt = 0
+            maybeAutoplay()
             playKeys[player.currentMediaItemIndex] = System.nanoTime().toString()
             saveQueue()
         }
@@ -121,7 +164,85 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (!isPlaying) saveQueue()
+            if (!isPlaying) {
+                saveQueue()
+                player.currentMediaItem?.song?.let { app.bookmarks.save(it, player.currentPosition) }
+            }
+        }
+
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) maybeAutoplay()
+        }
+    }
+
+    /** When the queue runs out, keep going with songs like the last one (a Tidepool preference). */
+    private fun maybeAutoplay() {
+        val p = session.player
+        if (p !== player || !app.prefs.autoplay || p.repeatMode != Player.REPEAT_MODE_OFF || p.hasNextMediaItem()) return
+        val s = p.currentMediaItem?.song ?: return
+        if (s.isPreview || s.isRadio || app.offline || !autoplayedFrom.add(s.id)) return
+        scope.launch {
+            val have = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).song?.id }.toSet()
+            val more = runCatching { app.library.similar(s.id, 40) }.getOrDefault(emptyList()).filterNot { it.id in have }.take(20)
+            if (more.isEmpty() || player.hasNextMediaItem() || player.currentMediaItem?.song?.id != s.id) return@launch
+            player.addMediaItems(more.map { it.toMediaItem(autoplay = true).resolved() })
+        }
+    }
+
+    // MARK: Tidepool Connect
+
+    private suspend fun connectLoop() {
+        while (scope.isActive) {
+            reportConnect()
+            delay(if (session.player.isPlaying) 4000 else 6000)
+        }
+    }
+
+    private suspend fun reportConnect() {
+        val p = session.player
+        val songs = (0 until p.mediaItemCount).mapNotNull { p.getMediaItemAt(it).song }
+        val sig = songs.map { it.id }.hashCode()
+        if (sig != queueSignature) { queueSignature = sig; queueVersion++ }
+        val version = queueVersion
+        val sendQueue = sentVersion != version
+        val state = ConnectState(
+            playing = p.isPlaying && p === player,
+            song = p.currentMediaItem?.song,
+            positionMs = p.currentPosition.coerceAtLeast(0).toDouble(),
+            durationMs = (if (p.duration > 0) p.duration else 0L).toDouble(),
+            volume = p.volume.toDouble().coerceIn(0.0, 1.0),
+            index = p.currentMediaItemIndex.coerceAtLeast(0),
+            shuffle = p.shuffleModeEnabled,
+            repeat = when (p.repeatMode) { Player.REPEAT_MODE_ALL -> "all"; Player.REPEAT_MODE_ONE -> "one"; else -> "off" },
+            queueVersion = version,
+        )
+        val commands = app.connect.report(state, if (sendQueue) songs.take(1000) else null)
+        if (sendQueue && app.prefs.token.value != null && !app.offline) sentVersion = version
+        commands.forEach { apply(it) }
+    }
+
+    private fun apply(c: ConnectCommand) {
+        val p = session.player
+        when (c.action) {
+            "play" -> { if (p.playbackState == Player.STATE_IDLE) p.prepare(); p.play() }
+            "pause" -> p.pause()
+            "toggle" -> if (p.isPlaying) p.pause() else { if (p.playbackState == Player.STATE_IDLE) p.prepare(); p.play() }
+            "next" -> p.seekToNextMediaItem()
+            "previous" -> p.seekToPreviousMediaItem()
+            "seek" -> c.positionMs?.let { p.seekTo(it.toLong()) }
+            "volume" -> c.volume?.let { p.volume = it.toFloat() }
+            "jump" -> c.index?.let { if (it in 0 until p.mediaItemCount) { p.seekTo(it, 0); p.play() } }
+            "load" -> {
+                val q = c.queue.orEmpty()
+                if (q.isEmpty()) return
+                if (p !== player) playHere(resume = false)
+                autoplayedFrom.clear()
+                player.shuffleModeEnabled = false
+                player.setMediaItems(q.map { it.toMediaItem().resolved() }, (c.index ?: 0).coerceIn(0, q.size - 1), (c.positionMs ?: 0.0).toLong())
+                player.prepare()
+                player.playWhenReady = c.autoplay != false
+                app.prefs.putString("queue.context", "Moved from another device")
+            }
         }
     }
 
@@ -149,7 +270,11 @@ class PlaybackService : MediaLibraryService() {
             if (p is SpeakerPlayer) continue
             val item = p.currentMediaItem ?: continue
             val s = item.song ?: continue
-            if (p.isPlaying) {
+            if (p.isPlaying && Bookmarks.qualifies(s) && kotlin.math.abs(p.currentPosition - lastBookmarkAt) >= 30_000) {
+                lastBookmarkAt = p.currentPosition
+                app.bookmarks.save(s, p.currentPosition)
+            }
+            if (p.isPlaying && !s.isRadio) {
                 val key = playKeys.getOrPut(p.currentMediaItemIndex) { System.nanoTime().toString() }
                 val dur = if (p.duration > 0) p.duration / 1000.0 else (s.duration ?: 0).toDouble()
                 app.scrobbler.progress(s, key, p.currentPosition / 1000.0, dur)
@@ -335,7 +460,11 @@ class PlaybackService : MediaLibraryService() {
 
     private val callback = object : MediaLibrarySession.Callback {
         override fun onAddMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> =
-            scope.future { mediaItems.flatMap { expand(it) }.toMutableList() }
+            scope.future {
+                val search = mediaItems.singleOrNull()?.requestMetadata?.searchQuery
+                if (search != null) fromSearch(mediaItems[0]).toMutableList()
+                else mediaItems.flatMap { expand(it) }.toMutableList()
+            }
 
         override fun onSetMediaItems(
             mediaSession: MediaSession,
@@ -344,8 +473,11 @@ class PlaybackService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaItemsWithStartPosition> = scope.future {
-            // A single browsable pick from Android Auto (album, playlist, shuffle) becomes its songs.
-            if (mediaItems.size == 1 && mediaItems[0].song == null) {
+            // "Hey Google, play … on Tidepool": the request carries the spoken words.
+            if (mediaItems.size == 1 && mediaItems[0].requestMetadata.searchQuery != null) {
+                MediaItemsWithStartPosition(fromSearch(mediaItems[0]), 0, C.TIME_UNSET)
+            } else if (mediaItems.size == 1 && mediaItems[0].song == null) {
+                // A single browsable pick from Android Auto (album, playlist, shuffle) becomes its songs.
                 val items = expand(mediaItems[0])
                 MediaItemsWithStartPosition(items, 0, C.TIME_UNSET)
             } else {
@@ -358,6 +490,22 @@ class PlaybackService : MediaLibraryService() {
             return Futures.immediateFuture(MediaItemsWithStartPosition(s.songs.map { it.toMediaItem().resolved() }, s.index, s.positionMs))
         }
 
+        override fun onSearch(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?): ListenableFuture<LibraryResult<Void>> {
+            scope.launch {
+                val n = runCatching { app.library.search(query).song.orEmpty().size }.getOrDefault(0)
+                session.notifySearchResultChanged(browser, query, n, params)
+            }
+            return Futures.immediateFuture(LibraryResult.ofVoid())
+        }
+
+        override fun onGetSearchResult(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+            scope.future {
+                val found = runCatching { app.library.search(query) }.getOrNull()
+                val items = found?.song.orEmpty().map { it.toMediaItem() } +
+                    found?.album.orEmpty().map { albumItem(it) }
+                LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+            }
+
         override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
             Futures.immediateFuture(LibraryResult.ofItem(browsable(ROOT, "Tidepool"), params))
 
@@ -369,9 +517,39 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String): ListenableFuture<LibraryResult<MediaItem>> =
             scope.future {
-                val song = runCatching { app.api.subsonic<app.tidepool.android.core.SongBody>("getSong", mapOf("id" to mediaId)).song }.getOrNull()
+                val song = runCatching { app.api.subsonic<SongBody>("getSong", mapOf("id" to mediaId)).song }.getOrNull()
                 if (song != null) LibraryResult.ofItem(song.toMediaItem(), null) else LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
             }
+    }
+
+    /** Google Assistant and voice search: resolve the words to songs, in order or shuffled. */
+    private suspend fun fromSearch(item: MediaItem): List<MediaItem> {
+        val req = MusicActions.parse(item.requestMetadata.searchQuery, item.requestMetadata.extras)
+        val r = MusicActions.resolve(req)
+        if (r == null) {
+            Toasts.show("Couldn't find “${req.query}” in your library.")
+            return emptyList()
+        }
+        app.prefs.putString("queue.context", if (r.mix) "Mix · ${r.title}" else r.title)
+        autoplayedFrom.clear()
+        val songs = if (r.shuffle) r.songs.shuffled() else r.songs
+        return songs.map { it.toMediaItem().resolved() }
+    }
+
+    /** Called by the play-from-search intent (MainActivity) with the same words. */
+    fun playFromSearch(query: String?, extras: android.os.Bundle?) {
+        scope.launch {
+            val r = MusicActions.resolve(MusicActions.parse(query, extras))
+            if (r == null) { Toasts.show("Couldn't find “${query ?: ""}” in your library."); return@launch }
+            if (session.player !== player) playHere(resume = false)
+            app.prefs.putString("queue.context", if (r.mix) "Mix · ${r.title}" else r.title)
+            autoplayedFrom.clear()
+            val songs = if (r.shuffle) r.songs.shuffled() else r.songs
+            player.shuffleModeEnabled = false
+            player.setMediaItems(songs.map { it.toMediaItem().resolved() }, 0, 0)
+            player.prepare()
+            player.play()
+        }
     }
 
     private suspend fun children(parentId: String): List<MediaItem> = when {
@@ -393,7 +571,7 @@ class PlaybackService : MediaLibraryService() {
         else -> emptyList()
     }
 
-    private fun albumItem(a: app.tidepool.android.core.Album) =
+    private fun albumItem(a: Album) =
         browsable("$ALBUM_PREFIX${a.id}", a.name, a.artist, a.coverArt?.let { app.api.coverArtUrl(it, 300).toUri() })
 
     private suspend fun albumSongs(id: String): List<Song> =
@@ -408,7 +586,7 @@ class PlaybackService : MediaLibraryService() {
             id == SHUFFLE -> app.library.randomSongs(150)
             id.startsWith(ALBUM_PREFIX) -> albumSongs(id.removePrefix(ALBUM_PREFIX))
             id.startsWith(PLAYLIST_PREFIX) -> app.library.playlist(id.removePrefix(PLAYLIST_PREFIX)).entry.orEmpty()
-            else -> listOfNotNull(runCatching { app.api.subsonic<app.tidepool.android.core.SongBody>("getSong", mapOf("id" to id)).song }.getOrNull())
+            else -> listOfNotNull(runCatching { app.api.subsonic<SongBody>("getSong", mapOf("id" to id)).song }.getOrNull())
         }
         return songs.map { it.toMediaItem().resolved() }
     }

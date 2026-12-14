@@ -40,6 +40,9 @@ const prefsPatch = z
       .partial(),
     digestDay: z.number().int().min(0).max(6),
     digestHour: z.number().int().min(0).max(23),
+    followStarred: z.boolean(),
+    shareListening: z.boolean(),
+    autoplay: z.boolean(),
     timezone: z
       .string()
       .max(64)
@@ -216,6 +219,7 @@ export class UserService {
       csrf: auth.session.csrf,
       credsValid: !!u.creds_valid,
       pendingApprovals: u.is_admin ? this.pendingApprovals() : 0,
+      addresses: { home: s.get('homeUrl') || null, away: s.get('publicUrl') || null },
     };
   }
 }

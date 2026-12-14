@@ -356,4 +356,56 @@ export const MIGRATIONS: string[] = [
     created_at TEXT NOT NULL
   );
   `,
+  /* 7: Tidepool 3.0: library tools journal (undo), genre rules, smarter auto-grab, family playlists */ `
+  CREATE TABLE lib_ops (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,                 -- merge | genre | retag | upgrade
+    summary TEXT NOT NULL,
+    status TEXT NOT NULL,               -- running | done | failed | undone
+    detail TEXT,                        -- JSON: what it touched, carried stars/ratings, errors
+    user_id TEXT,
+    auto INTEGER NOT NULL DEFAULT 0,    -- run by Tidepool on its own (after a download)
+    created_at TEXT NOT NULL,
+    finished_at TEXT,
+    undone_at TEXT
+  );
+  CREATE INDEX lib_ops_created ON lib_ops(created_at);
+  CREATE TABLE lib_op_files (
+    op_id TEXT NOT NULL REFERENCES lib_ops(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    action TEXT NOT NULL,               -- retag | move | trash
+    library_id INTEGER NOT NULL,
+    from_path TEXT NOT NULL,            -- absolute, inside the container
+    to_path TEXT,
+    before TEXT,                        -- JSON tag values before a retag
+    after TEXT,                         -- JSON tag values written
+    song_id TEXT,                       -- Navidrome song id before the change
+    PRIMARY KEY (op_id, seq)
+  );
+  CREATE TABLE genre_rules (
+    from_name TEXT PRIMARY KEY COLLATE NOCASE,
+    to_name TEXT NOT NULL,              -- '' = remove the genre
+    created_at TEXT NOT NULL
+  );
+  ALTER TABLE follows ADD COLUMN grab_types TEXT NOT NULL DEFAULT 'all';   -- albums | albums_eps | all
+  ALTER TABLE follows ADD COLUMN keep_complete INTEGER NOT NULL DEFAULT 0;  -- also fill gaps in the back catalog
+  ALTER TABLE follows ADD COLUMN source TEXT NOT NULL DEFAULT 'manual';     -- manual | starred
+  CREATE TABLE lib_dismissed (
+    key TEXT PRIMARY KEY,               -- a duplicate group or suggestion the admin said to ignore
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE family_playlists (
+    id TEXT PRIMARY KEY,                -- Navidrome playlist id (owned by the service account, public)
+    name TEXT NOT NULL,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE family_playlist_items (
+    playlist_id TEXT NOT NULL REFERENCES family_playlists(id) ON DELETE CASCADE,
+    song_id TEXT NOT NULL,
+    user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    added_at TEXT NOT NULL
+  );
+  CREATE INDEX fpi_playlist ON family_playlist_items(playlist_id, song_id);
+  `,
 ];

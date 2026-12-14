@@ -33,8 +33,22 @@ struct Song: Codable, Identifiable, Hashable, Sendable {
     var externalURL: String?
     /// Tidepool image reference for Discover items (served from /img).
     var imageRef: String?
+    /// Every artist on the song (OpenSubsonic), for songs with more than one.
+    var artists: [ArtistRef]?
 
-    var isPreview: Bool { externalURL != nil }
+    var isPreview: Bool { externalURL != nil && !isRadio }
+    /// An internet radio station, played through Tidepool's relay.
+    var isRadio: Bool { id.hasPrefix("radio:") }
+    /// The artists to link to: every credited artist when Navidrome lists them, else the main one.
+    var linkedArtists: [ArtistRef] {
+        if let artists, artists.count > 1 { return artists }
+        return [ArtistRef(id: artistId, name: artist ?? "Unknown artist")]
+    }
+
+    static func radio(_ station: RadioStation) -> Song {
+        Song(id: "radio:\(station.id)", title: station.name, artist: [station.country, station.codec?.uppercased()].compactMap { $0 }.joined(separator: " · ").nilIfEmpty ?? "Internet radio",
+             duration: 0, externalURL: "/api/radio/\(station.id)/stream")
+    }
     var artistLine: String { artist ?? "Unknown artist" }
     var durationSeconds: Double { Double(duration ?? 0) }
 
@@ -67,6 +81,18 @@ struct Album: Codable, Identifiable, Hashable, Sendable {
     var genre: String?
     var created: String?
     var song: [Song]?
+    /// OpenSubsonic: "album", "ep", "single", "compilation", "live"...
+    var releaseTypes: [String]?
+    var artists: [ArtistRef]?
+}
+
+struct ArtistRef: Codable, Hashable, Sendable {
+    var id: String?
+    var name: String
+}
+
+extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 struct Artist: Codable, Identifiable, Hashable, Sendable {
@@ -100,10 +126,27 @@ struct LyricLine: Codable, Hashable, Sendable {
     var value: String
 }
 
+/// One word (or syllable) of a word-synced line (OpenSubsonic songLyrics v2), times in ms.
+struct LyricCue: Codable, Hashable, Sendable {
+    var start: Int?
+    var end: Int?
+    var value: String
+}
+
+struct LyricCueLine: Codable, Hashable, Sendable {
+    var index: Int?
+    var start: Int?
+    var end: Int?
+    var value: String
+    var cue: [LyricCue]?
+}
+
 struct StructuredLyrics: Codable, Hashable, Sendable {
     var synced: Bool
     var line: [LyricLine]?
     var offset: Int?
+    var cueLine: [LyricCueLine]?
+    var kind: String?
 }
 
 // MARK: - Response bodies (the part inside "subsonic-response")
@@ -118,7 +161,9 @@ struct StarredBody: Decodable { var starred2: Starred?; struct Starred: Decodabl
 struct SearchBody: Decodable { var searchResult3: Result?; struct Result: Decodable { var song: [Song]?; var album: [Album]?; var artist: [Artist]? } }
 struct RandomSongsBody: Decodable { var randomSongs: Wrapper?; struct Wrapper: Decodable { var song: [Song]? } }
 struct TopSongsBody: Decodable { var topSongs: Wrapper?; struct Wrapper: Decodable { var song: [Song]? } }
-struct SimilarSongsBody: Decodable { var similarSongs2: Wrapper?; struct Wrapper: Decodable { var song: [Song]? } }
+struct SimilarSongsBody: Decodable { var similarSongs: Wrapper?; var similarSongs2: Wrapper?; struct Wrapper: Decodable { var song: [Song]? } }
+struct BookmarksBody: Decodable { var bookmarks: Wrapper?; struct Wrapper: Decodable { var bookmark: [Bookmark]? } }
+struct Bookmark: Decodable { var position: Int64; var entry: Song }
 struct LyricsListBody: Decodable { var lyricsList: Wrapper?; struct Wrapper: Decodable { var structuredLyrics: [StructuredLyrics]? } }
 struct LyricsBody: Decodable { var lyrics: Plain?; struct Plain: Decodable { var value: String? } }
 struct EmptyBody: Decodable {}
@@ -130,6 +175,135 @@ struct Me: Codable, Hashable, Sendable {
     var username: String
     var name: String
     var isAdmin: Bool
+    /// The server's home (LAN) and away addresses; the app uses home when it answers.
+    var addresses: Addresses?
+    var prefs: Prefs?
+
+    struct Addresses: Codable, Hashable, Sendable { var home: String?; var away: String? }
+    /// The few server-side preferences the apps use.
+    struct Prefs: Codable, Hashable, Sendable { var autoplay: Bool?; var shareListening: Bool? }
+}
+
+// MARK: - Tidepool 3.0: radio, family, Connect, EQ
+
+struct RadioStation: Codable, Identifiable, Hashable, Sendable {
+    var id: String
+    var name: String
+    var homePageUrl: String?
+    var favicon: String?
+    var tags: [String]?
+    var country: String?
+    var codec: String?
+    var bitrate: Int?
+}
+
+struct RadioSearchResult: Codable, Identifiable, Hashable, Sendable {
+    var uuid: String
+    var name: String
+    var streamUrl: String
+    var homePageUrl: String?
+    var favicon: String?
+    var tags: [String]?
+    var country: String?
+    var codec: String?
+    var bitrate: Int?
+    var id: String { uuid }
+}
+
+struct FamilyMember: Codable, Identifiable, Hashable, Sendable { var id: String; var name: String }
+
+struct FamilyPlaylist: Codable, Identifiable, Hashable, Sendable {
+    var id: String
+    var name: String
+    var songCount: Int
+    var createdBy: FamilyMember?
+    var contributors: [FamilyMember]?
+}
+
+/// A song in a family playlist or a Blend, with who brought it.
+struct FamilySong: Codable, Hashable, Sendable {
+    var song: Song
+    var addedBy: FamilyMember?
+    var from: FamilyMember?
+
+    private enum Keys: String, CodingKey { case addedBy, from }
+    init(from decoder: Decoder) throws {
+        song = try Song(from: decoder)
+        let c = try decoder.container(keyedBy: Keys.self)
+        addedBy = try c.decodeIfPresent(FamilyMember.self, forKey: .addedBy)
+        from = try c.decodeIfPresent(FamilyMember.self, forKey: .from)
+    }
+    func encode(to encoder: Encoder) throws { try song.encode(to: encoder) }
+}
+
+struct FamilyPlaylistDetail: Decodable {
+    var id: String
+    var name: String
+    var songs: [FamilySong]
+}
+
+struct BlendMix: Decodable { var members: [FamilyMember]; var songs: [FamilySong] }
+struct FamilyPeople: Decodable { var sharing: Bool; var others: [FamilyMember] }
+struct NowPlayingEntry: Decodable, Hashable { var member: FamilyMember; var song: Song; var minutesAgo: Int; var player: String? }
+
+struct ConnectStateBody: Codable, Hashable, Sendable {
+    var playing: Bool
+    var song: Song?
+    var positionMs: Double
+    var durationMs: Double
+    var volume: Double
+    var index: Int
+    var shuffle: Bool
+    var `repeat`: String
+    var queueVersion: Int
+    var at: Double?
+}
+
+struct ConnectDevice: Codable, Identifiable, Hashable, Sendable {
+    var id: String
+    var name: String
+    var kind: String
+    var online: Bool
+    var state: ConnectStateBody?
+    var queueLength: Int
+}
+
+struct ConnectCommand: Codable, Hashable, Sendable {
+    var id: String?
+    var from: String?
+    var action: String
+    var positionMs: Double?
+    var volume: Double?
+    var index: Int?
+    var queue: [Song]?
+    var autoplay: Bool?
+    var shuffle: Bool?
+    var `repeat`: String?
+}
+
+struct EqFilter: Codable, Hashable, Sendable, Identifiable {
+    /// "peak", "lowshelf" or "highshelf".
+    var type: String
+    /// Hz
+    var freq: Double
+    /// dB
+    var gain: Double
+    var q: Double
+    var id: String { "\(type)-\(freq)-\(q)" }
+}
+
+struct EqProfile: Codable, Hashable, Sendable {
+    var name: String
+    var source: String?
+    var preamp: Double
+    var filters: [EqFilter]
+}
+
+struct EqSearchResult: Codable, Hashable, Sendable, Identifiable {
+    var name: String
+    var source: String
+    var path: String
+    var id: String { path }
 }
 
 struct LoginResponse: Decodable {

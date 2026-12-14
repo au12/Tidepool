@@ -31,6 +31,14 @@ export const SETTING_DEFS = {
   tidalClientId: { kind: 'string', default: '' },
   tidalClientSecret: { kind: 'secret', default: '' },
   discogsUserAgent: { kind: 'string', default: '' },
+  libraryFolders: { kind: 'string', default: '' },
+  autoMergeAlbums: { kind: 'bool', default: true },
+  autoGenreRules: { kind: 'bool', default: true },
+  libraryTidarrs: { kind: 'string', default: '' },
+  fillLyrics: { kind: 'bool', default: true },
+  autoGrabMonthlyCap: { kind: 'int', default: 30, min: 0, max: 1000 },
+  homeUrl: { kind: 'string', default: '' },
+  autoBackups: { kind: 'bool', default: true },
   castBaseUrl: { kind: 'string', default: '' },
 } as const satisfies Record<keyof AdminSettings, Def>;
 

@@ -48,14 +48,19 @@ export function registerDiscoverRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.post('/api/follows', async (req) => {
     const auth = requireUser(req);
-    const body = parse(z.object({ artistId: z.string().regex(/^\d{1,15}$/), autoGrab: z.boolean().default(false) }).strict(), req.body);
-    return ctx.follows.follow(auth.user, body.artistId, body.autoGrab);
+    const body = parse(
+      z.object({ artistId: z.string().regex(/^\d{1,15}$/), autoGrab: z.boolean().default(false), grabTypes: z.enum(['albums', 'albums_eps', 'all']).optional(), keepComplete: z.boolean().optional() }).strict(),
+      req.body,
+    );
+    const f = await ctx.follows.follow(auth.user, body.artistId, body.autoGrab);
+    if (body.grabTypes !== undefined || body.keepComplete !== undefined) return ctx.follows.update(auth.user, body.artistId, body);
+    return f;
   });
 
   app.patch<{ Params: { id: string } }>('/api/follows/:id', async (req) => {
     const auth = requireUser(req);
-    const body = parse(z.object({ autoGrab: z.boolean() }).strict(), req.body);
-    return ctx.follows.setAutoGrab(auth.user, req.params.id, body.autoGrab);
+    const body = parse(z.object({ autoGrab: z.boolean().optional(), grabTypes: z.enum(['albums', 'albums_eps', 'all']).optional(), keepComplete: z.boolean().optional() }).strict(), req.body);
+    return ctx.follows.update(auth.user, req.params.id, body);
   });
 
   app.delete<{ Params: { id: string } }>('/api/follows/:id', async (req) => {

@@ -1,0 +1,96 @@
+import SwiftUI
+
+/// Multi-select for song lists: pick songs, then play, queue, add, favorite or download them together.
+struct SelectionState {
+    var on = false
+    var picked: Set<Int> = []
+
+    mutating func toggle(_ i: Int) {
+        Haptics.tap()
+        if picked.contains(i) { picked.remove(i) } else { picked.insert(i) }
+    }
+
+    mutating func end() {
+        on = false
+        picked = []
+    }
+
+    func songs(from all: [Song]) -> [Song] {
+        picked.sorted().compactMap { all.indices.contains($0) ? all[$0] : nil }
+    }
+}
+
+/// "Select" / "Done" in the toolbar.
+struct SelectButton: View {
+    @Binding var state: SelectionState
+    var body: some View {
+        Button(state.on ? "Done" : "Select") {
+            withAnimation(.snappy) { if state.on { state.end() } else { state.on = true } }
+        }
+        .fontWeight(state.on ? .semibold : .regular)
+    }
+}
+
+/// The bar along the bottom while songs are selected.
+struct SelectionBar: View {
+    @Binding var state: SelectionState
+    let all: [Song]
+    @Environment(Player.self) private var player
+    @Environment(Favorites.self) private var favorites
+    @Environment(Downloads.self) private var downloads
+
+    var body: some View {
+        let songs = state.songs(from: all)
+        VStack(spacing: 8) {
+            HStack {
+                Text(songs.isEmpty ? "Select songs" : "\(songs.count) selected").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                Spacer()
+                Button(state.picked.count == all.count ? "Select none" : "Select all") {
+                    state.picked = state.picked.count == all.count ? [] : Set(all.indices)
+                }
+                .font(.subheadline)
+            }
+            HStack(spacing: 0) {
+                action("Play", "play.fill") { player.play(songs, force: true); state.end() }
+                action("Next", "text.line.first.and.arrowtriangle.forward") { player.playNext(songs); state.end() }
+                action("Queue", "text.line.last.and.arrowtriangle.forward") { player.append(songs, announce: true); state.end() }
+                Menu {
+                    Section("Playlist") { PlaylistPickerItems(songs: songs) }
+                    Section("Family playlist") { FamilyPickerItems(songs: songs) }
+                } label: {
+                    label("Add", "music.note.list")
+                }
+                .frame(maxWidth: .infinity)
+                action("Favorite", "heart") {
+                    for s in songs where !favorites.contains(s.id) { favorites.toggle(s.id, song: s) }
+                    Toast.show(songs.count == 1 ? "Added to Favorites" : "Added \(songs.count) songs to Favorites")
+                    state.end()
+                }
+                action("Download", "arrow.down.circle") { downloads.download(songs); state.end() }
+            }
+            .disabled(songs.isEmpty)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line, lineWidth: 0.5))
+        .padding(.horizontal, 10)
+        .padding(.bottom, 6)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private func action(_ title: String, _ icon: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) { label(title, icon) }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+    }
+
+    private func label(_ title: String, _ icon: String) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon).font(.system(size: 18, weight: .semibold))
+            Text(title).font(.caption2.weight(.medium))
+        }
+        .foregroundStyle(Theme.ink)
+        .frame(minWidth: 44, minHeight: 44)
+    }
+}

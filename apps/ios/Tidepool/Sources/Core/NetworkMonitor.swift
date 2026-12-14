@@ -14,9 +14,17 @@ final class NetworkMonitor {
         monitor.pathUpdateHandler = { path in
             Task { @MainActor in
                 let wasConnected = NetworkMonitor.shared.isConnected
+                let wasExpensive = NetworkMonitor.shared.isExpensive
                 NetworkMonitor.shared.isConnected = path.status == .satisfied
                 NetworkMonitor.shared.isExpensive = path.isExpensive || path.usesInterfaceType(.cellular)
-                if !wasConnected && path.status == .satisfied { Scrobbler.shared.flush() }
+                if !wasConnected && path.status == .satisfied {
+                    Scrobbler.shared.flush()
+                    Favorites.shared.flushPending()
+                }
+                // Joined or left Wi-Fi: the home address may have started or stopped answering.
+                if path.status == .satisfied && (!wasConnected || wasExpensive != NetworkMonitor.shared.isExpensive) {
+                    Task { await AppSession.shared.chooseAddress() }
+                }
             }
         }
         monitor.start(queue: DispatchQueue(label: "tidepool.network"))

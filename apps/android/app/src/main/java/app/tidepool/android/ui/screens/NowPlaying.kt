@@ -33,7 +33,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -75,6 +77,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,6 +87,14 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import app.tidepool.android.TidepoolApp
 import app.tidepool.android.core.Favorites
+import app.tidepool.android.core.LyricCueLine
+import app.tidepool.android.core.Radio
+import app.tidepool.android.core.Toasts
+import app.tidepool.android.core.createPlaylist
+import app.tidepool.android.core.lyricsEnhanced
+import app.tidepool.android.ui.components.QualityDialog
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import app.tidepool.android.core.Song
 import app.tidepool.android.core.StructuredLyrics
 import app.tidepool.android.downloads.DownloadRecord
@@ -99,6 +112,7 @@ import app.tidepool.android.ui.components.artRef
 import app.tidepool.android.ui.components.rememberArtColor
 import app.tidepool.android.ui.theme.Pool
 import kotlinx.coroutines.delay
+import app.tidepool.android.cast.Casting
 
 @Composable
 fun MiniPlayer(onOpen: () -> Unit) {
@@ -129,7 +143,7 @@ fun MiniPlayer(onOpen: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(song?.title ?: "", color = Pool.ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val remote by app.tidepool.android.cast.Casting.remoteName.collectAsState()
+                    val remote by Casting.remoteName.collectAsState()
                     if (remote != null) CastLine() else Text(song?.artistLine ?: "", color = Pool.ink2, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton(onClick = { PlayerConnection.toggle() }) {
@@ -207,7 +221,13 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 }
             }
 
-            TideScrubber(pos, dur) { PlayerConnection.seek(it) }
+            if (song?.isRadio == true) {
+                Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    Badge("LIVE", Pool.coral)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Live radio", color = Pool.ink.copy(alpha = 0.7f), fontSize = 14.sp)
+                }
+            } else TideScrubber(pos, dur) { PlayerConnection.seek(it) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 IconButton(onClick = { PlayerConnection.toggleShuffle() }) { Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (shuffle) Pool.glass else Pool.ink.copy(alpha = 0.6f)) }
                 IconButton(onClick = { PlayerConnection.previous() }, modifier = Modifier.size(60.dp)) { Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Pool.ink, modifier = Modifier.size(42.dp)) }
@@ -222,7 +242,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 SleepButton()
                 PlayOnButton()
                 val s = song
-                if (s != null && !s.isPreview) {
+                if (s != null && !s.isPreview && !s.isRadio) {
                     val r = records[s.id]
                     val p: Float? = when (r?.state) { DownloadRecord.State.DONE -> 1f; null, DownloadRecord.State.FAILED -> null; else -> progress[s.id] ?: 0.05f }
                     TideDownloadButton(p, 36.dp) { if (p == null) app.downloads.download(listOf(s)) else if (p >= 1f) app.downloads.remove(listOf(s.id)) }
@@ -237,26 +257,57 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 private fun SongInfo(song: Song?, fav: Boolean, records: Map<String, DownloadRecord>, onFav: (Song) -> Unit) {
     val app = TidepoolApp.instance
     val quality = app.streamingQuality
+    var artistMenu by remember { mutableStateOf(false) }
+    var showQuality by remember { mutableStateOf(false) }
+    var radioNow by remember(song?.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(song?.id) {
+        val s = song
+        if (s != null && s.isRadio) while (true) { radioNow = Radio.now(s.radioId); delay(20_000) }
+    }
+    val artists = song?.linkedArtists.orEmpty().filter { it.id != null }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(song?.title ?: "Not playing", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Pool.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(song?.artistLine ?: "", fontSize = 18.sp, color = Pool.ink.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable(enabled = song?.artistId != null) { song?.artistId?.let { Nav.go("artist/$it") } })
+            Box {
+                Text(
+                    if (song?.isRadio == true) radioNow ?: "Live radio" else song?.artistLine ?: "",
+                    fontSize = 18.sp, color = Pool.ink.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(enabled = song?.isRadio != true && (artists.isNotEmpty() || song?.artistId != null)) {
+                        when {
+                            artists.size > 1 -> artistMenu = true
+                            artists.size == 1 -> Nav.go("artist/${artists[0].id}")
+                            else -> song?.artistId?.let { Nav.go("artist/$it") }
+                        }
+                    },
+                )
+                DropdownMenu(artistMenu, { artistMenu = false }, containerColor = Pool.surface2) {
+                    artists.forEach { a -> DropdownMenuItem(text = { Text(a.name) }, onClick = { artistMenu = false; Nav.go("artist/${a.id}") }) }
+                }
+            }
             CastLine(14)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (song?.isRadio == true) Badge("LIVE", Pool.coral)
                 if (song?.isPreview == true) Badge("PREVIEW", Pool.sand)
-                song?.qualityLabel?.let { Badge(it, if (song.isHiRes) Pool.sand else Pool.glass) }
-                if (song != null && records[song.id]?.state == DownloadRecord.State.DONE) Badge("DOWNLOADED")
-                else if (song != null && !song.isPreview && quality.transcodes(song)) Badge("STREAMING ${quality.label.uppercase()}", Pool.ink2)
+                if (song != null && !song.isPreview && !song.isRadio) {
+                    Box(Modifier.clip(CircleShape).clickable { showQuality = true }) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            song.qualityLabel?.let { Badge(it, if (song.isHiRes) Pool.sand else Pool.glass) }
+                            if (records[song.id]?.state == DownloadRecord.State.DONE) Badge("DOWNLOADED")
+                            else if (quality.transcodes(song)) Badge("STREAMING ${quality.label.uppercase()}", Pool.ink2)
+                            else if (song.qualityLabel == null) Badge("QUALITY", Pool.ink2)
+                        }
+                    }
+                }
             }
         }
-        if (song != null && !song.isPreview) {
+        if (song != null && !song.isPreview && !song.isRadio) {
             IconButton(onClick = { onFav(song) }) {
                 Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", tint = if (fav) Pool.coral else Pool.ink.copy(alpha = 0.85f), modifier = Modifier.size(28.dp))
             }
         }
     }
+    if (showQuality && song != null) QualityDialog(song) { showQuality = false }
 }
 
 @Composable
@@ -293,6 +344,19 @@ private fun SleepButton() {
 private fun QueuePanel() {
     val current by PlayerConnection.current.collectAsState()
     val upNext by PlayerConnection.upNext.collectAsState()
+    val all by PlayerConnection.all.collectAsState()
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val app = TidepoolApp.instance
+    if (saving) NamePrompt("Save queue as playlist", onDone = { saving = false }) { name ->
+        saving = false
+        val songs = all
+        scope.launch {
+            runCatching { app.library.createPlaylist(name, songs) }
+                .onSuccess { Toasts.show("Saved “$name”") }
+                .onFailure { Toasts.show("Couldn't save the playlist") }
+        }
+    }
     val haptics = LocalHapticFeedback.current
     // While a row is being dragged the list is reordered locally; letting go makes one move in the player.
     var rows by remember(upNext) { mutableStateOf(upNext) }
@@ -320,6 +384,7 @@ private fun QueuePanel() {
         item(key = "up-next-label") {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
                 Text("Up next", color = Pool.ink2, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                if (all.any { !it.isPreview && !it.isRadio }) IconButton(onClick = { saving = true }) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, "Save as playlist", tint = Pool.glass) }
                 if (upNext.isNotEmpty()) TextButton(onClick = { PlayerConnection.clearUpNext() }) { Text("Clear", color = Pool.glass) }
             }
         }
@@ -361,6 +426,7 @@ private fun QueuePanel() {
                     Column(Modifier.weight(1f)) {
                         Text(row.song.title, color = Pool.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            if (row.autoplay) Icon(Icons.Rounded.AllInclusive, "Autoplay", tint = Pool.ink3, modifier = Modifier.size(14.dp))
                             DownloadDot(row.song.id)
                             Text(row.song.artistLine, color = Pool.ink2, fontSize = 13.sp, maxLines = 1)
                         }
@@ -377,28 +443,38 @@ private fun rowKey(r: QueueRow) = "${r.index}-${r.song.id}"
 @Composable
 private fun LyricsPanel(song: Song?, positionMs: Long) {
     val app = TidepoolApp.instance
-    val data = rememberLoad(song?.id) { if (song == null || song.isPreview) null to null else app.library.lyrics(song) }
+    val data = rememberLoad(song?.id) { if (song == null || song.isPreview || song.isRadio) null to null else app.library.lyricsEnhanced(song) }
     val structured: StructuredLyrics? = data.value?.first
     val plain = data.value?.second
+    val cues: List<LyricCueLine> = structured?.cueLine.orEmpty().filter { !it.cue.isNullOrEmpty() }
     val lines = structured?.line.orEmpty()
     val state = rememberLazyListState()
-    val active = if (structured?.synced == true) {
-        val ms = positionMs - (structured.offset ?: 0)
-        lines.indexOfLast { (it.start ?: 0) <= ms }.coerceAtLeast(0)
-    } else -1
+    val ms = positionMs - (structured?.offset ?: 0)
+    val active = if (structured?.synced == true) lines.indexOfLast { (it.start ?: 0) <= ms }.coerceAtLeast(0) else -1
     LaunchedEffect(active) { if (active > 1) state.animateScrollToItem((active - 2).coerceAtLeast(0)) }
     when {
         lines.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             itemsIndexed(lines) { i, l ->
-                Text(
+                val seek = Modifier.clickable(enabled = structured?.synced == true) { l.start?.let { PlayerConnection.seek(it.toLong() + (structured?.offset ?: 0)) } }
+                val cue = if (i == active) cues.firstOrNull { (it.index ?: -1) == i } ?: cues.firstOrNull { it.index == null && it.start == l.start } else null
+                if (cue != null) {
+                    // Word-synced: sung words are bright, the rest of the line is dimmed.
+                    val text = buildAnnotatedString {
+                        cue.cue.orEmpty().forEach { w ->
+                            val sung = (w.start ?: 0) <= ms
+                            withStyle(SpanStyle(color = if (sung) Pool.ink else Pool.ink.copy(alpha = 0.5f))) { append(w.value) }
+                        }
+                    }
+                    Text(text, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = seek)
+                } else Text(
                     l.value.ifBlank { "♪" }, fontSize = 26.sp, fontWeight = FontWeight.Bold,
                     color = if (active < 0 || i == active) Pool.ink else Pool.ink.copy(alpha = 0.35f),
-                    modifier = Modifier.clickable(enabled = structured?.synced == true) { l.start?.let { PlayerConnection.seek(it.toLong() + (structured?.offset ?: 0)) } },
+                    modifier = seek,
                 )
             }
         }
         plain != null -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 24.dp)) { item { Text(plain, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Pool.ink.copy(alpha = 0.9f)) } }
         data.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Pool.ink) }
-        else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No lyrics for this song.", color = Pool.ink.copy(alpha = 0.6f), fontSize = 18.sp) }
+        else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(if (song?.isRadio == true) "Lyrics aren't available for radio." else "No lyrics for this song.", color = Pool.ink.copy(alpha = 0.6f), fontSize = 18.sp) }
     }
 }

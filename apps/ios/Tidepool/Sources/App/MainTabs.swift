@@ -30,10 +30,23 @@ struct MainTabs: View {
                 .presentationDragIndicator(.hidden)
                 .presentationCornerRadius(32)
         }
+        .confirmationDialog("Replace your queue?", isPresented: Binding(get: { player.pendingReplace != nil }, set: { if !$0 { player.resolvePendingReplace(.cancel) } }), titleVisibility: .visible) {
+            Button("Replace queue", role: .destructive) { player.resolvePendingReplace(.replace) }
+            Button("Add to queue instead") { player.resolvePendingReplace(.addToQueue) }
+            Button("Cancel", role: .cancel) { player.resolvePendingReplace(.cancel) }
+        } message: {
+            Text("You've lined up \(player.upNext.count) songs. Playing this will replace them.")
+        }
         .task {
+            await AppSession.shared.chooseAddress()
             await Favorites.shared.refresh()
             Scrobbler.shared.flush()
             Downloads.shared.resumePending()
+            ConnectClient.shared.start()
+            await AppSession.shared.refreshMe()
+            await AppSession.shared.chooseAddress()
+            await Bookmarks.shared.refresh()
+            await Downloads.shared.syncPlaylists()
         }
     }
 }

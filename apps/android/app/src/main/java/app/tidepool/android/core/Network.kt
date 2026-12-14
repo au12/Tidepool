@@ -7,7 +7,7 @@ import android.net.NetworkCapabilities
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-class NetworkMonitor(context: Context, private val onReconnect: () -> Unit) {
+class NetworkMonitor(context: Context, private val onChange: () -> Unit = {}, private val onReconnect: () -> Unit) {
     private val cm = context.getSystemService(ConnectivityManager::class.java)
     val connected = MutableStateFlow(true)
     val metered = MutableStateFlow(false)
@@ -23,10 +23,13 @@ class NetworkMonitor(context: Context, private val onReconnect: () -> Unit) {
 
     private fun update() {
         val was = connected.value
+        val wasMetered = metered.value
         val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
         connected.value = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         metered.value = cm.isActiveNetworkMetered
         if (!was && connected.value) onReconnect()
+        // Joined or left Wi-Fi: the home address may have started or stopped answering.
+        if (connected.value && (!was || wasMetered != metered.value)) onChange()
     }
 }
 

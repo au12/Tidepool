@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, CircleAlert, CircleCheck, Lock, Play, Plus, RefreshCw, Search, Speaker, Trash2, X } from 'lucide-react';
+import { Wrench, Check, CircleAlert, CircleCheck, Lock, Play, Plus, RefreshCw, Search, Speaker, Trash2, X } from 'lucide-react';
 import type { AdminSettings, CastDevice, CastDiscovery, Me, TidarrInstance } from '@tidepool/shared';
 import { PageTitle } from '../components/Shell';
 import { Artwork } from '../components/Artwork';
@@ -12,8 +12,9 @@ import { useCastDevices } from '../lib/cast';
 import { useQuery } from '@tanstack/react-query';
 import { plural, relative } from '../lib/format';
 import { toast } from '../state/toast';
+import { Backups } from './AdminBackups';
 
-type Tab = 'approvals' | 'status' | 'settings' | 'speakers' | 'people' | 'activity';
+type Tab = 'approvals' | 'status' | 'settings' | 'speakers' | 'people' | 'backups' | 'activity';
 
 function Approvals() {
   const q = useApprovals(true);
@@ -147,6 +148,7 @@ const GROUPS: { title: string; note?: string; fields: Field[] }[] = [
     title: 'Connections',
     fields: [
       { key: 'publicUrl', label: 'Public address', hint: 'The https address people open, e.g. https://tidepool.example.com. Needed for passkeys.' },
+      { key: 'homeUrl', label: 'Home address (optional)', hint: 'Tidepool’s address on your home network, e.g. http://10.0.10.14:8080. The apps use it when they’re at home and switch to the public address when they’re away.' },
       { key: 'navidromeUrl', label: 'Navidrome address' },
       { key: 'navidromeServiceUser', label: 'Navidrome service user', hint: 'A Navidrome admin account that can see every library. Tidepool uses it to read the whole library and start scans. Otherwise the last Navidrome admin who signed in to Tidepool is used.' },
       { key: 'navidromeServicePassword', label: 'Service user password', type: 'secret' },
@@ -160,6 +162,7 @@ const GROUPS: { title: string; note?: string; fields: Field[] }[] = [
       { key: 'memberMaxTracks', label: 'Ask first above this many songs', type: 'number' },
       { key: 'memberDailyRequests', label: 'Ask first after this many downloads a day', type: 'number' },
       { key: 'memberArtistNeedsApproval', label: 'Ask first for whole discographies', type: 'bool' },
+      { key: 'autoGrabMonthlyCap', label: 'Most automatic downloads a month (followed artists)', type: 'number', hint: 'New releases and back-catalog fills stop here for the month; after that you get a notification instead. 0 turns automatic downloads off.' },
     ],
   },
   {
@@ -782,15 +785,24 @@ export function Admin({ me }: { me: Me }) {
           { value: 'settings', label: 'Settings' },
           { value: 'speakers', label: 'Speakers' },
           { value: 'people', label: 'People' },
+          { value: 'backups', label: 'Backups' },
           { value: 'activity', label: 'Activity' },
         ]}
       />
+      <Link to="/admin/library" className="mt-4 flex items-center gap-3 rounded-3xl bg-surface p-4 hover:bg-surface-2">
+        <Wrench className="h-5 w-5 text-glass" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">Fix library</span>
+          <span className="block text-sm text-ink-2">Merge albums that show up twice, clean up genres, complete and upgrade albums.</span>
+        </span>
+      </Link>
       {tab === 'approvals' && <Approvals />}
       {tab !== 'approvals' && !me.adminNetwork && lanOnly}
       {tab === 'status' && me.adminNetwork && <Status />}
       {tab === 'settings' && me.adminNetwork && <SettingsForm />}
       {tab === 'speakers' && me.adminNetwork && <Speakers />}
       {tab === 'people' && me.adminNetwork && <People me={me} />}
+      {tab === 'backups' && me.adminNetwork && <Backups />}
       {tab === 'activity' && me.adminNetwork && <Activity />}
     </div>
   );

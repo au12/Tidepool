@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
@@ -104,6 +106,8 @@ fun LibraryScreen() {
                     LibRow("Artists", Icons.Rounded.Mic) { Nav.go("artists") }
                     LibRow("Albums", Icons.Rounded.Album) { Nav.albumList("alphabeticalByName", "Albums") }
                     LibRow("Favorites", Icons.Rounded.Favorite, if (favs.isEmpty()) null else "${favs.size}") { Nav.go("favorites") }
+                    LibRow("Family", Icons.Rounded.Groups) { Nav.go("family") }
+                    LibRow("Radio", Icons.Rounded.Radio) { Nav.go("radio") }
                     LibRow("Downloads", Icons.Rounded.DownloadForOffline, if (active > 0) "$active in progress" else null) { Nav.go("downloads") }
                 }
             }

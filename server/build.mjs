@@ -1,4 +1,4 @@
-// Bundles the server (and the shared contract) into dist/index.js.
+// Bundles the server (and the shared contract) into dist/index.js (plus the tiny dist/supervisor.js that restarts it on request).
 // Third-party packages stay external and are installed in the runtime image.
 import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
@@ -6,8 +6,8 @@ import { readFileSync } from 'node:fs';
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 await build({
-  entryPoints: ['src/index.ts'],
-  outfile: 'dist/index.js',
+  entryPoints: ['src/index.ts', 'src/supervisor.ts'],
+  outdir: 'dist',
   bundle: true,
   platform: 'node',
   target: 'node22',

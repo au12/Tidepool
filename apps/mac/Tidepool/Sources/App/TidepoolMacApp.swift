@@ -41,8 +41,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if AppSession.shared.isSignedIn {
             Scrobbler.shared.flush()
             Downloads.shared.resumePending()
-            Task { await Favorites.shared.refresh() }
+            Task {
+                await AppSession.shared.chooseAddress()
+                await Favorites.shared.refresh()
+                await AppSession.shared.refreshMe()
+                await AppSession.shared.chooseAddress()
+                await Bookmarks.shared.refresh()
+                await Downloads.shared.syncPlaylists()
+            }
         }
+        // Tidepool Connect: show up as one of your devices, and take "play here" from the others.
+        _ = Equalizer.shared
+        ConnectClient.shared.start()
         // Space plays and pauses anywhere in the window, except while typing.
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard event.keyCode == 49,
@@ -60,7 +70,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        if AppSession.shared.isSignedIn { Scrobbler.shared.flush() }
+        if AppSession.shared.isSignedIn {
+            Scrobbler.shared.flush()
+            Favorites.shared.flushPending()
+        }
     }
 
     /// Right-clicking the Dock icon: the basic controls.

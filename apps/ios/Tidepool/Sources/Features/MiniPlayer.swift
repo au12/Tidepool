@@ -66,6 +66,7 @@ struct MiniPlayer: View {
 }
 
 func artSource(_ song: Song) -> ImagePipeline.Source? {
+    if song.isRadio { return .server("/api/radio/\(song.id.dropFirst(6))/icon") }
     if let c = song.coverArt { return .navidrome(c) }
     if let r = song.imageRef { return .tidepool(r) }
     return nil

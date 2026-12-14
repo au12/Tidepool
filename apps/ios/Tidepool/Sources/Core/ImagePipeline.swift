@@ -41,11 +41,14 @@ actor ImagePipeline {
     enum Source: Hashable, Sendable {
         case navidrome(String)
         case tidepool(String)
+        /// Any other Tidepool path, such as a radio station's icon.
+        case server(String)
 
         var key: String {
             switch self {
             case .navidrome(let id): return "nd-\(id)"
             case .tidepool(let ref): return "tp-\(ref)"
+            case .server(let path): return "sv-\(path)"
             }
         }
     }
@@ -77,6 +80,7 @@ actor ImagePipeline {
                 switch source {
                 case .navidrome(let id): return api.request(api.coverArtURL(id, size: size))
                 case .tidepool(let ref): return api.request(api.tidepoolImageURL(ref, size: size))
+                case .server(let path): return api.request(api.absolute(path) ?? api.url(path))
                 }
             }
             guard let result = try? await API.session.data(for: req),

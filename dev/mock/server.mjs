@@ -1,6 +1,7 @@
 // Tidepool dev mock: tidarr (+ its Tidal proxy), Navidrome, the Tidal image CDN, an audio
 // CDN, song.link, Spotify embeds, Discogs and ListenBrainz — all on one port.
 //   node dev/mock/server.mjs        (PORT=9400 by default)
+import { createMediaLibrary } from './media.mjs';
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
@@ -356,6 +357,9 @@ function albumsFrom(songs) {
   return [...map.values()];
 }
 const strip = ({ _tidal, _lib, ...s }) => s;
+const nowPlaying = new Map();
+const bookmarks = {};
+const radios = new Map([['rs1', { id: 'rs1', name: 'Mock FM', streamUrl: 'http://127.0.0.1:9400/radio/mock.mp3', homePageUrl: 'https://example.com' }]]);
 
 /* A small version of Navidrome's smart playlist rules, enough to try the editor against. */
 function evaluateSmart(rules, user, songs) {
@@ -629,7 +633,45 @@ function navidromeRest(method, params, res, req) {
       }
       return ndOk(res, {});
     }
-    case 'scrobble':
+    case 'scrobble': {
+      const id = params.get('id');
+      if (params.get('submission') === 'false' && id) nowPlaying.set(user, { id, at: Date.now(), player: params.get('c') || 'Tidepool' });
+      return ndOk(res, {});
+    }
+    case 'getNowPlaying': {
+      const entry = [];
+      for (const [u, np] of nowPlaying) {
+        const song = library.get(np.id);
+        if (!song || Date.now() - np.at > 30 * 60_000) continue;
+        entry.push({ ...strip(song), username: u, minutesAgo: Math.floor((Date.now() - np.at) / 60_000), playerId: 1, playerName: np.player });
+      }
+      return ndOk(res, { nowPlaying: { entry } });
+    }
+    case 'getSimilarSongs':
+      return ndOk(res, { similarSongs: { song: [...songs].sort(() => Math.random() - 0.5).slice(0, Number(params.get('count') || 20)).map(strip) } });
+    case 'getBookmarks':
+      return ndOk(res, { bookmarks: { bookmark: [...(bookmarks[user] ?? new Map()).values()].map((b) => ({ ...b, entry: strip(library.get(b.id) ?? {}) })) } });
+    case 'createBookmark': {
+      (bookmarks[user] ??= new Map()).set(params.get('id'), { id: params.get('id'), position: Number(params.get('position') || 0), comment: params.get('comment') || '', username: user, created: new Date().toISOString(), changed: new Date().toISOString() });
+      return ndOk(res, {});
+    }
+    case 'deleteBookmark':
+      bookmarks[user]?.delete(params.get('id'));
+      return ndOk(res, {});
+    case 'getInternetRadioStations':
+      return ndOk(res, { internetRadioStations: { internetRadioStation: [...radios.values()] } });
+    case 'createInternetRadioStation': {
+      const id = `rs${radios.size + 1}`;
+      radios.set(id, { id, name: params.get('name'), streamUrl: params.get('streamUrl'), homePageUrl: params.get('homepageUrl') || undefined });
+      return ndOk(res, {});
+    }
+    case 'updateInternetRadioStation': {
+      const r = radios.get(params.get('id'));
+      if (r) Object.assign(r, { name: params.get('name'), streamUrl: params.get('streamUrl'), homePageUrl: params.get('homepageUrl') || undefined });
+      return ndOk(res, {});
+    }
+    case 'deleteInternetRadioStation':
+      radios.delete(params.get('id'));
       return ndOk(res, {});
     case 'getLyricsBySongId': {
       const words = ['Salt on the window, light on the bay', 'We left the harbor at the end of the day', 'Hold the line, hold the line', 'The tide comes in on time', 'Lanterns on the water, one by one', 'Counting all the ferries till the night is done', 'Hold the line, hold the line', 'The tide comes in on time'];
@@ -747,6 +789,8 @@ function serveAudio(req, res, trackId) {
   res.end(data);
 }
 
+const media = createMediaLibrary(process.env.MOCK_MEDIA_DIR || '');
+
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, BASE);
   const p = u.pathname;
@@ -804,12 +848,24 @@ const server = http.createServer(async (req, res) => {
       const salt = Math.random().toString(16).slice(2, 8);
       return json(res, { id: usr.id, name: usr.name, username, isAdmin: usr.isAdmin, token: `jwt-mock-${username}`, subsonicSalt: salt, subsonicToken: md5(usr.password + salt) });
     }
-    if (p.startsWith('/navidrome/api/')) return navidromeNative(req, res, p);
+    if (p.startsWith('/navidrome/api/')) {
+      const r = media.handle(req.method, p.slice('/navidrome'.length), qs);
+      if (r) {
+        if (r[1] === null) return res.writeHead(r[0]).end();
+        return json(res, r[1], r[0]);
+      }
+      return navidromeNative(req, res, p);
+    }
     if (p.startsWith('/navidrome/rest/')) {
       const method = p.slice('/navidrome/rest/'.length).replace(/\.view$/, '');
       const params = new URLSearchParams(qs);
       if (req.method === 'POST') for (const [k, v] of new URLSearchParams(await readBody(req))) params.append(k, v);
       return navidromeRest(method, params, res, req);
+    }
+    // ---------- an internet radio station (plays a mock song, with ICY metadata headers)
+    if (p === '/radio/mock.mp3') {
+      res.setHeader('icy-name', 'Mock FM');
+      return serveAudio(req, res, '1');
     }
     // ---------- Tidal image CDN
     const img = /^\/resources\/images\/((?:[0-9a-f]+\/){4}[0-9a-f]+)\/(\d+)x\d+\.jpg$/.exec(p);

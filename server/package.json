@@ -18,6 +18,7 @@
     "@simplewebauthn/server": "^14.2.0",
     "croner": "^11.1.0",
     "fastify": "^5.12.9",
+    "node-taglib-sharp": "^6.0.3",
     "otpauth": "^9.6.0",
     "qrcode": "^1.5.4",
     "web-push": "^4.0.0",

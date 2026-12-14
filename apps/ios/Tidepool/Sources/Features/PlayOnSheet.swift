@@ -40,6 +40,7 @@ struct PlayOnSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var hub = CastHub.shared
     @State private var cast = GoogleCastHub.shared
+    @State private var connect = ConnectClient.shared
     @State private var volume: Double = 0
     @State private var volumeTask: Task<Void, Never>?
 
@@ -61,6 +62,16 @@ struct PlayOnSheet: View {
                         RoutePicker().frame(width: 36, height: 36)
                     }
                     .padding(.vertical, 4)
+                }
+
+                if !connect.others.isEmpty {
+                    Section {
+                        ForEach(connect.others) { d in ConnectDeviceRow(device: d) { dismiss() } }
+                    } header: {
+                        Text("Your devices")
+                    } footer: {
+                        Text("Tidepool open on your other phones, computers and browsers. Control them from here, or move the music between them.")
+                    }
                 }
 
                 if let r = player.remote {
@@ -119,6 +130,12 @@ struct PlayOnSheet: View {
             cast.startDiscovery()
             await hub.refresh()
         }
+        .task {
+            while !Task.isCancelled {
+                await connect.refreshDevices()
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
         .onAppear { volume = currentVolume() }
     }
 
@@ -159,5 +176,66 @@ struct PlayOnSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+
+/// Another device of yours with Tidepool open: what it's playing, its controls, and hand-off.
+struct ConnectDeviceRow: View {
+    let device: ConnectDevice
+    var moved: () -> Void
+    @Environment(Player.self) private var player
+    private var connect: ConnectClient { ConnectClient.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 14) {
+                Image(systemName: icon).frame(width: 28).foregroundStyle(device.state?.playing == true ? Theme.glass : Theme.ink2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(device.name).foregroundStyle(Theme.ink)
+                    if let s = device.state?.song {
+                        Text("\(device.state?.playing == true ? "Playing" : "Paused") · \(s.title) · \(s.artistLine)").font(.caption).foregroundStyle(Theme.ink3).lineLimit(1)
+                    } else {
+                        Text("Nothing playing").font(.caption).foregroundStyle(Theme.ink3)
+                    }
+                }
+                Spacer()
+            }
+            HStack(spacing: 8) {
+                if device.state?.song != nil {
+                    Button { connect.send("previous", to: device.id) } label: { Image(systemName: "backward.fill") }
+                    Button { connect.send("toggle", to: device.id) } label: { Image(systemName: device.state?.playing == true ? "pause.fill" : "play.fill") }
+                    Button { connect.send("next", to: device.id) } label: { Image(systemName: "forward.fill") }
+                    Spacer()
+                    Button("Play here") {
+                        connect.transfer(from: device.id, to: connect.deviceId)
+                        moved()
+                    }
+                    .fontWeight(.semibold)
+                } else {
+                    Spacer()
+                }
+                if player.hasQueue && player.remote == nil {
+                    Button("Send there") {
+                        connect.transfer(from: connect.deviceId, to: device.id)
+                        moved()
+                    }
+                    .accessibilityLabel("Move what's playing to \(device.name)")
+                }
+            }
+            .buttonStyle(.bordered)
+            .tint(Theme.glass)
+            .font(.subheadline)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var icon: String {
+        switch device.kind {
+        case "ios": return "iphone"
+        case "android": return "smartphone"
+        case "mac": return "laptopcomputer"
+        default: return "globe"
+        }
     }
 }

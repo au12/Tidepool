@@ -10,10 +10,39 @@ final class Favorites {
 
     func contains(_ id: String) -> Bool { ids.contains(id) }
 
+    /// Hearts changed while offline, sent when the connection comes back.
+    private struct PendingStar: Codable { var id: String; var param: String; var on: Bool }
+    private var pending: [PendingStar] = {
+        guard let d = UserDefaults.standard.data(forKey: "favorites.pending") else { return [] }
+        return (try? JSONDecoder().decode([PendingStar].self, from: d)) ?? []
+    }()
+
+    private func savePending() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(pending), forKey: "favorites.pending")
+    }
+
+    func flushPending() {
+        guard !pending.isEmpty, !NetworkMonitor.shared.offline else { return }
+        let todo = pending
+        Task {
+            var left: [PendingStar] = []
+            for p in todo {
+                let ok = await Library.action(p.on ? "star" : "unstar", [p.param: p.id])
+                if !ok { left.append(p) }
+            }
+            pending = left
+            savePending()
+            if left.isEmpty { await refresh() }
+        }
+    }
+
     func refresh() async {
         guard let s = try? await Library.starred() else { return }
         songs = s.song ?? []
-        ids = Set((s.song ?? []).map(\.id) + (s.album ?? []).map(\.id) + (s.artist ?? []).map(\.id))
+        var all = Set((s.song ?? []).map(\.id) + (s.album ?? []).map(\.id) + (s.artist ?? []).map(\.id))
+        // Keep changes that haven't reached Navidrome yet.
+        for p in pending { if p.on { all.insert(p.id) } else { all.remove(p.id) } }
+        ids = all
         if AppSettings.shared.autoDownloadFavorites { Downloads.shared.syncFavorites(songs) }
     }
 
@@ -27,6 +56,13 @@ final class Favorites {
         }
         Haptics.tap()
         let param: String = kind == .song ? "id" : kind == .album ? "albumId" : "artistId"
+        if NetworkMonitor.shared.offline {
+            // Remember it and tell Navidrome when we're back online.
+            pending.removeAll { $0.id == id }
+            pending.append(PendingStar(id: id, param: param, on: on))
+            savePending()
+            return
+        }
         Task {
             let ok = await Library.action(on ? "star" : "unstar", [param: id])
             if !ok {

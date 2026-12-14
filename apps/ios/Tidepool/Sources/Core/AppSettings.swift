@@ -16,6 +16,8 @@ final class AppSettings {
     var replayGain: ReplayGainMode { didSet { d.set(replayGain.rawValue, forKey: "rg.mode"); Player.shared.applyReplayGain() } }
     var offlineOnly: Bool { didSet { d.set(offlineOnly, forKey: "offlineOnly") } }
     var scrobble: Bool { didSet { d.set(scrobble, forKey: "scrobble") } }
+    /// Fetch the next few songs in the queue on Wi-Fi, so they keep playing without a signal.
+    var precacheQueue: Bool { didSet { d.set(precacheQueue, forKey: "dl.precache"); if !precacheQueue { Downloads.shared.clearCached() } } }
 
     private init() {
         wifiQuality = AudioQuality(rawValue: d.string(forKey: "q.wifi") ?? "") ?? .original
@@ -27,6 +29,7 @@ final class AppSettings {
         replayGain = ReplayGainMode(rawValue: d.string(forKey: "rg.mode") ?? "") ?? .off
         offlineOnly = d.bool(forKey: "offlineOnly")
         scrobble = d.object(forKey: "scrobble") as? Bool ?? true
+        precacheQueue = d.object(forKey: "dl.precache") as? Bool ?? true
     }
 
     var streamingQuality: AudioQuality {

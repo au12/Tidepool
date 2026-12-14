@@ -36,6 +36,14 @@ const settingsBody = z
     tidalClientId: z.string().trim().max(200),
     tidalClientSecret: z.string().max(200),
     discogsUserAgent: z.string().trim().max(200),
+    libraryFolders: z.string().max(4000),
+    autoMergeAlbums: z.boolean(),
+    autoGenreRules: z.boolean(),
+    libraryTidarrs: z.string().max(4000),
+    fillLyrics: z.boolean(),
+    autoGrabMonthlyCap: z.number().int().min(0).max(1000),
+    homeUrl: urlish,
+    autoBackups: z.boolean(),
     castBaseUrl: z.string().trim().max(300).refine((v) => !v || /^https?:\/\/[^\s/]+(\/.*)?$/i.test(v), 'Use a full address like http://10.0.10.14:8433'),
   })
   .partial()

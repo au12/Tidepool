@@ -66,4 +66,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD wget -qO- "http://127.0.0.1:${PORT}/healthz" >/dev/null || exit 1
 
 ENTRYPOINT ["/sbin/tini", "--", "tidepool-entrypoint"]
-CMD ["node", "--disable-warning=ExperimentalWarning", "--max-old-space-size=384", "dist/index.js"]
+CMD ["node", "--disable-warning=ExperimentalWarning", "--max-old-space-size=384", "dist/supervisor.js"]

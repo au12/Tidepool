@@ -89,7 +89,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             let all = CPListItem(text: "Shuffle downloads", detailText: "\(d.allSongs.count) songs", image: UIImage(systemName: "shuffle"))
             all.handler = { [weak self] _, done in
                 MainActor.assumeIsolated {
-                    Player.shared.play(Downloads.shared.allSongs, shuffle: true, context: "Downloads")
+                    Player.shared.play(Downloads.shared.allSongs, shuffle: true, context: "Downloads", force: true)
                     self?.showNowPlaying()
                 }
                 done()
@@ -144,7 +144,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             loadImage(s.coverArt, into: item)
             item.handler = { [weak self] _, done in
                 MainActor.assumeIsolated {
-                    Player.shared.play(songs, startAt: i, context: context)
+                    Player.shared.play(songs, startAt: i, context: context, force: true)
                     self?.showNowPlaying()
                 }
                 done()

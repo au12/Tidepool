@@ -7,6 +7,7 @@ import { useMe } from '../lib/hooks';
 import { errorMessage } from '../lib/api';
 import { toast } from '../state/toast';
 import { IconButton, Sheet, Spinner } from './ui';
+import { DevicesSection } from './Connect';
 
 /** The "play on" button: lit while the music plays somewhere else. */
 export function CastButton({ className = '', size = 'h-[1.1rem] w-[1.1rem]' }: { className?: string; size?: string }) {
@@ -142,6 +143,8 @@ export function CastSheet({ open, onClose }: { open: boolean; onClose: () => voi
           />
         </div>
       )}
+
+      <DevicesSection onDone={onClose} />
 
       {!list.length && !devices.isLoading && (
         <p className="mt-3 text-sm text-ink-3">

@@ -62,6 +62,11 @@ import app.tidepool.android.ui.screens.RequestsScreen
 import app.tidepool.android.ui.screens.SearchScreen
 import app.tidepool.android.ui.screens.SettingsScreen
 import app.tidepool.android.ui.theme.Pool
+import app.tidepool.android.ui.components.ReplaceQueueDialog
+import app.tidepool.android.ui.screens.EqualizerScreen
+import app.tidepool.android.ui.screens.FamilyPlaylistScreen
+import app.tidepool.android.ui.screens.FamilyScreen
+import app.tidepool.android.ui.screens.RadioScreen
 
 private data class TabItem(val route: String, val label: String, val icon: ImageVector)
 
@@ -154,8 +159,14 @@ private fun MainScaffold() {
                 composable("settings") { SettingsScreen() }
                 composable("discoverAlbum/{id}") { DiscoverAlbumScreen(it.arguments?.getString("id") ?: "") }
                 composable("requests") { RequestsScreen() }
+                composable("family") { FamilyScreen() }
+                composable("familyPlaylist/{id}") { FamilyPlaylistScreen(it.arguments?.getString("id") ?: "") }
+                composable("radio") { RadioScreen() }
+                composable("equalizer") { EqualizerScreen() }
             }
         }
+
+        ReplaceQueueDialog()
 
         AnimatedVisibility(playerOpen, enter = slideInVertically(tween(320)) { it }, exit = slideOutVertically(tween(260)) { it }) {
             BackHandler { Nav.playerOpen.value = false }

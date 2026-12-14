@@ -8,7 +8,7 @@ import { GetButton } from '../components/GetButton';
 import { PlayButton } from '../components/PlayButton';
 import { AlbumTile, ArtistTile, Rail } from '../components/Tiles';
 import { TrackRow } from '../components/TrackRow';
-import { Button, ErrorNote, Section, Sheet, Switch } from '../components/ui';
+import { Button, ErrorNote, Pills, Section, Sheet, Switch } from '../components/ui';
 import { useArtist } from '../lib/hooks';
 import { del, patch, post, errorMessage } from '../lib/api';
 import { plural, year } from '../lib/format';
@@ -61,6 +61,40 @@ function FollowControl({ detail }: { detail: ArtistDetail }) {
             }
           }}
         />
+        {f.autoGrab && (
+          <div className="py-3">
+            <p className="font-semibold text-ink">Which releases</p>
+            <Pills
+              className="mt-2"
+              value={f.grabTypes}
+              onChange={async (v) => {
+                try {
+                  set(await patch<FollowInfo>(`/api/follows/${f.artistId}`, { grabTypes: v }));
+                } catch (err) {
+                  toast.error(errorMessage(err));
+                }
+              }}
+              options={[
+                { value: 'albums', label: 'Albums' },
+                { value: 'albums_eps', label: 'Albums + EPs' },
+                { value: 'all', label: 'Everything' },
+              ]}
+            />
+          </div>
+        )}
+        <Switch
+          checked={f.keepComplete}
+          label="Keep the whole catalog"
+          description="Also fills in older albums you don’t have yet, a couple a day, within the monthly limit."
+          onChange={async (v) => {
+            try {
+              set(await patch<FollowInfo>(`/api/follows/${f.artistId}`, { keepComplete: v }));
+            } catch (err) {
+              toast.error(errorMessage(err));
+            }
+          }}
+        />
+        {f.fromStars && <p className="text-sm text-ink-3">Followed because you favorited this artist in your library.</p>}
         <Button
           variant="danger"
           className="mt-4 w-full"

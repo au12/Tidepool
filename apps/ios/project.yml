@@ -26,6 +26,12 @@ targets:
     dependencies:
       - package: GoogleCast
         product: GoogleCastDynamic
+      - target: TidepoolWidgets
+    entitlements:
+      path: Tidepool/Tidepool.entitlements
+      properties:
+        com.apple.developer.siri: true
+        com.apple.security.application-groups: [group.com.au12.tidepool]
     info:
       path: Tidepool/Info.plist
       properties:
@@ -44,6 +50,10 @@ targets:
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: Tidepool connects to your music server and finds speakers and Chromecasts on your home network.
         NSBonjourServices: [_googlecast._tcp, _CC1AD845._googlecast._tcp]
+        NSSiriUsageDescription: Ask Siri to play music from your library or get new music, like “Play Rumours on Tidepool”.
+        INIntentsSupported: [INPlayMediaIntent]
+        INSupportedMediaCategories: [INMediaCategoryMusic]
+        NSUserActivityTypes: [INPlayMediaIntent]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
           UISceneConfigurations:
@@ -59,6 +69,35 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         ENABLE_PREVIEWS: YES
+  TidepoolWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: TidepoolWidgets
+      - path: Tidepool/Sources/Intents/PlaybackIntents.swift
+        group: TidepoolWidgets/Shared
+      - path: Tidepool/Sources/Intents/WidgetStore.swift
+        group: TidepoolWidgets/Shared
+    entitlements:
+      path: TidepoolWidgets/TidepoolWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.au12.tidepool]
+    info:
+      path: TidepoolWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Tidepool
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.au12.tidepool.widgets
+        PRODUCT_NAME: TidepoolWidgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGET_EXTENSION
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
 schemes:
   Tidepool:
     build:

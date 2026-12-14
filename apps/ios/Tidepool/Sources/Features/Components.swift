@@ -6,6 +6,11 @@ struct SongRow: View {
     let song: Song
     var showArt = true
     var number: Int?
+    /// Replaces the artist line ("Added by Allison").
+    var subtitle: String?
+    /// Multi-select: tapping picks the row instead of playing it.
+    var selecting = false
+    var selected = false
     var onTap: () -> Void
 
     @Environment(Player.self) private var player
@@ -15,6 +20,12 @@ struct SongRow: View {
         let isCurrent = player.current?.id == song.id
         Button(action: onTap) {
             HStack(spacing: 12) {
+                if selecting {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 22))
+                        .foregroundStyle(selected ? Theme.glass : Theme.ink3)
+                        .contentTransition(.symbolEffect(.replace))
+                }
                 if showArt {
                     ArtworkView(source: artSource(song), size: 46, radius: 8)
                 } else if let number {
@@ -35,7 +46,7 @@ struct SongRow: View {
                         if favorites.contains(song.id) {
                             Image(systemName: "heart.fill").font(.system(size: 10)).foregroundStyle(Theme.coral)
                         }
-                        Text(showArt ? [song.artist, song.album].compactMap { $0 }.joined(separator: " · ") : song.artistLine)
+                        Text(subtitle ?? (showArt ? [song.artist, song.album].compactMap { $0 }.joined(separator: " · ") : song.artistLine))
                             .font(.subheadline)
                             .foregroundStyle(Theme.ink2)
                             .lineLimit(1)
@@ -43,12 +54,14 @@ struct SongRow: View {
                 }
                 Spacer(minLength: 6)
                 if let d = song.duration { Text(formatDuration(Double(d))).font(.footnote.monospacedDigit()).foregroundStyle(Theme.ink3) }
-                SongMenu(song: song) {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.ink2)
-                        .frame(width: 32, height: 40)
-                        .contentShape(Rectangle())
+                if !selecting {
+                    SongMenu(song: song) {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.ink2)
+                            .frame(width: 32, height: 40)
+                            .contentShape(Rectangle())
+                    }
                 }
             }
             .padding(.horizontal, 20)
@@ -92,8 +105,8 @@ struct SongMenuItems: View {
     var body: some View {
         Button { player.playNext([song]) } label: { Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") }
         Button { player.append([song], announce: true) } label: { Label("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") }
-        if !song.isPreview {
-            Button { player.startRadio(from: song) } label: { Label("Start Radio", systemImage: "dot.radiowaves.left.and.right") }
+        if !song.isPreview && !song.isRadio {
+            Button { player.startRadio(from: song) } label: { Label("Song Mix", systemImage: "wand.and.stars") }
             Divider()
             Button { favorites.toggle(song.id, song: song) } label: {
                 favorites.contains(song.id) ? Label("Remove from Favorites", systemImage: "heart.slash") : Label("Favorite", systemImage: "heart")
@@ -104,9 +117,19 @@ struct SongMenuItems: View {
                 Button { downloads.download([song]) } label: { Label("Download", systemImage: "arrow.down.circle") }
             }
             Menu { PlaylistPickerItems(songs: [song]) } label: { Label("Add to Playlist", systemImage: "music.note.list") }
+            Menu { FamilyPickerItems(songs: [song]) } label: { Label("Add to Family Playlist", systemImage: "person.2") }
             Divider()
             if let a = song.albumId { Button { router.go(.album(a)) } label: { Label("Go to Album", systemImage: "square.stack") } }
-            if let a = song.artistId { Button { router.go(.artist(a)) } label: { Label("Go to Artist", systemImage: "music.mic") } }
+            let artists = song.linkedArtists.filter { $0.id != nil }
+            if artists.count > 1 {
+                Menu {
+                    ForEach(Array(artists.enumerated()), id: \.offset) { _, a in
+                        Button(a.name) { if let id = a.id { router.go(.artist(id)) } }
+                    }
+                } label: { Label("Go to Artist", systemImage: "music.mic") }
+            } else if let a = artists.first?.id {
+                Button { router.go(.artist(a)) } label: { Label("Go to Artist", systemImage: "music.mic") }
+            }
         }
     }
 }
@@ -142,6 +165,27 @@ enum PlaylistActions {
         }
     }
 
+    /// "Save as playlist" for the whole queue, in order, in one call.
+    static func saveQueue(_ songs: [Song]) {
+        let alert = UIAlertController(title: "Save queue as playlist", message: "\(songs.count) songs", preferredStyle: .alert)
+        alert.addTextField { $0.placeholder = "Name"; $0.autocapitalizationType = .words; $0.text = Player.shared.contextTitle.map { "\($0) queue" } }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Save", style: .default) { _ in
+            let name = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+            guard !name.isEmpty else { return }
+            Task { @MainActor in
+                do {
+                    try await Library.createPlaylist(name: name, songs: songs)
+                    Haptics.success()
+                    Toast.show("Saved \(name)")
+                } catch {
+                    Toast.show("Couldn't save the playlist.")
+                }
+            }
+        })
+        UIApplication.shared.topViewController?.present(alert, animated: true)
+    }
+
     static func createWith(_ songs: [Song]) {
         let alert = UIAlertController(title: "New Playlist", message: nil, preferredStyle: .alert)
         alert.addTextField { $0.placeholder = "Name"; $0.autocapitalizationType = .words }
@@ -150,13 +194,13 @@ enum PlaylistActions {
             let name = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
             guard !name.isEmpty else { return }
             Task { @MainActor in
-                var q = ["name": name]
-                if let first = songs.first { q["songId"] = first.id }
-                guard let created = try? await AppSession.shared.api.subsonic(PlaylistBody.self, "createPlaylist", q).playlist else {
+                do {
+                    try await Library.createPlaylist(name: name, songs: songs)
+                    Haptics.success()
+                    Toast.show("Created \(name)")
+                } catch {
                     Toast.show("Couldn't create the playlist.")
-                    return
                 }
-                if songs.count > 1 { add(Array(songs.dropFirst()), to: created) } else { Toast.show("Created \(name)") }
             }
         })
         UIApplication.shared.topViewController?.present(alert, animated: true)

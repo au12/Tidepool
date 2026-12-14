@@ -88,6 +88,14 @@ export class LastFmClient {
     return list.map((a) => ({ name: a.name, weight: (Number(a.playcount) || 0) / max }));
   }
 
+  /** Community tags for an album (or the artist when `album` is empty), most used first. */
+  async topTags(artist: string, album?: string): Promise<{ name: string; count: number }[]> {
+    const r = await this.call<{ toptags?: { tag?: { name: string; count: number | string }[] } }>(
+      album ? { method: 'album.gettoptags', artist, album, autocorrect: '1' } : { method: 'artist.gettoptags', artist, autocorrect: '1' },
+    );
+    return (r?.toptags?.tag ?? []).map((t) => ({ name: t.name, count: Number(t.count) || 0 }));
+  }
+
   async lovedTracks(user: string, limit = 40): Promise<SeedTrack[]> {
     const r = await this.call<{ lovedtracks?: { track?: { name: string; artist: { name: string } }[] } }>({
       method: 'user.getlovedtracks',

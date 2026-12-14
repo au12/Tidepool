@@ -9,6 +9,7 @@ import androidx.media3.session.SessionToken
 import app.tidepool.android.TidepoolApp
 import app.tidepool.android.core.Song
 import app.tidepool.android.core.Toasts
+import app.tidepool.android.core.similar
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -18,7 +19,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-data class QueueRow(val index: Int, val song: Song)
+data class QueueRow(val index: Int, val song: Song, val autoplay: Boolean = false)
+
+/** A new queue waiting for "Replace your queue?". */
+data class PendingReplace(val songs: List<Song>, val startAt: Int, val shuffle: Boolean, val context: String?)
 
 /** The UI's handle on the playback service. */
 object PlayerConnection {
@@ -51,6 +55,12 @@ object PlayerConnection {
     val sleepEndOfSong: StateFlow<Boolean> = _sleepEndOfSong.asStateFlow()
     private val _hasQueue = MutableStateFlow(false)
     val hasQueue: StateFlow<Boolean> = _hasQueue.asStateFlow()
+    private val _pendingReplace = MutableStateFlow<PendingReplace?>(null)
+    val pendingReplace: StateFlow<PendingReplace?> = _pendingReplace.asStateFlow()
+    /** The whole queue in play order, for "Save as playlist". */
+    private val _all = MutableStateFlow<List<Song>>(emptyList())
+    val all: StateFlow<List<Song>> = _all.asStateFlow()
+    private var queueEdited = false
 
     private var sleepJob: Job? = null
     private var ticker: Job? = null
@@ -108,17 +118,25 @@ object PlayerConnection {
         if (!tl.isEmpty) {
             var i = tl.getNextWindowIndex(p.currentMediaItemIndex, Player.REPEAT_MODE_OFF, p.shuffleModeEnabled)
             while (i != C_INDEX_UNSET && rows.size < 500) {
-                p.getMediaItemAt(i).song?.let { rows += QueueRow(i, it) }
+                val item = p.getMediaItemAt(i)
+                item.song?.let { rows += QueueRow(i, it, item.isAutoplay) }
                 i = tl.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, p.shuffleModeEnabled)
             }
         }
         _queue.value = rows
+        _all.value = (0 until p.mediaItemCount).mapNotNull { p.getMediaItemAt(it).song }
     }
 
     // MARK: Commands
 
-    fun play(songs: List<Song>, startAt: Int = 0, shuffle: Boolean = false, context: String? = null) {
+    fun play(songs: List<Song>, startAt: Int = 0, shuffle: Boolean = false, context: String? = null, force: Boolean = false) {
         if (songs.isEmpty()) return
+        if (!force && queueEdited && _queue.value.size >= 3 && app.prefs.warnReplace.value) {
+            _pendingReplace.value = PendingReplace(songs, startAt, shuffle, context)
+            return
+        }
+        _pendingReplace.value = null
+        queueEdited = false
         _context.value = context
         app.prefs.putString("queue.context", context)
         withController { c ->
@@ -130,8 +148,28 @@ object PlayerConnection {
         }
     }
 
+    enum class ReplaceChoice { REPLACE, ADD, CANCEL }
+
+    fun resolvePendingReplace(choice: ReplaceChoice) {
+        val p = _pendingReplace.value ?: return
+        _pendingReplace.value = null
+        when (choice) {
+            ReplaceChoice.REPLACE -> play(p.songs, p.startAt, p.shuffle, p.context, force = true)
+            ReplaceChoice.ADD -> append(if (p.shuffle) p.songs.shuffled() else p.songs, announce = true)
+            ReplaceChoice.CANCEL -> {}
+        }
+    }
+
+    /** Songs like a song, album or artist, for "Mix" buttons. */
+    fun playMix(seedId: String, title: String) {
+        app.scope.launch {
+            val songs = runCatching { app.library.similar(seedId, 60) }.getOrElse { Toasts.show(it.message ?: "Couldn't make a mix."); return@launch }
+            if (songs.isEmpty()) Toasts.show("Couldn't find similar songs yet.") else play(songs, context = "Mix · $title")
+        }
+    }
+
     fun startRadio(song: Song) {
-        play(listOf(song), context = "Radio · ${song.title}")
+        play(listOf(song), context = "Mix · ${song.title}", force = true)
         app.scope.launch {
             val more = runCatching { app.library.similarSongs(song.id) }.getOrDefault(emptyList()).filterNot { it.id == song.id }
             if (more.isNotEmpty()) append(more)
@@ -141,7 +179,7 @@ object PlayerConnection {
     fun shuffleAll() {
         app.scope.launch {
             val songs = runCatching { app.library.randomSongs(150) }.getOrElse { Toasts.show(it.message ?: "Couldn't shuffle."); return@launch }
-            if (songs.isEmpty()) Toasts.show("Nothing to shuffle yet.") else play(songs, context = "Shuffle all")
+            if (songs.isEmpty()) Toasts.show("Nothing to shuffle yet.") else play(songs, context = "Shuffle all", force = true)
         }
     }
 
@@ -164,6 +202,7 @@ object PlayerConnection {
         withController { c ->
             val at = if (c.shuffleModeEnabled) c.mediaItemCount else c.currentMediaItemIndex + 1
             c.addMediaItems(at, songs.map { it.toMediaItem() })
+            queueEdited = true
             Toasts.show(if (songs.size == 1) "Playing next" else "${songs.size} songs playing next")
         }
     }
@@ -172,12 +211,13 @@ object PlayerConnection {
         if (!_hasQueue.value) { play(songs); return }
         withController { c ->
             c.addMediaItems(songs.map { it.toMediaItem() })
+            if (announce) queueEdited = true
             if (announce) Toasts.show(if (songs.size == 1) "Added to queue" else "Added ${songs.size} songs to queue")
         }
     }
 
-    fun remove(index: Int) = withController { if (index != it.currentMediaItemIndex) it.removeMediaItem(index) }
-    fun move(from: Int, to: Int) = withController { it.moveMediaItem(from, to) }
+    fun remove(index: Int) = withController { if (index != it.currentMediaItemIndex) { it.removeMediaItem(index); queueEdited = true } }
+    fun move(from: Int, to: Int) = withController { it.moveMediaItem(from, to); queueEdited = true }
     fun clearUpNext() = withController { c ->
         val cur = c.currentMediaItemIndex
         if (cur + 1 < c.mediaItemCount) c.removeMediaItems(cur + 1, c.mediaItemCount)

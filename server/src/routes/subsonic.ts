@@ -52,10 +52,34 @@ export const SUBSONIC_METHODS = new Set([
   'getMusicDirectory',
   'getNowPlaying',
   'getScanStatus',
+  'getSimilarSongs',
+  'getBookmarks',
+  'createBookmark',
+  'deleteBookmark',
+  'getInternetRadioStations',
+  'createInternetRadioStation',
+  'updateInternetRadioStation',
+  'deleteInternetRadioStation',
+  'reportPlayback',
 ]);
 
 /** Methods that change something. Browsers must POST these (with the CSRF token). */
-export const SUBSONIC_WRITES = new Set(['star', 'unstar', 'setRating', 'scrobble', 'createPlaylist', 'updatePlaylist', 'deletePlaylist', 'savePlayQueue']);
+export const SUBSONIC_WRITES = new Set([
+  'star',
+  'unstar',
+  'setRating',
+  'scrobble',
+  'createPlaylist',
+  'updatePlaylist',
+  'deletePlaylist',
+  'savePlayQueue',
+  'createBookmark',
+  'deleteBookmark',
+  'createInternetRadioStation',
+  'updateInternetRadioStation',
+  'deleteInternetRadioStation',
+  'reportPlayback',
+]);
 
 /** Methods that return media rather than JSON. */
 const BINARY = new Set(['stream', 'download', 'getCoverArt']);
