@@ -1,5 +1,40 @@
 # Changelog
 
+## v3.0.0 — 2026-12-14
+
+Fix the library itself (albums that show up twice, messy genres, half-finished albums), move music between your devices, ask Siri or Google for anything in your library, and share playlists with the family.
+
+### Added
+- **Fix library** (Admin → Fix library). Merge albums that show up twice because tidarr saved a song before the whole album: preview every file first, keep the better copy of any song you had twice, and the album details (title, artist, year, genre, cover) are made the same on every song. Stars, ratings and playlist spots move with the songs. Turn on **Merge split albums after downloads** and it happens on its own. [More](docs/library-tools.md)
+- **Genre clean-up.** Suggested merges for spellings of the same genre, rename or combine any genres, give albums without a genre one or two, and apply your fixes to new downloads automatically.
+- **Complete and upgrade.** Get the rest of albums you only have part of, and replace lossy (MP3, AAC) albums with lossless from Tidal.
+- **Lyrics from LRCLIB.** Missing lyrics, synced where available, are saved next to the songs nightly and after each download, so every Navidrome app shows them.
+- **Undo for 30 days.** Every change to your files is in History; Undo puts files and tags back exactly as they were. Removed copies wait in a hidden trash folder.
+- **Tidepool Connect.** See what your other devices are playing, control them, and move the music (queue and position) to another device or pull it to this one, from Play on.
+- **Mixes and Autoplay.** Song, album and artist mixes. When the queue ends, Autoplay keeps going with similar songs (marked ∞ in Up next; Settings → Autoplay).
+- **Family.** Family playlists everyone can add to, showing who added each song; **Blend**, a mix of your favorites and someone else's; and an opt-in "playing now" (Settings → Share my listening with the family).
+- **Internet radio.** Find stations by name or genre (radio-browser.info), save them, and play them in the web and the apps with the current song shown.
+- **Equalizer** in the iPhone, Mac and Android apps: a 10-band curve or a correction profile for your headphones from AutoEq.
+- **Siri, Shortcuts and widgets** on iPhone: "Play Road Trip in Tidepool", "Shuffle my favorites in Tidepool", "Ask Tidepool to get music", Shortcuts actions to play anything or get music, and Now playing and Quick play widgets. [More](docs/voice-and-shortcuts.md)
+- **Google Assistant** on Android: "Hey Google, play Harvest Moon / music by Neil Young / the album Harvest / my Road Trip playlist on Tidepool", or "shuffle …" any of them. Long-press the icon for Shuffle Favorites, Shuffle all and Radio.
+- **Home and away addresses.** Set a home address in Admin → Settings and the apps use it on your Wi-Fi and the public address everywhere else.
+- **Offline that keeps up.** Downloaded playlists add new songs and drop removed ones by themselves, the iPhone app saves the next few songs ahead on Wi-Fi, and hearts made offline are sent when you're back.
+- **Select several songs** on albums and playlists to queue, add to a playlist, or download.
+- **Resume long tracks.** Songs of 10 minutes or more (DJ sets, audiobooks) pick up where you stopped, on any device.
+- **Quality details.** Tap the quality badge for format, bit depth, sample rate, bitrate and what you're actually streaming.
+- **Backups.** Nightly backups of Tidepool's settings and data, a passphrase-locked download, and restore that restarts Tidepool on its own (Admin → Backups, home network only).
+- **Smarter auto-grab.** Choose which releases a followed artist downloads automatically (albums, EPs, singles, live, compilations), optionally fill in the back catalog, cap automatic downloads per month, and follow artists you favorite (Settings).
+
+### Changed
+- Artists on a song are each tappable, and artist pages are grouped into albums, EPs, singles, live, compilations, soundtracks and appears on.
+- Lyrics highlight word by word where Navidrome has word timing.
+- Swipe the cover in the player to skip, save Up next as a playlist, and get asked before a tap replaces a queue you built (Settings → Ask before replacing my queue).
+
+### Notes
+- **Fix library needs your music folder.** Add the template's **Music folders** path (container `/media`, for example `/mnt/user/Media`) and make sure Admin → Settings → Navidrome service account is a Navidrome admin.
+- Siri's "Play … in Tidepool" for any song or album needs a signed build (Apple Developer account); the App Shortcuts phrases work in the sideloaded build too. Widgets need the app group `group.com.au12.tidepool` on a signed build.
+- Tested against the simulated Navidrome and tidarr, not yet a real library. Try a merge on one album first; Undo is there if it isn't right. The apps were built in CI, not yet tried on phones.
+
 ## v2.2.0 — 2026-12-14
 
 Play your music on the speakers around the house, let playlists build themselves from rules, and drag to reorder anything you can reorder.
