@@ -378,5 +378,18 @@ export const MIGRATIONS: string[] = [
     key TEXT PRIMARY KEY,               -- a duplicate group or suggestion the admin said to ignore
     created_at TEXT NOT NULL
   );
+  CREATE TABLE family_playlists (
+    id TEXT PRIMARY KEY,                -- Navidrome playlist id (owned by the service account, public)
+    name TEXT NOT NULL,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE family_playlist_items (
+    playlist_id TEXT NOT NULL REFERENCES family_playlists(id) ON DELETE CASCADE,
+    song_id TEXT NOT NULL,
+    user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    added_at TEXT NOT NULL
+  );
+  CREATE INDEX fpi_playlist ON family_playlist_items(playlist_id, song_id);
   `,
 ];

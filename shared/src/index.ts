@@ -291,6 +291,10 @@ export interface UserPrefs {
   timezone: string | null;
   /** Follow (for new-release alerts) every artist you star in your library. */
   followStarred: boolean;
+  /** Let the family see what you're playing and mix your favorites into Blend. Off until you turn it on. */
+  shareListening: boolean;
+  /** When the queue runs out, keep going with similar songs. */
+  autoplay: boolean;
 }
 
 export const DEFAULT_PREFS: UserPrefs = {
@@ -311,6 +315,8 @@ export const DEFAULT_PREFS: UserPrefs = {
   digestHour: 9,
   timezone: null,
   followStarred: true,
+  shareListening: false,
+  autoplay: true,
 };
 
 export interface FeatureFlags {
@@ -645,6 +651,8 @@ export type ServerEvent =
   | { type: 'import'; import: ImportSummary }
   | { type: 'collection'; progress: Progress | null; syncing: boolean }
   | { type: 'libop'; op: LibOp }
+  | { type: 'connect'; devices: ConnectDevice[] }
+  | { type: 'connect-command'; command: ConnectCommand }
   | { type: 'notice'; level: 'info' | 'success' | 'warning' | 'error'; message: string };
 
 export interface ApiErrorBody {
@@ -816,4 +824,120 @@ export interface BackupsStatus {
   folder: string;
   backups: BackupInfo[];
   lastError: string | null;
+}
+
+/* ---------------------------------------------------------------- household */
+
+/** A Subsonic song as the web player and apps use it (only the fields Tidepool relies on). */
+export interface SubsonicSong {
+  id: string;
+  title: string;
+  artist?: string;
+  artistId?: string;
+  album?: string;
+  albumId?: string;
+  coverArt?: string;
+  duration?: number;
+  track?: number;
+  year?: number;
+  suffix?: string;
+  bitRate?: number;
+  [key: string]: unknown;
+}
+
+export interface FamilyMember {
+  id: string;
+  name: string;
+}
+
+export interface FamilyPlaylist {
+  id: string;
+  name: string;
+  songCount: number;
+  createdBy: FamilyMember | null;
+  contributors: FamilyMember[];
+  createdAt: string;
+  updatedAt: string | null;
+}
+
+export interface FamilyPlaylistDetail extends FamilyPlaylist {
+  songs: (SubsonicSong & { addedBy: FamilyMember | null; addedAt: string | null })[];
+}
+
+export interface BlendMix {
+  members: FamilyMember[];
+  songs: (SubsonicSong & { from: FamilyMember })[];
+  generatedAt: string;
+}
+
+export interface NowPlayingEntry {
+  member: FamilyMember;
+  song: SubsonicSong;
+  minutesAgo: number;
+  player: string | null;
+}
+
+/* ---------------------------------------------------------------- radio */
+
+export interface RadioStation {
+  id: string;
+  name: string;
+  homePageUrl: string | null;
+  favicon: string | null;
+  tags: string[];
+  country: string | null;
+  codec: string | null;
+  bitrate: number | null;
+}
+
+export interface RadioSearchResult extends Omit<RadioStation, 'id'> {
+  uuid: string;
+  streamUrl: string;
+}
+
+/* ---------------------------------------------------------------- Tidepool Connect */
+
+export type ConnectKind = 'web' | 'ios' | 'android' | 'mac' | 'upnp';
+
+export interface ConnectState {
+  playing: boolean;
+  song: SubsonicSong | null;
+  positionMs: number;
+  durationMs: number;
+  /** 0..1 */
+  volume: number;
+  index: number;
+  shuffle: boolean;
+  repeat: 'off' | 'all' | 'one';
+  /** Bumped whenever the queue changes, so the queue itself is only sent then. */
+  queueVersion: number;
+  /** When the device sent this (ms since epoch); the position moves on from here while playing. */
+  at: number;
+}
+
+export interface ConnectDevice {
+  id: string;
+  name: string;
+  kind: ConnectKind;
+  online: boolean;
+  state: ConnectState | null;
+  queueLength: number;
+  lastSeen: string;
+}
+
+export type ConnectAction = 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'seek' | 'volume' | 'load' | 'jump';
+
+export interface ConnectCommand {
+  id: string;
+  /** Device that sent it (or null for the server). */
+  from: string | null;
+  action: ConnectAction;
+  positionMs?: number;
+  volume?: number;
+  index?: number;
+  /** For 'load': the queue to play, where to start and whether to start playing. */
+  queue?: SubsonicSong[];
+  autoplay?: boolean;
+  shuffle?: boolean;
+  repeat?: 'off' | 'all' | 'one';
 }

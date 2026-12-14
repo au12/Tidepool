@@ -1,5 +1,8 @@
 import { registerLibToolsRoutes } from './routes/libtools.js';
 import { registerBackupRoutes } from './routes/backups.js';
+import { registerHouseholdRoutes } from './routes/household.js';
+import { registerRadioRoutes } from './routes/radio.js';
+import { registerConnectRoutes } from './routes/connect.js';
 import { existsSync } from 'node:fs';
 import { libraryScope } from './services/library.js';
 import path from 'node:path';
@@ -150,6 +153,9 @@ export async function configureApp(app: FastifyInstance, ctx: Ctx): Promise<void
   registerAdminRoutes(app, ctx);
   registerLibToolsRoutes(app, ctx);
   registerBackupRoutes(app, ctx);
+  registerHouseholdRoutes(app, ctx);
+  registerRadioRoutes(app, ctx);
+  registerConnectRoutes(app, ctx);
   registerMiscRoutes(app, ctx);
   registerSubsonicRoutes(app, ctx);
 

@@ -29,6 +29,9 @@ import type { LinkService } from './services/links.js';
 import type { Cidr } from './lib/ip.js';
 import type { LibraryToolsService } from './services/libtools/service.js';
 import type { BackupService } from './services/backups.js';
+import type { HouseholdService } from './services/household.js';
+import type { RadioService } from './services/radio.js';
+import type { ConnectHub } from './services/connect.js';
 
 export interface Ctx {
   cfg: StaticConfig;
@@ -62,6 +65,9 @@ export interface Ctx {
   links: LinkService;
   libtools: LibraryToolsService;
   backups: BackupService;
+  household: HouseholdService;
+  radio: RadioService;
+  connect: ConnectHub;
   /** Stops cleanly and asks the supervisor to start Tidepool again. */
   restart: () => void;
   adminCidrs(): Cidr[];

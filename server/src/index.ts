@@ -31,6 +31,9 @@ import { configureApp, createFastify } from './app.js';
 import { registerJobs } from './jobs.js';
 import { LibraryToolsService } from './services/libtools/service.js';
 import { applyPendingRestore, BackupService, RESTART_CODE } from './services/backups.js';
+import { HouseholdService } from './services/household.js';
+import { RadioService } from './services/radio.js';
+import { ConnectHub } from './services/connect.js';
 
 async function main(): Promise<void> {
   const cfg = loadConfig();
@@ -84,6 +87,9 @@ async function main(): Promise<void> {
   } satisfies Partial<Ctx>);
   ctx.libtools = new LibraryToolsService(ctx);
   ctx.backups = new BackupService(ctx);
+  ctx.household = new HouseholdService(ctx);
+  ctx.radio = new RadioService(ctx);
+  ctx.connect = new ConnectHub(ctx);
   if (restored) app.log.warn(`Backup: ${restored}.`);
 
   ctx.push.init();

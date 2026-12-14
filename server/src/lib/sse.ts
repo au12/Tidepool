@@ -5,6 +5,8 @@ interface Client {
   userId: string;
   isAdmin: boolean;
   res: ServerResponse;
+  /** Tidepool Connect device id, when the stream belongs to a player. */
+  deviceId?: string;
 }
 
 /** Per-user Server-Sent Events fan-out with heartbeats. */
@@ -25,7 +27,7 @@ export class SseHub {
     this.heartbeat.unref();
   }
 
-  attach(userId: string, isAdmin: boolean, res: ServerResponse): () => void {
+  attach(userId: string, isAdmin: boolean, res: ServerResponse, deviceId?: string): () => void {
     res.writeHead(200, {
       'content-type': 'text/event-stream; charset=utf-8',
       'cache-control': 'no-cache, no-transform',
@@ -33,7 +35,7 @@ export class SseHub {
       'x-accel-buffering': 'no',
     });
     res.write('retry: 4000\n\n');
-    const client: Client = { userId, isAdmin, res };
+    const client: Client = { userId, isAdmin, res, deviceId };
     this.clients.add(client);
     const detach = () => this.clients.delete(client);
     res.on('close', detach);
@@ -50,6 +52,10 @@ export class SseHub {
 
   toUser(userId: string, event: ServerEvent): void {
     for (const c of this.clients) if (c.userId === userId) this.send(c, event);
+  }
+
+  toDevice(userId: string, deviceId: string, event: ServerEvent): void {
+    for (const c of this.clients) if (c.userId === userId && c.deviceId === deviceId) this.send(c, event);
   }
 
   toAdmins(event: ServerEvent): void {
