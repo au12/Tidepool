@@ -151,7 +151,7 @@ jobs:
         if: failure()
         run: |
           grep -hE "error:|No profiles|No Accounts|Provisioning|bundle identifier|App Store Connect" archive.log export.log 2>/dev/null | sort -u | head -40 || true
-          echo "::error::If it says the app record can't be found, create Tidepool in App Store Connect (Apps, +, New App, bundle ID com.au12.tidepool). If it can't make a certificate or profile, the API key needs the Admin role."
+          echo "::error::If it says the app record can't be found, create Tidepool in App Store Connect (Apps, +, New App, bundle ID com.au12.tidepool). If it can't make a certificate or profile, the API key needs the Admin role. If it says the account has reached the maximum number of certificates, revoke old Apple Development certificates at developer.apple.com, Certificates. If it finds no profiles, register an iPhone under Devices."
 
       - name: No signing secrets
         if: env.APPLE_API_KEY_P8 == ''

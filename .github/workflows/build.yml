@@ -158,8 +158,10 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+      # Only the app builds: the run also holds Docker build records, which aren't for the release.
       - uses: actions/download-artifact@v4
         with:
+          pattern: Tidepool-*
           path: dist-release
           merge-multiple: true
       - name: Create tag and release
