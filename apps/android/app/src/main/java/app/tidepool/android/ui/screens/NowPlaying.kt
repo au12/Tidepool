@@ -128,7 +128,8 @@ fun MiniPlayer(onOpen: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(song?.title ?: "", color = Pool.ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(song?.artistLine ?: "", color = Pool.ink2, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val remote by app.tidepool.android.cast.Casting.remoteName.collectAsState()
+                    if (remote != null) CastLine() else Text(song?.artistLine ?: "", color = Pool.ink2, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton(onClick = { PlayerConnection.toggle() }) {
                     Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", tint = Pool.ink, modifier = Modifier.size(30.dp))
@@ -218,6 +219,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 PanelButton(Icons.Rounded.Lyrics, "Lyrics", panel == Panel.LYRICS) { panel = if (panel == Panel.LYRICS) Panel.NONE else Panel.LYRICS }
                 SleepButton()
+                PlayOnButton()
                 val s = song
                 if (s != null && !s.isPreview) {
                     val r = records[s.id]
@@ -239,6 +241,7 @@ private fun SongInfo(song: Song?, fav: Boolean, records: Map<String, DownloadRec
             Text(song?.title ?: "Not playing", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Pool.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(song?.artistLine ?: "", fontSize = 18.sp, color = Pool.ink.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.clickable(enabled = song?.artistId != null) { song?.artistId?.let { Nav.go("artist/$it") } })
+            CastLine(14)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (song?.isPreview == true) Badge("PREVIEW", Pool.sand)
