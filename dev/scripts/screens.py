@@ -157,6 +157,12 @@ with sync_playwright() as p:
     page.get_by_text("Most played lately").click()
     settle(page, 2500)
     shoot(page, "desktop-smart")
+    page.goto(BASE + "/family")
+    settle(page, 1500)
+    shoot(page, "desktop-family")
+    page.goto(BASE + "/radio")
+    settle(page, 1500)
+    shoot(page, "desktop-radio")
     desk.close()
 
     # ---------- light theme phone

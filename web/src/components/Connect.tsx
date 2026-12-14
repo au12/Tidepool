@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Laptop, Monitor, Pause, Play, Smartphone, SkipBack, SkipForward, X } from 'lucide-react';
 import type { ConnectDevice } from '@tidepool/shared';
 import { command, deviceId, fromSubsonic, livePosition, transfer, useConnect } from '../lib/connect';
@@ -112,7 +112,9 @@ export function DeviceCard({ d, onDone }: { d: ConnectDevice; onDone?: () => voi
 
 /** "Your devices" inside the Play on sheet. */
 export function DevicesSection({ onDone }: { onDone?: () => void }) {
-  const others = useConnect((s) => s.devices.filter((d) => d.id !== deviceId && d.online));
+  // Select the array itself: a filtered copy is a new value every render, which loops in zustand 5.
+  const devices = useConnect((s) => s.devices);
+  const others = useMemo(() => devices.filter((d) => d.id !== deviceId && d.online), [devices]);
   if (!others.length) return null;
   return (
     <div className="mt-4">
