@@ -42,6 +42,7 @@ const settingsBody = z
     libraryTidarrs: z.string().max(4000),
     fillLyrics: z.boolean(),
     autoGrabMonthlyCap: z.number().int().min(0).max(1000),
+    homeUrl: urlish,
   })
   .partial()
   .strict();

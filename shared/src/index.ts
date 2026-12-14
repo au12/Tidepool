@@ -334,6 +334,8 @@ export interface Me {
   csrf: string;
   credsValid: boolean;
   pendingApprovals: number;
+  /** Addresses the apps can use: the home (LAN) one is tried first when it answers. */
+  addresses: { home: string | null; away: string | null };
 }
 
 export type LoginResult =
@@ -566,6 +568,7 @@ export interface AdminSettings {
   libraryTidarrs: AdminSettingField;
   fillLyrics: AdminSettingField<boolean>;
   autoGrabMonthlyCap: AdminSettingField<number>;
+  homeUrl: AdminSettingField;
 }
 
 export interface AdminUser {

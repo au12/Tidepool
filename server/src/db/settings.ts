@@ -37,6 +37,7 @@ export const SETTING_DEFS = {
   libraryTidarrs: { kind: 'string', default: '' },
   fillLyrics: { kind: 'bool', default: true },
   autoGrabMonthlyCap: { kind: 'int', default: 30, min: 0, max: 1000 },
+  homeUrl: { kind: 'string', default: '' },
 } as const satisfies Record<keyof AdminSettings, Def>;
 
 export type SettingKey = keyof typeof SETTING_DEFS;

@@ -217,6 +217,7 @@ export class UserService {
       csrf: auth.session.csrf,
       credsValid: !!u.creds_valid,
       pendingApprovals: u.is_admin ? this.pendingApprovals() : 0,
+      addresses: { home: s.get('homeUrl') || null, away: s.get('publicUrl') || null },
     };
   }
 }
