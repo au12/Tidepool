@@ -64,6 +64,10 @@ export interface NdPlaylist {
   name: string;
   songCount?: number;
   owner?: string;
+  changed?: string;
+  coverArt?: string;
+  readonly?: boolean;
+  validUntil?: string;
   entry?: NdSong[];
 }
 

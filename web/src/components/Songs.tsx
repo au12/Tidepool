@@ -1,39 +1,58 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Check, CheckSquare, Disc3, Download, Heart, ListEnd, ListMusic, ListPlus, MoreHorizontal, Play, Plus, Radio, Star, Trash2, UserRound, Users, X } from 'lucide-react';
-import type { Track } from '@tidepool/shared';
+import type { PlaylistMembership, Track } from '@tidepool/shared';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Artwork } from './Artwork';
 import { Equalizer } from './PlayButton';
-import { Button, IconButton, Sheet, Spinner, TextField } from './ui';
+import { Button, ErrorNote, IconButton, Sheet, Spinner, TextField } from './ui';
 import { TrackMenu } from './TrackRow';
 import { Grip, useReorder, type ReorderState } from './Reorder';
 import { navidromeSongId, useIsCurrent, usePlayer } from '../state/player';
 import { duration } from '../lib/format';
-import { albumHref, artistHref, downloadUrl, similarSongs, useNdPlaylists, usePlaylistActions, useRate, useStar } from '../lib/subsonic';
-import { errorMessage } from '../lib/api';
-import { useMe } from '../lib/hooks';
+import { albumHref, artistHref, downloadUrl, similarSongs, usePlaylistActions, useRate, useStar } from '../lib/subsonic';
+import { errorMessage, get } from '../lib/api';
+import { plural } from '../lib/format';
 import { toast } from '../state/toast';
 import { useFamilyActions, useFamilyPlaylists } from '../lib/family';
 
 /* ------------------------------------------------------------------ add to a playlist */
 
-/** Pick one of your Navidrome playlists (or make a new one) for these songs. */
+/** Pick one of your Navidrome playlists (or make a new one) for these songs. Playlists that
+ *  already hold them say so, and a song is never added to a playlist twice. */
 export function PlaylistPicker({ songIds, open, onClose }: { songIds: string[]; open: boolean; onClose: () => void }) {
-  const q = useNdPlaylists();
+  const qc = useQueryClient();
+  const key = songIds.join(',');
+  const q = useQuery({
+    queryKey: ['playlist-membership', key],
+    queryFn: () => get<PlaylistMembership[]>(`/api/playlists/membership?ids=${encodeURIComponent(key)}`),
+    enabled: open,
+    staleTime: 10_000,
+  });
   const actions = usePlaylistActions();
   const [name, setName] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => {
     if (open) setName('');
   }, [open]);
-  const me = useMe().data;
-  // Navidrome only lets the owner change a playlist, and smart playlists fill themselves.
-  const mine = (q.data ?? []).filter((p) => (!p.owner || p.owner === me?.username) && !p.readonly && !p.validUntil);
-  const add = async (id: string, label: string) => {
-    setBusy(id);
+  const unique = [...new Set(songIds)];
+  const add = async (p: PlaylistMembership) => {
+    const have = new Set(p.contains);
+    const fresh = unique.filter((id) => !have.has(id));
+    if (!fresh.length) {
+      toast.info(unique.length === 1 ? `Already in ${p.name}` : `All of these are already in ${p.name}`);
+      return;
+    }
+    setBusy(p.id);
     try {
-      await actions.add(id, songIds);
-      toast.success(songIds.length === 1 ? `Added to ${label}` : `Added ${songIds.length} songs to ${label}`);
+      await actions.add(p.id, fresh);
+      const skipped = unique.length - fresh.length;
+      toast.success(
+        unique.length === 1
+          ? `Added to ${p.name}`
+          : `Added ${plural(fresh.length, 'song')} to ${p.name}${skipped ? ` (${skipped} already there)` : ''}`,
+      );
+      void qc.invalidateQueries({ queryKey: ['playlist-membership'] });
       onClose();
     } catch (err) {
       toast.error(errorMessage(err));
@@ -46,8 +65,9 @@ export function PlaylistPicker({ songIds, open, onClose }: { songIds: string[]; 
     if (!n) return;
     setBusy('new');
     try {
-      await actions.create(n, songIds);
+      await actions.create(n, unique);
       toast.success(`Made ${n}`);
+      void qc.invalidateQueries({ queryKey: ['playlist-membership'] });
       onClose();
     } catch (err) {
       toast.error(errorMessage(err));
@@ -55,6 +75,8 @@ export function PlaylistPicker({ songIds, open, onClose }: { songIds: string[]; 
       setBusy(null);
     }
   };
+  const lists = q.data ?? [];
+  const inSome = lists.filter((p) => p.contains.length > 0);
   return (
     <Sheet open={open} onClose={onClose} title="Add to a playlist">
       <form
@@ -70,18 +92,37 @@ export function PlaylistPicker({ songIds, open, onClose }: { songIds: string[]; 
           Make
         </Button>
       </form>
+      {unique.length === 1 && inSome.length > 0 && (
+        <p className="mb-2 px-1 text-sm text-ink-2">
+          Already in {inSome.map((p) => p.name).join(', ')}.
+        </p>
+      )}
       {q.isLoading && <Spinner className="mx-auto my-6" />}
+      {q.isError && <ErrorNote error={q.error} retry={() => void q.refetch()} />}
       <div className="grid gap-1">
-        {mine.map((p) => (
-          <button key={p.id} type="button" disabled={!!busy} onClick={() => void add(p.id, p.name)} className="flex items-center gap-3 rounded-2xl px-2 py-2 text-left hover:bg-surface-2 disabled:opacity-60">
-            <Artwork image={p.coverArt ? `nd:${p.coverArt}` : null} size={96} className="h-11 w-11 shrink-0" />
-            <span className="min-w-0 flex-1">
-              <span className="line-clamp-1 font-semibold">{p.name}</span>
-              <span className="line-clamp-1 text-sm text-ink-2">{p.songCount ?? 0} songs</span>
-            </span>
-            {busy === p.id && <Spinner />}
-          </button>
-        ))}
+        {lists.map((p) => {
+          const all = p.contains.length >= unique.length;
+          const some = p.contains.length > 0 && !all;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              disabled={!!busy || all}
+              aria-disabled={all}
+              onClick={() => void add(p)}
+              className={`flex items-center gap-3 rounded-2xl px-2 py-2 text-left disabled:cursor-default ${all ? 'opacity-60' : 'hover:bg-surface-2'}`}
+            >
+              <Artwork image={p.coverArt ? `nd:${p.coverArt}` : null} size={96} className="h-11 w-11 shrink-0" />
+              <span className="min-w-0 flex-1">
+                <span className="line-clamp-1 font-semibold">{p.name}</span>
+                <span className="line-clamp-1 text-sm text-ink-2">
+                  {all ? (unique.length === 1 ? 'Already in this playlist' : 'All already in this playlist') : some ? `${p.contains.length} of ${unique.length} already here` : plural(p.songCount, 'song')}
+                </span>
+              </span>
+              {busy === p.id ? <Spinner /> : all ? <Check className="h-5 w-5 text-glass" aria-label="Already added" /> : null}
+            </button>
+          );
+        })}
       </div>
     </Sheet>
   );

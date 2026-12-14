@@ -492,6 +492,23 @@ export interface NavidromePlaylistOption {
   songCount: number;
 }
 
+/** One of your playlists, and which of the asked-about songs it already holds. */
+export interface PlaylistMembership {
+  id: string;
+  name: string;
+  songCount: number;
+  coverArt: string | null;
+  changed: string | null;
+  /** The asked-about song ids this playlist already has. Tidepool never adds these twice. */
+  contains: string[];
+}
+
+/** The Tidal release that matches a library album (for the "In my library / Full album" switch). */
+export interface AlbumLink {
+  tidalId: string | null;
+  total: number;
+}
+
 /**
  * "Add this Tidal playlist's songs to my Navidrome playlist": Tidepool downloads what's
  * missing, waits for Navidrome to pick the songs up, then appends any that aren't already in it.

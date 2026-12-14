@@ -35,6 +35,26 @@ export function registerLibraryRoutes(app: FastifyInstance, ctx: Ctx): void {
     return { ok: true };
   });
 
+  /* which of your playlists hold these songs (the "Add to playlist" picker) */
+  app.get<{ Querystring: { ids?: string | string[] } }>('/api/playlists/membership', async (req) => {
+    const auth = requireUser(req);
+    const raw = req.query.ids;
+    const ids = (Array.isArray(raw) ? raw : (raw ?? '').split(','))
+      .map((x) => x.trim())
+      .filter((x) => x && x.length <= 200)
+      .slice(0, 1000);
+    return ctx.playlistSongs.membership(auth.user, ids);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/playlists/:id/dedupe', async (req) => {
+    const auth = requireUser(req);
+    return { removed: await ctx.playlistSongs.removeDuplicates(auth.user, req.params.id.slice(0, 200)) };
+  });
+
+  /* library album/artist → the same thing on Tidal */
+  app.get<{ Params: { id: string } }>('/api/library/album/:id/tidal', async (req) => ctx.playlistSongs.tidalAlbum(requireUser(req).user, req.params.id.slice(0, 200)));
+  app.get<{ Params: { id: string } }>('/api/library/artist/:id/tidal', async (req) => ctx.playlistSongs.tidalArtist(requireUser(req).user, req.params.id.slice(0, 200)));
+
   /* playlist mirrors */
   app.get('/api/mirrors', async (req) => ctx.mirrors.list(requireUser(req).user.id));
 

@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { SmartPlaylist } from '@tidepool/shared';
 import { summary } from '../lib/smartRules';
 import { DetailHero } from '../components/DetailHero';
+import { AlbumSourceSwitch, useTidalAlbumFor } from '../components/AlbumSource';
 import { moved } from '../components/Reorder';
 import { AlbumCard, ArtistCard, CardGrid, PlayShuffle } from '../components/LibraryCards';
 import { removeExtra, PlaylistPicker, SongList, Stars } from '../components/Songs';
@@ -29,7 +30,7 @@ import {
   type NdAlbum,
 } from '../lib/subsonic';
 import { longDuration, plural } from '../lib/format';
-import { errorMessage, get } from '../lib/api';
+import { errorMessage, get, post } from '../lib/api';
 import { useMe } from '../lib/hooks';
 import { playFrom, usePlayer } from '../state/player';
 import { toast } from '../state/toast';
@@ -69,6 +70,7 @@ function FavButton({ kind, id, starred }: { kind: 'album' | 'artist'; id: string
 export function NdAlbumPage() {
   const { id = '' } = useParams();
   const q = useNdAlbum(id);
+  const link = useTidalAlbumFor(id);
   const rate = useRate();
   const [picker, setPicker] = useState(false);
   const [rating, setRating] = useState(0);
@@ -84,6 +86,7 @@ export function NdAlbumPage() {
     <div>
       <DetailHero
         image={a.coverArt ? `nd:${a.coverArt}` : null}
+        corner={<AlbumSourceSwitch current="library" libraryId={a.id} tidalId={link.data?.tidalId} />}
         kicker={
           <span className="inline-flex flex-wrap items-center justify-center gap-2 md:justify-start">
             <span>Album</span>
@@ -159,7 +162,17 @@ export function NdAlbumPage() {
             </a>
           </>
         }
-      />
+      >
+        {!!link.data?.tidalId && link.data.total > tracks.length && (
+          <p className="mt-3 text-sm font-semibold text-sand">
+            You have {tracks.length} of {link.data.total} songs.{' '}
+            <Link to={`/album/${link.data.tidalId}`} replace className="underline-offset-2 hover:underline">
+              See the full album
+            </Link>{' '}
+            to get the rest.
+          </p>
+        )}
+      </DetailHero>
       <div className="mt-4">
         <SongList tracks={tracks} context={a.name} numbered discs />
       </div>
@@ -306,6 +319,7 @@ export function NdPlaylistPage() {
   const mine = !pl.owner || pl.owner === me?.username;
   const smart = !!pl.validUntil;
   const editable = mine && !smart && !pl.readonly;
+  const dupes = all.length - new Set(all.map((t) => t.id)).size;
 
   const run = async (fn: () => Promise<void>, ok?: string) => {
     try {
@@ -377,6 +391,14 @@ export function NdPlaylistPage() {
       >
         {pl.comment && <p className="mt-3 max-w-2xl text-sm text-ink-2">{pl.comment}</p>}
         {rulesLine && <p className="mt-2 max-w-2xl text-sm text-ink-3">{rulesLine}</p>}
+        {editable && dupes > 0 && (
+          <p className="mt-3 text-sm font-semibold text-sand">
+            {dupes === 1 ? '1 song is' : `${dupes} songs are`} in here more than once.{' '}
+            <button type="button" className="underline-offset-2 hover:underline" onClick={() => void run(async () => { await post(`/api/playlists/${pl.id}/dedupe`); await q.refetch(); }, 'Removed the extra copies')}>
+              Remove the extra copies
+            </button>
+          </p>
+        )}
       </DetailHero>
       <div className="mt-4">
         <SongList

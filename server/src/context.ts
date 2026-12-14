@@ -35,6 +35,7 @@ import type { ConnectHub } from './services/connect.js';
 import type { AutoEqService } from './services/autoeq.js';
 import type { CastService } from './cast/service.js';
 import type { SmartPlaylistService } from './services/smartPlaylists.js';
+import type { PlaylistSongs } from './services/playlistSongs.js';
 
 export interface Ctx {
   cfg: StaticConfig;
@@ -76,5 +77,6 @@ export interface Ctx {
   restart: () => void;
   cast: CastService;
   smart: SmartPlaylistService;
+  playlistSongs: PlaylistSongs;
   adminCidrs(): Cidr[];
 }

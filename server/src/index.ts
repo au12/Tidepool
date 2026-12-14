@@ -25,6 +25,7 @@ import { FollowService } from './services/follows.js';
 import { MirrorService } from './services/mirrors.js';
 import { AppendService } from './services/appends.js';
 import { CastService } from './cast/service.js';
+import { PlaylistSongs } from './services/playlistSongs.js';
 import { SmartPlaylistService } from './services/smartPlaylists.js';
 import { ImportService } from './services/imports.js';
 import { CollectionService } from './services/collection.js';
@@ -89,6 +90,7 @@ async function main(): Promise<void> {
     links: new LinkService(ctx),
     cast: new CastService(ctx),
     smart: new SmartPlaylistService(ctx),
+    playlistSongs: new PlaylistSongs(ctx),
   } satisfies Partial<Ctx>);
   ctx.libtools = new LibraryToolsService(ctx);
   ctx.backups = new BackupService(ctx);

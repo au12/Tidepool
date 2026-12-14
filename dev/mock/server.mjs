@@ -561,7 +561,7 @@ function navidromeRest(method, params, res, req) {
       const id = params.get('playlistId') || `ndp${playlistsNd.size + 1}`;
       const existing = playlistsNd.get(id);
       const entry = params.getAll('songId');
-      const p = { id, name: params.get('name') || existing?.name || 'Playlist', owner: user, songCount: entry.length, entry };
+      const p = { id, name: params.get('name') || existing?.name || 'Playlist', owner: user, songCount: entry.length, entry, changed: new Date().toISOString() };
       playlistsNd.set(id, p);
       return ndOk(res, { playlist: { ...p, entry: [] } });
     }
@@ -575,6 +575,7 @@ function navidromeRest(method, params, res, req) {
       if (params.has('comment')) p.comment = params.get('comment');
       if (params.has('public')) p.public = params.get('public') === 'true';
       p.songCount = p.entry.length;
+      p.changed = new Date().toISOString();
       return ndOk(res, {});
     }
     case 'getAlbum': {
