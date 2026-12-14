@@ -26,8 +26,8 @@ export function PlaylistPicker({ songIds, open, onClose }: { songIds: string[]; 
     if (open) setName('');
   }, [open]);
   const me = useMe().data;
-  // Navidrome only lets the owner change a playlist.
-  const mine = (q.data ?? []).filter((p) => !p.owner || p.owner === me?.username);
+  // Navidrome only lets the owner change a playlist, and smart playlists fill themselves.
+  const mine = (q.data ?? []).filter((p) => (!p.owner || p.owner === me?.username) && !p.readonly && !p.validUntil);
   const add = async (id: string, label: string) => {
     setBusy(id);
     try {

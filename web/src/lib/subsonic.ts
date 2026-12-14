@@ -70,6 +70,8 @@ export interface NdArtist {
   album?: NdAlbum[];
 }
 
+export const SMART_PREVIEW_NAME = '⏳ Tidepool preview';
+
 export interface NdPlaylist {
   id: string;
   name: string;
@@ -387,7 +389,8 @@ export function useStarred() {
 export const useNdPlaylists = () =>
   useQuery({
     queryKey: ['nd', 'playlists'],
-    queryFn: async () => (await nd<{ playlists?: { playlist?: NdPlaylist[] } }>('getPlaylists')).playlists?.playlist ?? [],
+    // Tidepool's own scratch playlist for the smart playlist editor's live preview stays hidden.
+    queryFn: async () => ((await nd<{ playlists?: { playlist?: NdPlaylist[] } }>('getPlaylists')).playlists?.playlist ?? []).filter((p) => p.name !== SMART_PREVIEW_NAME),
     staleTime: STALE,
   });
 

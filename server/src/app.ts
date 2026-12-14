@@ -20,6 +20,7 @@ import { registerAdminRoutes } from './routes/admin.js';
 import { registerMiscRoutes } from './routes/misc.js';
 import { registerSubsonicRoutes } from './routes/subsonic.js';
 import { registerCastRoutes } from './routes/cast.js';
+import { registerSmartRoutes } from './routes/smart.js';
 
 /** Endpoints that run before a session exists (Origin is still checked). */
 const CSRF_EXEMPT = new Set([
@@ -151,6 +152,7 @@ export async function configureApp(app: FastifyInstance, ctx: Ctx): Promise<void
   registerMiscRoutes(app, ctx);
   registerSubsonicRoutes(app, ctx);
   registerCastRoutes(app, ctx);
+  registerSmartRoutes(app, ctx);
 
   // The web app
   const webDir = ctx.cfg.webDir;

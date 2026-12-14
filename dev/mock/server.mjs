@@ -356,6 +356,109 @@ function albumsFrom(songs) {
   return [...map.values()];
 }
 const strip = ({ _tidal, _lib, ...s }) => s;
+
+/* A small version of Navidrome's smart playlist rules, enough to try the editor against. */
+function evaluateSmart(rules, user, songs) {
+  const stars = new Set(starred[user] ?? []);
+  const rate = ratings[user] ?? new Map();
+  const value = (s, f) => {
+    switch (f) {
+      case 'title': return s.title;
+      case 'artist': case 'albumartist': return s.artist;
+      case 'album': return s.album;
+      case 'genre': return s.genre;
+      case 'year': return s.year;
+      case 'duration': return s.duration;
+      case 'tracknumber': return s.track;
+      case 'loved': return stars.has(s.id);
+      case 'rating': return rate.get(s.id) ?? 0;
+      case 'playcount': return (s.id.charCodeAt(s.id.length - 1) % 7);
+      case 'dateadded': return s.created;
+      case 'lastplayed': return (s.id.charCodeAt(s.id.length - 1) % 7) ? new Date(Date.now() - (s.id.charCodeAt(2) % 60) * 86400000).toISOString() : null;
+      case 'filetype': return s.suffix;
+      case 'bitrate': return s.bitRate;
+      default: return null;
+    }
+  };
+  const days = (iso) => (iso ? (Date.now() - Date.parse(iso)) / 86400000 : Infinity);
+  const test = (node, s) => {
+    const [op, body] = Object.entries(node)[0];
+    if (op === 'all') return body.every((c) => test(c, s));
+    if (op === 'any') return body.some((c) => test(c, s));
+    const [f, want] = Object.entries(body)[0];
+    if (op === 'inPlaylist' || op === 'notInPlaylist') {
+      const pl = playlistsNd.get(want.id);
+      const inIt = !!pl && pl.entry.includes(s.id);
+      return op === 'inPlaylist' ? inIt : !inIt;
+    }
+    const v = value(s, f);
+    const str = String(v ?? '').toLowerCase();
+    const w = typeof want === 'string' ? want.toLowerCase() : want;
+    switch (op) {
+      case 'is': return typeof v === 'boolean' ? v === !!want : str === String(w).toLowerCase();
+      case 'isNot': return typeof v === 'boolean' ? v !== !!want : str !== String(w).toLowerCase();
+      case 'contains': return str.includes(w);
+      case 'notContains': return !str.includes(w);
+      case 'startsWith': return str.startsWith(w);
+      case 'endsWith': return str.endsWith(w);
+      case 'gt': return Number(v) > Number(want);
+      case 'lt': return Number(v) < Number(want);
+      case 'inTheRange': return Number(v) >= Number(want[0]) && Number(v) <= Number(want[1]);
+      case 'inTheLast': return days(v) <= Number(want);
+      case 'notInTheLast': return days(v) > Number(want);
+      case 'before': return v && Date.parse(v) < Date.parse(want);
+      case 'after': return v && Date.parse(v) > Date.parse(want);
+      default: return false;
+    }
+  };
+  let out = songs.filter((s) => test(rules.all ? { all: rules.all } : { any: rules.any ?? [] }, s));
+  const keys = (rules.sort || 'title').split(',').map((k) => ({ desc: k.startsWith('-'), f: k.replace(/^[+-]/, '') }));
+  if (rules.order === 'desc') keys.forEach((k) => (k.desc = !k.desc));
+  if (keys[0]?.f === 'random') out = out.map((x) => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  else out.sort((a, b) => { for (const k of keys) { const x = value(a, k.f) ?? ''; const y = value(b, k.f) ?? ''; if (x < y) return k.desc ? 1 : -1; if (x > y) return k.desc ? -1 : 1; } return 0; });
+  const limit = rules.limit || (rules.limitPercent ? Math.max(1, Math.floor((out.length * rules.limitPercent) / 100)) : 0);
+  return limit ? out.slice(0, limit) : out;
+}
+
+/* Navidrome's own REST API (JWT "x-nd-authorization"), just the playlist and user parts. */
+const ndJwt = new Map([['jwt-mock-adam', 'adam'], ['jwt-mock-sarah', 'sarah']]);
+async function navidromeNative(req, res, p) {
+  const auth = String(req.headers['x-nd-authorization'] || '').replace(/^Bearer /, '');
+  const who = ndJwt.get(auth);
+  if (!who) return json(res, { error: 'Not authenticated' }, 401);
+  res.setHeader('x-nd-authorization', `Bearer ${auth}`);
+  const native = (pl) => ({ id: pl.id, name: pl.name, comment: pl.comment ?? '', public: !!pl.public, ownerId: USERS[pl.owner]?.id, ownerName: pl.owner, songCount: pl.entry.length, duration: 0, rules: pl.rules ?? null, evaluatedAt: null });
+  if (p === '/navidrome/api/user' && req.method === 'GET') return json(res, Object.entries(USERS).map(([userName, u]) => ({ id: u.id, userName, name: u.name, isAdmin: u.isAdmin })));
+  if (p === '/navidrome/api/playlist' && req.method === 'GET') return json(res, [...playlistsNd.values()].filter((pl) => USERS[who].isAdmin || pl.owner === who || pl.public).map(native));
+  if (p === '/navidrome/api/playlist' && req.method === 'POST') {
+    const b = JSON.parse(await readBody(req));
+    const id = `ndp-${Math.random().toString(36).slice(2, 10)}`;
+    playlistsNd.set(id, { id, name: b.name, comment: b.comment, public: !!b.public, owner: who, entry: [], rules: b.rules ?? null });
+    return json(res, { id });
+  }
+  const m = /^\/navidrome\/api\/playlist\/([^/]+)$/.exec(p);
+  if (m) {
+    const pl = playlistsNd.get(decodeURIComponent(m[1]));
+    if (!pl) return json(res, { error: 'not found' }, 404);
+    if (!USERS[who].isAdmin && pl.owner !== who) return json(res, { error: 'not authorized' }, 403);
+    if (req.method === 'GET') return json(res, native(pl));
+    if (req.method === 'DELETE') {
+      playlistsNd.delete(pl.id);
+      return json(res, {});
+    }
+    if (req.method === 'PUT') {
+      const b = JSON.parse(await readBody(req));
+      if (b.ownerId) {
+        if (!USERS[who].isAdmin) return json(res, { error: 'not authorized' }, 403);
+        pl.owner = Object.entries(USERS).find(([, u]) => u.id === b.ownerId)?.[0] ?? pl.owner;
+      }
+      for (const k of ['name', 'comment', 'public', 'rules']) if (b[k] !== undefined) pl[k] = b[k];
+      return json(res, {});
+    }
+  }
+  return json(res, { error: 'mock: not found' }, 404);
+}
+
 function navidromeRest(method, params, res, req) {
   const user = ndAuth(params);
   if (method === 'ping' && !params.get('u')) return ndOk(res, {});
@@ -439,12 +542,16 @@ function navidromeRest(method, params, res, req) {
         playlists: {
           playlist: [...playlistsNd.values()]
             .filter((p) => p.owner === user || p.public)
-            .map(({ entry, ...p }) => ({ ...p, songCount: entry.length, coverArt: songs.find((x) => x.id === entry[0])?.coverArt })),
+            .map(({ entry, rules, ...p }) => ({ ...p, ...(rules ? { readonly: true, validUntil: new Date(Date.now() + 5000).toISOString() } : {}), songCount: entry.length, coverArt: songs.find((x) => x.id === entry[0])?.coverArt })),
         },
       });
     case 'getPlaylist': {
       const p = playlistsNd.get(params.get('id'));
-      return p ? ndOk(res, { playlist: { ...p, entry: p.entry.map((id) => songs.find((s) => s.id === id)).filter(Boolean) } }) : ndFail(res, 70, 'Not found');
+      if (!p) return ndFail(res, 70, 'Not found');
+      if (p.rules && p.owner === user) p.entry = evaluateSmart(p.rules, user, songs).map((x) => x.id);
+      const { rules, ...rest } = p;
+      const extra = rules ? { readonly: true, validUntil: new Date(Date.now() + 5000).toISOString() } : {};
+      return ndOk(res, { playlist: { ...rest, ...extra, songCount: p.entry.length, entry: p.entry.map((id) => songs.find((s) => s.id === id)).filter(Boolean) } });
     }
     case 'createPlaylist': {
       const id = params.get('playlistId') || `ndp${playlistsNd.size + 1}`;
@@ -695,8 +802,9 @@ const server = http.createServer(async (req, res) => {
       const usr = USERS[username];
       if (!usr || usr.password !== password) return json(res, { error: 'Invalid username or password' }, 401);
       const salt = Math.random().toString(16).slice(2, 8);
-      return json(res, { id: usr.id, name: usr.name, username, isAdmin: usr.isAdmin, token: 'jwt-mock', subsonicSalt: salt, subsonicToken: md5(usr.password + salt) });
+      return json(res, { id: usr.id, name: usr.name, username, isAdmin: usr.isAdmin, token: `jwt-mock-${username}`, subsonicSalt: salt, subsonicToken: md5(usr.password + salt) });
     }
+    if (p.startsWith('/navidrome/api/')) return navidromeNative(req, res, p);
     if (p.startsWith('/navidrome/rest/')) {
       const method = p.slice('/navidrome/rest/'.length).replace(/\.view$/, '');
       const params = new URLSearchParams(qs);
