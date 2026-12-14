@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.1.0 — 2026-12-14
+
+Songs now flow straight into each other in the web player, the way they already did in the iPhone and Android apps.
+
+### Added
+- **Gapless playback in the web player.** The next song loads in the background near the end of each one and starts the moment the current one ends, so live albums, classical movements and DJ mixes play without a break. It's on by default; turn it off under Settings, Playback.
+
+### Changed
+- **Original quality always streams the file as it is**, even if Navidrome has a default conversion set up for web players. Converted streams now ask Navidrome for an estimated size, which helps browsers seek in them.
+
+### Notes
+- Gapless is exact with Original quality and with downloaded songs in the apps. Converted MP3 and AAC streams can still have a tiny gap, because Navidrome converts them on the fly and can't include the timing information players use to trim it.
+- In the iPhone browser, if the screen is locked when a song ends, Safari may not let the next song start early; it then starts the normal way, with a short pause.
+
 ## v2.0.0 — 2026-12-14
 
 Tidepool is now a full music player for your Navidrome library, not just a way to find and fetch new music. It also gets a new look and icon, room for more than one tidarr, and settings that live in the app instead of container variables.

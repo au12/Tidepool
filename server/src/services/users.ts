@@ -19,6 +19,7 @@ const prefsPatch = z
     streamQualityCellular: z.enum(['original', '320', '192', '128']),
     replayGain: z.enum(['off', 'track', 'album']),
     scrobble: z.boolean(),
+    gapless: z.boolean(),
     reduceMotion: z.boolean(),
     listenbrainzUser: z
       .string()

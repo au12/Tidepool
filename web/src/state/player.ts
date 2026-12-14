@@ -5,25 +5,29 @@ import { load, save } from '../lib/storage';
 import { nd, ndWrite, songsToTracks, streamUrl, type NdSong } from '../lib/subsonic';
 
 /**
- * One audio element for the whole app. On iOS a media element only plays from a tap, so
- * play() is always called synchronously inside the click handler; the stream URL is our own
- * same-origin endpoint, which needs no extra round-trip.
+ * Two audio elements: the one playing, and a spare that loads the next song near the end of
+ * this one, so the next song starts the moment this one ends (gapless). On iOS a media element
+ * only plays from a tap, so play() is always called synchronously inside the click handler and
+ * the spare is unlocked in the same tap; the stream URL is our own same-origin endpoint.
  *
  * Songs from the Navidrome library (track.nd) stream in full through /api/subsonic/stream.
  * Tidal songs that are already in the library do too; everything else plays Tidal's preview.
  */
 let audio: HTMLAudioElement | null = null;
+let spare: HTMLAudioElement | null = null;
 let lastTick = 0;
 
 type Quality = UserPrefs['streamQuality'];
-const playback = { quality: 'original' as Quality, cellular: '192' as Quality, replayGain: 'off' as UserPrefs['replayGain'], scrobble: true };
+const playback = { quality: 'original' as Quality, cellular: '192' as Quality, replayGain: 'off' as UserPrefs['replayGain'], scrobble: true, gapless: true };
 
 /** Called when the signed-in person's preferences load or change. */
-export function setPlaybackPrefs(p: Pick<UserPrefs, 'streamQuality' | 'streamQualityCellular' | 'replayGain' | 'scrobble'>): void {
+export function setPlaybackPrefs(p: Pick<UserPrefs, 'streamQuality' | 'streamQualityCellular' | 'replayGain' | 'scrobble' | 'gapless'>): void {
   playback.quality = p.streamQuality;
   playback.cellular = p.streamQualityCellular;
   playback.replayGain = p.replayGain;
   playback.scrobble = p.scrobble;
+  playback.gapless = p.gapless;
+  if (!p.gapless) clearSpare();
   applyVolume();
 }
 
@@ -120,6 +124,7 @@ export function primeAudio(): void {
   if (a.getAttribute('src') && !isSilent()) return;
   a.src = silence();
   void a.play().catch(() => {});
+  unlockSpare();
   primed = true;
 }
 
@@ -133,17 +138,26 @@ export async function playFrom(load: () => Promise<Track[]>, opts: { context?: s
 
 function el(): HTMLAudioElement {
   if (audio) return audio;
-  audio = new Audio();
-  audio.preload = 'auto';
-  audio.setAttribute('playsinline', '');
-  audio.addEventListener('timeupdate', () => {
+  audio = makeElement();
+  spare = makeElement();
+  return audio;
+}
+
+function makeElement(): HTMLAudioElement {
+  const a = new Audio();
+  a.preload = 'auto';
+  a.setAttribute('playsinline', '');
+  // Every handler only listens to the element that is playing right now; the spare stays quiet.
+  const on = (type: string, fn: () => void) => a.addEventListener(type, () => a === audio && fn());
+  on('timeupdate', () => {
     if (isSilent()) return;
+    const s = usePlayer.getState();
+    const position = a.currentTime;
+    const duration = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : s.duration;
+    gapless(position, duration);
     const now = performance.now();
     if (now - lastTick < 250) return;
     lastTick = now;
-    const s = usePlayer.getState();
-    const position = audio!.currentTime;
-    const duration = Number.isFinite(audio!.duration) && audio!.duration > 0 ? audio!.duration : s.duration;
     usePlayer.setState({ position, duration });
     if (s.current && !scrobbled && duration > 30 && (position >= duration / 2 || position >= 240)) {
       scrobbled = true;
@@ -162,7 +176,7 @@ function el(): HTMLAudioElement {
     }
     persistSoon();
   });
-  audio.addEventListener('playing', () => {
+  on('playing', () => {
     if (isSilent()) return;
     usePlayer.setState({ isPlaying: true, isLoading: false });
     const t = usePlayer.getState().current;
@@ -171,34 +185,185 @@ function el(): HTMLAudioElement {
       scrobbleNow(t, false);
     }
   });
-  audio.addEventListener('pause', () => {
+  on('pause', () => {
     if (isSilent()) return;
+    cancelHandoff();
     usePlayer.setState({ isPlaying: false });
     persistSoon(0);
   });
-  audio.addEventListener('waiting', () => !isSilent() && usePlayer.setState({ isLoading: true }));
-  audio.addEventListener('canplay', () => usePlayer.setState({ isLoading: false }));
-  audio.addEventListener('ended', () => {
+  on('seeking', cancelHandoff);
+  on('waiting', () => !isSilent() && usePlayer.setState({ isLoading: true }));
+  on('canplay', () => usePlayer.setState({ isLoading: false }));
+  on('ended', () => {
     if (isSilent()) return;
+    cancelHandoff();
     const s = usePlayer.getState();
     if (s.sleepAfterTrack) {
       usePlayer.setState({ sleepAfterTrack: false, isPlaying: false });
       return;
     }
+    // The timed hand-off didn't happen (a background tab, say): the spare is still the fastest way on.
+    if (handoff(true)) return;
     if (s.repeat === 'one') {
-      audio!.currentTime = 0;
+      a.currentTime = 0;
       scrobbled = false;
       nowPlayingSent = false;
-      void audio!.play().catch(() => {});
+      void a.play().catch(() => {});
       return;
     }
     s.next(true);
   });
-  audio.addEventListener('error', () => {
+  a.addEventListener('error', () => {
+    if (a !== audio) {
+      if (a.getAttribute('src') && !isSpareSilent()) spareKey = null;
+      return;
+    }
     const s = usePlayer.getState();
-    if (s.current && audio!.getAttribute('src') && !isSilent()) usePlayer.setState({ isPlaying: false, isLoading: false, error: 'This song won’t play right now.' });
+    if (s.current && a.getAttribute('src') && !isSilent()) usePlayer.setState({ isPlaying: false, isLoading: false, error: 'This song won’t play right now.' });
   });
-  return audio;
+  return a;
+}
+
+/* ------------------------------------------------------------------ gapless */
+
+/** Start loading the next song this many seconds before the current one ends. */
+const PRELOAD_AHEAD = 30;
+/** Hand over this early, to cover the time a started element takes to make sound. Learned as we go. */
+let lead = 0.03;
+let spareKey: string | null = null;
+let spareUnlocked = false;
+let handoffTimer: ReturnType<typeof setTimeout> | null = null;
+let fineTimer: ReturnType<typeof setInterval> | null = null;
+
+const isSpareSilent = () => !!spare && !!silentUrl && spare.src === silentUrl;
+
+/** iOS only lets an element play after a tap has started it once. Call inside a tap. */
+function unlockSpare(): void {
+  if (spareUnlocked || !spare || spareKey) return;
+  spareUnlocked = true;
+  const sp = spare;
+  sp.src = silence();
+  void sp
+    .play()
+    .then(() => sp === spare && isSpareSilent() && sp.pause())
+    .catch(() => (spareUnlocked = false));
+}
+
+/** What plays after the current song, if anything. */
+function upcoming(): { track: Track; index: number } | null {
+  const s = usePlayer.getState();
+  if (!s.current || s.sleepAfterTrack) return null;
+  if (s.repeat === 'one') return { track: s.current, index: s.index };
+  const n = s.index + 1;
+  if (n < s.queue.length) return { track: s.queue[n]!, index: n };
+  if (s.repeat === 'all' && s.queue.length) return { track: s.queue[0]!, index: 0 };
+  return null;
+}
+
+const keyFor = (t: Track) => `${queueKey(t)}|${srcFor(t)}`;
+
+function clearSpare(): void {
+  cancelHandoff();
+  spareKey = null;
+  if (spare && spare.getAttribute('src') && !isSpareSilent()) {
+    spare.pause();
+    spare.removeAttribute('src');
+    spare.load();
+  }
+}
+
+function cancelHandoff(): void {
+  if (handoffTimer) clearTimeout(handoffTimer);
+  if (fineTimer) clearInterval(fineTimer);
+  handoffTimer = null;
+  fineTimer = null;
+}
+
+/** Runs on every timeupdate: load the next song in the spare, then time the hand-over. */
+function gapless(position: number, duration: number): void {
+  if (!playback.gapless || !spare || !audio || !duration || audio.paused) return;
+  const remaining = duration - position;
+  if (remaining > PRELOAD_AHEAD) return;
+  const up = upcoming();
+  if (!up) {
+    if (spareKey) clearSpare();
+    return;
+  }
+  const key = keyFor(up.track);
+  if (spareKey !== key) {
+    // The spare may still be playing out the last moment of the song before this one.
+    if (!spare.paused && !spare.ended && !isSpareSilent()) return;
+    cancelHandoff();
+    spareKey = key;
+    spare.src = srcFor(up.track);
+    spare.load();
+  }
+  // timeupdate only fires a few times a second, so the last stretch is timed more finely.
+  if (remaining < 1.5 && !handoffTimer && !fineTimer) {
+    handoffTimer = setTimeout(
+      () => {
+        handoffTimer = null;
+        fineTimer = setInterval(() => {
+          const a = audio;
+          if (!a || a.paused) return cancelHandoff();
+          const d = Number.isFinite(a.duration) ? a.duration : duration;
+          if (d - a.currentTime <= lead) {
+            cancelHandoff();
+            handoff(false);
+          }
+        }, 4);
+      },
+      Math.max(0, (remaining - 0.35) * 1000),
+    );
+  }
+}
+
+/**
+ * Start the spare (already holding the next song) and make it the playing element.
+ * Returns false when the spare isn't ready, so the caller falls back to loading the next song.
+ */
+function handoff(afterEnd: boolean): boolean {
+  if (!playback.gapless || !audio || !spare || !spareKey) return false;
+  const up = upcoming();
+  if (!up || spareKey !== keyFor(up.track)) return false;
+  if (spare.readyState < 3) return false;
+  const old = audio;
+  const next = spare;
+  audio = next;
+  spare = old;
+  spareKey = null;
+  const asked = performance.now();
+  const started = () => {
+    next.removeEventListener('playing', started);
+    // Learn how long this browser takes to start, so the next hand-over lands on time.
+    const took = (performance.now() - asked) / 1000;
+    if (!afterEnd && took < 0.3) lead = Math.min(0.12, Math.max(0.005, lead * 0.6 + took * 0.4));
+  };
+  next.addEventListener('playing', started);
+  if (next.currentTime > 0) next.currentTime = 0;
+  advanceTo(up.index);
+  void next.play().catch(() => {
+    // Not allowed to start this element (iOS in the background): load the song the old way.
+    next.removeEventListener('playing', started);
+    audio = old;
+    spare = next;
+    old.src = srcFor(up.track);
+    void old.play().catch(() => usePlayer.setState({ isPlaying: false, isLoading: false }));
+  });
+  return true;
+}
+
+/** The queue moved on by itself: update what's playing without touching the element. */
+function advanceTo(index: number): void {
+  const s = usePlayer.getState();
+  const t = s.queue[index];
+  if (!t) return;
+  scrobbled = false;
+  nowPlayingSent = false;
+  usePlayer.setState({ current: t, index, position: 0, duration: t.duration, error: null, isLoading: false });
+  applyVolume();
+  mediaSession(t);
+  persistSoon(0);
 }
 
 function mediaSession(t: Track): void {
@@ -354,6 +519,8 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     }
     const t = queue[index]!;
     const startAt = opts.startAt ?? 0;
+    cancelHandoff();
+    unlockSpare();
     a.src = srcFor(t);
     if (startAt) {
       const onMeta = () => {
@@ -556,6 +723,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     a.pause();
     a.removeAttribute('src');
     a.load();
+    clearSpare();
     set({ current: null, isPlaying: false, position: 0, queue: [], unshuffled: null, expanded: false });
     save('player', {});
   },

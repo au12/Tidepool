@@ -275,6 +275,8 @@ export interface UserPrefs {
   replayGain: 'off' | 'track' | 'album';
   /** Tell Navidrome (and its Last.fm/ListenBrainz links) what was played. */
   scrobble: boolean;
+  /** Start the next song the moment this one ends (the next one loads in the background). */
+  gapless: boolean;
   listenbrainzUser: string | null;
   lastfmUser: string | null;
   notify: {
@@ -298,6 +300,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   streamQualityCellular: '192',
   replayGain: 'off',
   scrobble: true,
+  gapless: true,
   listenbrainzUser: null,
   lastfmUser: null,
   notify: { digest: true, ready: true, releases: true, approvals: true },

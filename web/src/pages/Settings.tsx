@@ -470,6 +470,12 @@ export function Settings({ me }: { me: Me }) {
           ]}
         />
         <Switch
+          checked={prefs.gapless}
+          onChange={(v) => set({ gapless: v })}
+          label="Gapless playback"
+          description="Starts the next song the moment this one ends, so live albums and DJ mixes flow without a break. The next song loads in the background near the end of each one."
+        />
+        <Switch
           checked={prefs.scrobble}
           onChange={(v) => set({ scrobble: v })}
           label="Count my plays"

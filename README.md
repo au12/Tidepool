@@ -39,6 +39,7 @@ It's built for the people in your house who just want to find music, not manage 
 - A real queue: play next, add to queue, drag to reorder, shuffle, repeat, and it picks up where you left off on any device (saved to Navidrome).
 - Synced lyrics you can tap to jump, a sleep timer, star ratings, favorites, artist radio, artist bios and similar artists.
 - Make, edit, reorder and delete playlists. Plays count in Navidrome and on Last.fm or ListenBrainz if Navidrome sends them on.
+- Gapless playback: the next song loads in the background and starts the moment the current one ends, so live albums and DJ mixes flow without a break.
 - Separate streaming quality for Wi-Fi and mobile data, and ReplayGain volume leveling.
 - Four themes: Samurai (cobalt), Midnight (true black), Steel (light) and Tidepool classic, or match your device.
 - Keyboard shortcuts on desktop: space to play or pause, arrow keys to seek, Shift with arrows for previous and next, M to mute.

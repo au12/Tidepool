@@ -158,9 +158,13 @@ export const coverUrl = (id: string | undefined, size: number) => (id ? `/api/su
 
 export function streamUrl(songId: string, quality: 'original' | '320' | '192' | '128'): string {
   const q = new URLSearchParams({ id: songId });
-  if (quality !== 'original') {
+  if (quality === 'original') {
+    // raw: the file exactly as it is, even if Navidrome has a default conversion for this player.
+    q.set('format', 'raw');
+  } else {
     q.set('format', 'mp3');
     q.set('maxBitRate', quality);
+    q.set('estimateContentLength', 'true');
   }
   return `/api/subsonic/stream?${q.toString()}`;
 }
