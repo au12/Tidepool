@@ -43,6 +43,7 @@ const settingsBody = z
     fillLyrics: z.boolean(),
     autoGrabMonthlyCap: z.number().int().min(0).max(1000),
     homeUrl: urlish,
+    autoBackups: z.boolean(),
   })
   .partial()
   .strict();

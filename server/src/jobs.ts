@@ -46,6 +46,10 @@ async function runDigest(ctx: Ctx): Promise<void> {
 
 export function registerJobs(ctx: Ctx): void {
   const s = ctx.scheduler;
+  s.add('backup', '45 3 * * *', async () => {
+    ctx.backups.runNightly();
+  });
+
   s.add('library-sync', '15 4 * * *', async () => {
     await ctx.library.sync();
   }, { runOnStart: true, startDelayMs: 15_000 });

@@ -569,6 +569,7 @@ export interface AdminSettings {
   fillLyrics: AdminSettingField<boolean>;
   autoGrabMonthlyCap: AdminSettingField<number>;
   homeUrl: AdminSettingField;
+  autoBackups: AdminSettingField<boolean>;
 }
 
 export interface AdminUser {
@@ -798,4 +799,21 @@ export interface PartialAlbum {
   coverId: string;
   quality: string;
   requested: boolean;
+}
+
+/* ---------------------------------------------------------------- backups */
+
+export interface BackupInfo {
+  name: string;
+  size: number;
+  createdAt: string;
+  kind: 'nightly' | 'before-restore';
+}
+
+export interface BackupsStatus {
+  auto: boolean;
+  keep: number;
+  folder: string;
+  backups: BackupInfo[];
+  lastError: string | null;
 }

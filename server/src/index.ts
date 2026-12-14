@@ -30,9 +30,11 @@ import { LinkService } from './services/links.js';
 import { configureApp, createFastify } from './app.js';
 import { registerJobs } from './jobs.js';
 import { LibraryToolsService } from './services/libtools/service.js';
+import { applyPendingRestore, BackupService, RESTART_CODE } from './services/backups.js';
 
 async function main(): Promise<void> {
   const cfg = loadConfig();
+  const restored = applyPendingRestore(cfg.configDir);
   initSecretKey(cfg.configDir);
   const db = new Db(cfg.dbPath);
   const settings = new Settings(db, cfg.lockedOverrides);
@@ -81,6 +83,8 @@ async function main(): Promise<void> {
     links: new LinkService(ctx),
   } satisfies Partial<Ctx>);
   ctx.libtools = new LibraryToolsService(ctx);
+  ctx.backups = new BackupService(ctx);
+  if (restored) app.log.warn(`Backup: ${restored}.`);
 
   ctx.push.init();
   ctx.sessions.purgeExpired();
@@ -97,8 +101,8 @@ async function main(): Promise<void> {
   registerJobs(ctx);
   ctx.requests.start();
 
-  const shutdown = async (signal: string) => {
-    app.log.info({ signal }, 'shutting down');
+  const shutdown = async (signal: string, code = 0) => {
+    app.log.info({ signal }, code === RESTART_CODE ? 'restarting' : 'shutting down');
     ctx.scheduler.stop();
     ctx.requests.stop();
     ctx.sse.close();
@@ -106,9 +110,10 @@ async function main(): Promise<void> {
       await app.close();
     } finally {
       db.close();
-      process.exit(0);
+      process.exit(code);
     }
   };
+  ctx.restart = () => void shutdown('restart', RESTART_CODE);
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
 

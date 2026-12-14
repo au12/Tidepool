@@ -7,6 +7,10 @@ export function setCsrf(token: string | null): void {
   csrf = token;
 }
 
+export function csrfToken(): string | null {
+  return csrf;
+}
+
 export function setUnauthorizedHandler(fn: () => void): void {
   onUnauthorized = fn;
 }

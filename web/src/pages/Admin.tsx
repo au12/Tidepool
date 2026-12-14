@@ -10,8 +10,9 @@ import { useAdminSettings, useAdminStatus, useAdminUsers, useApprovals, useAudit
 import { del, errorMessage, post, put } from '../lib/api';
 import { plural, relative } from '../lib/format';
 import { toast } from '../state/toast';
+import { Backups } from './AdminBackups';
 
-type Tab = 'approvals' | 'status' | 'settings' | 'people' | 'activity';
+type Tab = 'approvals' | 'status' | 'settings' | 'people' | 'backups' | 'activity';
 
 function Approvals() {
   const q = useApprovals(true);
@@ -581,6 +582,7 @@ export function Admin({ me }: { me: Me }) {
           { value: 'status', label: 'Status' },
           { value: 'settings', label: 'Settings' },
           { value: 'people', label: 'People' },
+          { value: 'backups', label: 'Backups' },
           { value: 'activity', label: 'Activity' },
         ]}
       />
@@ -596,6 +598,7 @@ export function Admin({ me }: { me: Me }) {
       {tab === 'status' && me.adminNetwork && <Status />}
       {tab === 'settings' && me.adminNetwork && <SettingsForm />}
       {tab === 'people' && me.adminNetwork && <People me={me} />}
+      {tab === 'backups' && me.adminNetwork && <Backups />}
       {tab === 'activity' && me.adminNetwork && <Activity />}
     </div>
   );
