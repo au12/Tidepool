@@ -113,6 +113,25 @@ struct API: Sendable {
         url("/api/subsonic/\(method)", params)
     }
 
+    /// For Subsonic calls that repeat a key (songId=1&songId=2).
+    func subsonicURL(_ method: String, items: [URLQueryItem]) -> URL {
+        var root = base.absoluteString
+        while root.hasSuffix("/") { root.removeLast() }
+        var c = URLComponents(string: root + "/api/subsonic/\(method)")!
+        c.queryItems = items
+        return c.url!
+    }
+
+    func subsonic<T: Decodable>(_ type: T.Type, _ method: String, items: [URLQueryItem]) async throws -> T {
+        try API.decodeSubsonic(T.self, from: try await data(request(subsonicURL(method, items: items))))
+    }
+
+    /// A Tidepool call whose answer doesn't matter.
+    func call(_ path: String, method: String = "POST", body: (any Encodable)? = nil) async throws {
+        let payload = try body.map { try JSONEncoder().encode($0) }
+        _ = try await data(request(url(path), method: method, body: payload))
+    }
+
     func subsonicData(_ method: String, _ params: [String: String] = [:]) async throws -> Data {
         try await data(request(subsonicURL(method, params)))
     }

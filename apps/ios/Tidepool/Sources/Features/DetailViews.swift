@@ -59,6 +59,7 @@ struct AlbumView: View {
     @Environment(NetworkMonitor.self) private var net
     @State private var album: Album?
     @State private var error: String?
+    @State private var selection = SelectionState()
 
     private var songs: [Song] {
         let all = album?.song ?? offlineSongs
@@ -91,7 +92,12 @@ struct AlbumView: View {
                             if isPlayingThis { player.togglePlayPause() } else { player.play(songs, context: album?.name) }
                         }
                         TideDownloadButton(progress: downloads.groupProgress(album?.song ?? []), size: 44) { toggleDownload() }
-                        Menu { if let album { AlbumMenuItems(album: album) } } label: {
+                        Menu {
+                            if let album {
+                                Button { player.playMix(seed: album.id, title: album.name) } label: { Label("Album Mix", systemImage: "wand.and.stars") }
+                                AlbumMenuItems(album: album)
+                            }
+                        } label: {
                             Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.ink)
                                 .frame(width: 44, height: 44).background(Theme.surface2.opacity(0.9), in: Circle())
                         }
@@ -104,6 +110,8 @@ struct AlbumView: View {
         }
         .modifier(ArtTint(source: source))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { SelectButton(state: $selection) } }
+        .safeAreaInset(edge: .bottom) { if selection.on { SelectionBar(state: $selection, all: songs) } }
         .task { await load() }
     }
 
@@ -128,7 +136,9 @@ struct AlbumView: View {
                     Text("Disc \(s.discNumber ?? 1)").font(.footnote.weight(.bold)).foregroundStyle(Theme.ink3)
                         .padding(.horizontal, 20).padding(.top, i == 0 ? 0 : 16).padding(.bottom, 6)
                 }
-                SongRow(song: s, showArt: false, number: s.track ?? (i + 1)) { player.play(songs, startAt: i, context: album?.name) }
+                SongRow(song: s, showArt: false, number: s.track ?? (i + 1), selecting: selection.on, selected: selection.picked.contains(i)) {
+                    if selection.on { selection.toggle(i) } else { player.play(songs, startAt: i, context: album?.name) }
+                }
             }
         }
     }
@@ -169,6 +179,7 @@ struct PlaylistView: View {
     @Environment(NetworkMonitor.self) private var net
     @State private var playlist: Playlist?
     @State private var error: String?
+    @State private var selection = SelectionState()
 
     private var songs: [Song] {
         let all = playlist?.entry ?? []
@@ -193,7 +204,9 @@ struct PlaylistView: View {
                 }
                 LazyVStack(spacing: 0) {
                     ForEach(Array(songs.enumerated()), id: \.offset) { i, s in
-                        SongRow(song: s) { player.play(songs, startAt: i, context: playlist?.name) }
+                        SongRow(song: s, selecting: selection.on, selected: selection.picked.contains(i)) {
+                            if selection.on { selection.toggle(i) } else { player.play(songs, startAt: i, context: playlist?.name) }
+                        }
                     }
                 }
                 if playlist == nil { StateView(loading: error == nil, error: error) { Task { await load() } } }
@@ -202,6 +215,8 @@ struct PlaylistView: View {
         }
         .modifier(ArtTint(source: source))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { SelectButton(state: $selection) } }
+        .safeAreaInset(edge: .bottom) { if selection.on { SelectionBar(state: $selection, all: songs) } }
         .refreshable { await load() }
         .task { await load() }
     }
@@ -246,6 +261,8 @@ struct ArtistView: View {
                         }
                         BigPlayButton(isPlaying: false, size: 76) { playAll(shuffle: false) }
                         CircleIcon(systemImage: "shuffle") { playAll(shuffle: true) }
+                        CircleIcon(systemImage: "wand.and.stars") { player.playMix(seed: artistID, title: artist?.name ?? "Artist") }
+                            .accessibilityLabel("Artist mix")
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -258,11 +275,13 @@ struct ArtistView: View {
                     }
                 }
                 if let albums = artist?.album, !albums.isEmpty {
-                    Text("Albums").font(Theme.display(22)).foregroundStyle(Theme.ink).padding(.horizontal, 20)
-                    LazyVGrid(columns: cols, spacing: 20) {
-                        ForEach(albums.sorted { ($0.year ?? 0) > ($1.year ?? 0) }) { AlbumCard(album: $0, width: nil) }
+                    ForEach(ReleaseGroup.group(albums, artistID: artistID), id: \.title) { g in
+                        Text(g.title).font(Theme.display(22)).foregroundStyle(Theme.ink).padding(.horizontal, 20)
+                        LazyVGrid(columns: cols, spacing: 20) {
+                            ForEach(g.albums) { AlbumCard(album: $0, width: nil) }
+                        }
+                        .padding(.horizontal, 20)
                     }
-                    .padding(.horizontal, 20)
                 }
                 if artist == nil { StateView(loading: error == nil, error: error) { Task { await load() } } }
             }
@@ -293,5 +312,35 @@ struct ArtistView: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+
+/// Albums, EPs, singles, live and compilations under their own headings on an artist page
+/// (OpenSubsonic release types; anything untagged counts as an album).
+struct ReleaseGroup {
+    let title: String
+    let albums: [Album]
+
+    static func group(_ albums: [Album], artistID: String) -> [ReleaseGroup] {
+        let order: [(String, String)] = [("album", "Albums"), ("ep", "EPs"), ("single", "Singles"), ("live", "Live"), ("compilation", "Compilations"), ("soundtrack", "Soundtracks"), ("other", "Other releases"), ("appears", "Appears on")]
+        var buckets: [String: [Album]] = [:]
+        for a in albums {
+            let types = (a.releaseTypes ?? []).map { $0.lowercased() }
+            let key: String
+            if let aid = a.artistId, aid != artistID, a.artists?.contains(where: { $0.id == artistID }) != true { key = "appears" }
+            else if types.contains("compilation") { key = "compilation" }
+            else if types.contains("live") { key = "live" }
+            else if types.contains("soundtrack") { key = "soundtrack" }
+            else if types.contains("ep") { key = "ep" }
+            else if types.contains("single") { key = "single" }
+            else if types.isEmpty || types.contains("album") { key = "album" }
+            else { key = "other" }
+            buckets[key, default: []].append(a)
+        }
+        let groups = order.compactMap { k, t in buckets[k].map { ReleaseGroup(title: t, albums: $0.sorted { ($0.year ?? 0) > ($1.year ?? 0) }) } }
+        // One kind only: keep the familiar "Albums" heading.
+        if groups.count == 1 { return [ReleaseGroup(title: "Albums", albums: groups[0].albums)] }
+        return groups
     }
 }

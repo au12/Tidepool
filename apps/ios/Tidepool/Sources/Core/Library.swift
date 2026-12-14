@@ -100,8 +100,24 @@ enum Library {
         try await fetch(TopSongsBody.self, "getTopSongs", ["artist": artist, "count": "10"]).topSongs?.song ?? []
     }
 
-    static func similarSongs(_ id: String) async throws -> [Song] {
-        try await fetch(SimilarSongsBody.self, "getSimilarSongs2", ["id": id, "count": "50"]).similarSongs2?.song ?? []
+    /// Songs like a song, an album or an artist (getSimilarSongs takes any of the three ids).
+    static func similarSongs(_ id: String, count: Int = 50) async throws -> [Song] {
+        if NetworkMonitor.shared.offline { return [] }
+        let body = try await AppSession.shared.api.subsonic(SimilarSongsBody.self, "getSimilarSongs", ["id": id, "count": String(count)])
+        return body.similarSongs?.song ?? body.similarSongs2?.song ?? []
+    }
+
+    /// Word-synced lyrics when Navidrome has them (OpenSubsonic songLyrics v2), else line-synced.
+    static func lyrics(_ id: String) async throws -> [StructuredLyrics] {
+        try await fetch(LyricsListBody.self, "getLyricsBySongId", ["id": id, "enhanced": "true"]).lyricsList?.structuredLyrics ?? []
+    }
+
+    /// Saves a new playlist with these songs, in order, in one call.
+    @discardableResult
+    static func createPlaylist(name: String, songs: [Song]) async throws -> Playlist? {
+        var items = [URLQueryItem(name: "name", value: name)]
+        items += songs.filter { !$0.isPreview && !$0.isRadio }.map { URLQueryItem(name: "songId", value: $0.id) }
+        return try await AppSession.shared.api.subsonic(PlaylistBody.self, "createPlaylist", items: items).playlist
     }
 
     static func search(_ q: String) async throws -> SearchBody.Result {

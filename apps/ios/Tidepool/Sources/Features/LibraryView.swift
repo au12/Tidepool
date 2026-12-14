@@ -11,6 +11,8 @@ struct LibraryView: View {
                 row("Artists", "music.mic", .artists)
                 row("Albums", "square.stack", .albumList(type: "alphabeticalByName", title: "Albums"))
                 row("Favorites", "heart", .favorites, detail: favorites.songs.isEmpty ? nil : "\(favorites.songs.count)")
+                row("Family", "person.2", .family)
+                row("Radio", "dot.radiowaves.left.and.right", .radio)
                 row("Downloads", "arrow.down.circle", .downloads, detail: downloads.activeCount > 0 ? "\(downloads.activeCount) in progress" : nil)
             }
             .listRowBackground(Theme.surface.opacity(0.6))

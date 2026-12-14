@@ -11,6 +11,7 @@ struct NowPlayingView: View {
 
     @State private var tint = Theme.art
     @State private var panel: Panel?
+    @State private var showQuality = false
     enum Panel { case queue, lyrics }
 
     var body: some View {
@@ -41,6 +42,9 @@ struct NowPlayingView: View {
             .padding(.bottom, 8)
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: panel)
+        .sheet(isPresented: $showQuality) {
+            if let song { QualitySheet(song: song).presentationDetents([.medium]) }
+        }
         .task(id: song?.coverArt ?? song?.imageRef) {
             guard let s = song, let src = artSource(s), let c = await ImagePipeline.shared.color(src) else { return }
             withAnimation(.easeInOut(duration: 0.6)) { tint = Color(uiColor: c) }
@@ -98,25 +102,29 @@ struct NowPlayingView: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(song?.title ?? "Not playing").font(Theme.display(24, .bold)).foregroundStyle(Theme.ink).lineLimit(1)
-                Button {
-                    if let a = song?.artistId { router.go(.artist(a)) }
-                } label: {
-                    Text(song?.artistLine ?? "").font(.title3).foregroundStyle(Theme.ink.opacity(0.7)).lineLimit(1)
+                if let song, song.isRadio {
+                    RadioNowLine(song: song)
+                } else if let song {
+                    ArtistLinks(song: song, font: .title3, color: Theme.ink.opacity(0.7))
                 }
-                .disabled(song?.artistId == nil)
-                HStack(spacing: 6) {
-                    if song?.isPreview == true { Badge(text: "PREVIEW", color: Theme.sand) }
-                    if let q = song?.qualityLabel { Badge(text: q, color: song?.isHiRes == true ? Theme.sand : Theme.glass) }
-                    if let s = song, downloads.localFile(for: s.id) != nil {
-                        Badge(text: "DOWNLOADED", color: Theme.glass)
-                    } else if let s = song, !s.isPreview, settings.streamingQuality.transcodes(s) {
-                        Badge(text: "STREAMING \(settings.streamingQuality.label.uppercased())", color: Theme.ink2)
+                Button { if song?.isRadio == false && song?.isPreview == false { showQuality = true } } label: {
+                    HStack(spacing: 6) {
+                        if song?.isRadio == true { Badge(text: "LIVE", color: Theme.coral) }
+                        if song?.isPreview == true { Badge(text: "PREVIEW", color: Theme.sand) }
+                        if let q = song?.qualityLabel { Badge(text: q, color: song?.isHiRes == true ? Theme.sand : Theme.glass) }
+                        if let s = song, downloads.localFile(for: s.id) != nil {
+                            Badge(text: downloads.state(of: s.id) == .done && downloads.doneRecords.contains(where: { $0.id == s.id }) ? "DOWNLOADED" : "SAVED AHEAD", color: Theme.glass)
+                        } else if let s = song, !s.isPreview, !s.isRadio, settings.streamingQuality.transcodes(s) {
+                            Badge(text: "STREAMING \(settings.streamingQuality.label.uppercased())", color: Theme.ink2)
+                        }
                     }
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Audio quality details")
                 CastLine()
             }
             Spacer()
-            if let s = song, !s.isPreview {
+            if let s = song, !s.isPreview, !s.isRadio {
                 Button { favorites.toggle(s.id, song: s) } label: {
                     Image(systemName: favorites.contains(s.id) ? "heart.fill" : "heart")
                         .font(.system(size: 24, weight: .semibold))
@@ -143,8 +151,19 @@ struct NowPlayingView: View {
 
     private var controls: some View {
         VStack(spacing: 14) {
-            TideScrubber(current: player.currentTime, duration: player.duration, tint: Theme.ink, onScrub: { player.setScrubbing($0) }, onSeek: { player.seek(to: $0) })
+            if player.current?.isRadio == true {
+                HStack(spacing: 8) {
+                    Circle().fill(Theme.coral).frame(width: 8, height: 8)
+                    Text("Live radio").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink.opacity(0.75))
+                    Spacer()
+                    Text(formatDuration(player.currentTime)).font(.footnote.monospacedDigit()).foregroundStyle(Theme.ink.opacity(0.5))
+                }
+                .frame(height: 44)
                 .padding(.top, 18)
+            } else {
+                TideScrubber(current: player.currentTime, duration: player.duration, tint: Theme.ink, onScrub: { player.setScrubbing($0) }, onSeek: { player.seek(to: $0) })
+                    .padding(.top, 18)
+            }
             HStack {
                 Button { player.toggleShuffle() } label: {
                     Image(systemName: "shuffle").font(.system(size: 19, weight: .semibold))
@@ -179,7 +198,7 @@ struct NowPlayingView: View {
             Spacer()
             PlayOnButton()
             Spacer()
-            if let s = song, !s.isPreview {
+            if let s = song, !s.isPreview, !s.isRadio {
                 let p: Double? = downloads.state(of: s.id) == .done ? 1 : downloads.state(of: s.id) != nil ? (downloads.progress[s.id] ?? 0.05) : nil
                 TideDownloadButton(progress: p, size: 34) {
                     if p == nil { downloads.download([s]) } else if p == 1 { downloads.remove([s.id]); Toast.show("Removed download") }
@@ -274,6 +293,10 @@ struct QueueView: View {
                                 Text(e.song.artistLine).font(.subheadline).foregroundStyle(Theme.ink2).lineLimit(1)
                             }
                             Spacer()
+                            if player.autoplayIDs.contains(e.id) {
+                                Image(systemName: "infinity").font(.caption.weight(.bold)).foregroundStyle(Theme.ink3)
+                                    .accessibilityLabel("Added by autoplay")
+                            }
                             DownloadDot(songID: e.song.id)
                         }
                     }
@@ -287,8 +310,12 @@ struct QueueView: View {
                 HStack {
                     Text("Up next").foregroundStyle(Theme.ink2)
                     Spacer()
+                    if player.queue.count > 1 {
+                        Button("Save as playlist") { PlaylistActions.saveQueue(player.queue.map(\.song)) }
+                            .font(.caption.weight(.semibold)).foregroundStyle(Theme.glass)
+                    }
                     if !player.upNext.isEmpty {
-                        Button("Clear") { player.clearUpNext() }.font(.caption.weight(.semibold)).foregroundStyle(Theme.glass)
+                        Button("Clear") { player.clearUpNext() }.font(.caption.weight(.semibold)).foregroundStyle(Theme.glass).padding(.leading, 10)
                     }
                 }
             }
@@ -313,7 +340,17 @@ struct LyricsView: View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
-                    if let lines = lyrics?.line, lyrics?.synced == true {
+                    if let cues = lyrics?.cueLine, !cues.isEmpty {
+                        let active = currentCueLine
+                        let ms = Int(player.currentTime * 1000) - (lyrics?.offset ?? 0)
+                        ForEach(Array(cues.enumerated()), id: \.offset) { i, l in
+                            WordLine(line: l, ms: ms, active: i == active)
+                                .scaleEffect(i == active ? 1.0 : 0.97, anchor: .leading)
+                                .animation(.easeOut(duration: 0.3), value: active)
+                                .id(i)
+                                .onTapGesture { if let s = l.start { player.seek(to: Double(s + (lyrics?.offset ?? 0)) / 1000) } }
+                        }
+                    } else if let lines = lyrics?.line, lyrics?.synced == true {
                         let active = currentLine
                         ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
                             Text(l.value.isEmpty ? "♪" : l.value)
@@ -338,6 +375,7 @@ struct LyricsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .onChange(of: currentLine) { _, a in withAnimation(.easeInOut(duration: 0.5)) { proxy.scrollTo(a, anchor: .center) } }
+            .onChange(of: currentCueLine) { _, a in withAnimation(.easeInOut(duration: 0.5)) { proxy.scrollTo(a, anchor: .center) } }
         }
         .task(id: song?.id) { await load() }
     }
@@ -350,18 +388,145 @@ struct LyricsView: View {
         return idx
     }
 
+    private var currentCueLine: Int {
+        guard let cues = lyrics?.cueLine, !cues.isEmpty else { return 0 }
+        let ms = Int(player.currentTime * 1000) - (lyrics?.offset ?? 0)
+        var idx = 0
+        for (i, l) in cues.enumerated() where (l.start ?? 0) <= ms { idx = i }
+        return idx
+    }
+
     private func load() async {
         lyrics = nil
         plain = nil
         loading = true
         defer { loading = false }
-        guard let s = song, !s.isPreview else { return }
-        if let list = try? await Library.fetch(LyricsListBody.self, "getLyricsBySongId", ["id": s.id]).lyricsList?.structuredLyrics, !list.isEmpty {
-            lyrics = list.first { $0.synced } ?? list.first
+        guard let s = song, !s.isPreview, !s.isRadio else { return }
+        if let list = try? await Library.lyrics(s.id), !list.isEmpty {
+            // Main lyrics (not translations or backing vocals), word-synced first.
+            let main = list.filter { $0.kind == nil || $0.kind == "main" }
+            let pool = main.isEmpty ? list : main
+            lyrics = pool.first { $0.cueLine?.isEmpty == false } ?? pool.first { $0.synced } ?? pool.first
             return
         }
         if let p = try? await Library.fetch(LyricsBody.self, "getLyrics", ["artist": s.artist ?? "", "title": s.title]).lyrics?.value, !p.isEmpty {
             plain = p
+        }
+    }
+}
+
+
+/// A word-synced lyric line: words light up as they're sung.
+struct WordLine: View {
+    let line: LyricCueLine
+    let ms: Int
+    let active: Bool
+
+    var body: some View {
+        Group {
+            if active, let cues = line.cue, !cues.isEmpty {
+                cues.reduce(Text("")) { text, c in
+                    let sung = (c.start ?? 0) <= ms
+                    return text + Text(c.value).foregroundColor(sung ? Theme.ink : Theme.ink.opacity(0.45))
+                }
+            } else {
+                Text(line.value.isEmpty ? "♪" : line.value)
+                    .foregroundColor(active ? Theme.ink : Theme.ink.opacity(0.35))
+            }
+        }
+        .font(Theme.display(26, .bold))
+    }
+}
+
+/// Artist names under a title, each one a link (a menu when a song has several).
+struct ArtistLinks: View {
+    let song: Song
+    var font: Font = .subheadline
+    var color: Color = Theme.ink2
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        let artists = song.linkedArtists
+        if artists.count > 1 {
+            Menu {
+                ForEach(Array(artists.enumerated()), id: \.offset) { _, a in
+                    Button(a.name) { if let id = a.id { router.go(.artist(id)) } }.disabled(a.id == nil)
+                }
+            } label: {
+                Text(artists.map(\.name).joined(separator: ", ")).font(font).foregroundStyle(color).lineLimit(1)
+            }
+        } else {
+            Button { if let id = artists.first?.id { router.go(.artist(id)) } } label: {
+                Text(song.artistLine).font(font).foregroundStyle(color).lineLimit(1)
+            }
+            .disabled(artists.first?.id == nil)
+        }
+    }
+}
+
+/// What a radio station is playing right now (from the stream's own titles).
+struct RadioNowLine: View {
+    let song: Song
+    @State private var now: String?
+
+    var body: some View {
+        Text(now ?? song.artistLine).font(.title3).foregroundStyle(Theme.ink.opacity(0.7)).lineLimit(2)
+            .task(id: song.id) {
+                struct Now: Decodable { var title: String? }
+                let id = song.id.dropFirst(6)
+                while !Task.isCancelled {
+                    now = (try? await AppSession.shared.api.send(Now.self, "/api/radio/\(id)/now"))?.title
+                    try? await Task.sleep(for: .seconds(20))
+                }
+            }
+    }
+}
+
+/// Everything about the file that's playing and how it reaches you.
+struct QualitySheet: View {
+    let song: Song
+    @Environment(Downloads.self) private var downloads
+    @Environment(AppSettings.self) private var settings
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("The file") {
+                    row("Format", song.suffix?.uppercased())
+                    row("Bit depth", song.bitDepth.flatMap { $0 > 0 ? "\($0)-bit" : nil })
+                    row("Sample rate", song.samplingRate.flatMap { $0 > 0 ? String(format: "%.1f kHz", Double($0) / 1000).replacingOccurrences(of: ".0 kHz", with: " kHz") : nil })
+                    row("Bitrate", song.bitRate.flatMap { $0 > 0 ? "\($0) kbps" : nil })
+                    row("Size", song.size.map { formatBytes($0) })
+                }
+                Section("Playing as") {
+                    if let r = player.remote {
+                        row("Where", r.name)
+                    }
+                    if downloads.localFile(for: song.id) != nil {
+                        row("Source", "Saved on this iPhone")
+                        row("Quality", downloads.records[song.id]?.quality.label)
+                    } else {
+                        row("Source", "Streaming from Navidrome")
+                        row("Quality", settings.streamingQuality.transcodes(song) ? settings.streamingQuality.label : "Original (untouched)")
+                    }
+                    row("Volume leveling", settings.replayGain.label)
+                    if let rg = song.replayGain, let g = rg.trackGain ?? rg.albumGain { row("ReplayGain", String(format: "%+.1f dB", g)) }
+                    row("Equalizer", Equalizer.shared.enabled ? Equalizer.shared.profileName : "Off")
+                }
+            }
+            .navigationTitle("Audio quality")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    @ViewBuilder private func row(_ label: String, _ value: String?) -> some View {
+        if let value {
+            HStack {
+                Text(label).foregroundStyle(Theme.ink2)
+                Spacer()
+                Text(value).foregroundStyle(Theme.ink)
+            }
         }
     }
 }

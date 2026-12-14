@@ -15,6 +15,10 @@ enum Route: Hashable {
     case settings
     case discoverAlbum(String)
     case requests
+    case radio
+    case family
+    case familyPlaylist(String)
+    case equalizer
 }
 
 enum Tab: Hashable { case home, search, library, discover }
@@ -58,6 +62,10 @@ extension View {
             case .settings: SettingsView()
             case .discoverAlbum(let id): DiscoverAlbumView(albumID: id)
             case .requests: RequestsView()
+            case .radio: RadioView()
+            case .family: FamilyView()
+            case .familyPlaylist(let id): FamilyPlaylistView(playlistID: id)
+            case .equalizer: EqualizerView()
             }
         }
     }

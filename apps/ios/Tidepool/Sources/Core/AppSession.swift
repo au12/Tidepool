@@ -9,11 +9,79 @@ final class AppSession {
     private(set) var serverURL: URL?
     private(set) var token: String?
     private(set) var me: Me?
+    /// The address in use right now: the home (LAN) address when it answers, else the one typed at sign-in
+    /// or the away address. See `chooseAddress()`.
+    private(set) var activeURL: URL?
 
     var isSignedIn: Bool { serverURL != nil && token != nil }
+    var usingHomeAddress: Bool { activeURL != nil && activeURL != serverURL && activeURL == me?.addresses?.home.flatMap(AppSession.normalize) }
 
     var api: API {
-        API(base: serverURL ?? URL(string: "http://localhost")!, token: token)
+        API(base: activeURL ?? serverURL ?? URL(string: "http://localhost")!, token: token)
+    }
+
+    @ObservationIgnored private var choosing = false
+
+    /// Fetches the signed-in person again (addresses and preferences can change on the server).
+    func refreshMe() async {
+        guard isSignedIn else { return }
+        do {
+            let m = try await api.send(Me.self, "/api/me")
+            me = m
+            if let d = try? JSONEncoder().encode(m) { UserDefaults.standard.set(d, forKey: "me") }
+        } catch APIError.unauthorized {
+            handleUnauthorized()
+        } catch {}
+    }
+
+    /// Home and away: use the home address when it answers (and we're not on cellular), so music
+    /// streams straight over the home network; otherwise the typed or away address.
+    func chooseAddress() async {
+        guard let server = serverURL, !choosing else { return }
+        choosing = true
+        defer { choosing = false }
+        var candidates: [URL] = []
+        if let home = me?.addresses?.home.flatMap(AppSession.normalize), !NetworkMonitor.shared.isExpensive { candidates.append(home) }
+        candidates.append(server)
+        if let away = me?.addresses?.away.flatMap(AppSession.normalize), away != server { candidates.append(away) }
+        for c in candidates {
+            if await AppSession.answers(c) {
+                if activeURL != c { activeURL = c }
+                return
+            }
+        }
+        activeURL = server
+    }
+
+    nonisolated private static func answers(_ base: URL) async -> Bool {
+        var root = base.absoluteString
+        while root.hasSuffix("/") { root.removeLast() }
+        guard let url = URL(string: root + "/healthz") else { return false }
+        var r = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2.5)
+        r.setValue(API.userAgent, forHTTPHeaderField: "User-Agent")
+        guard let (_, resp) = try? await probeSession.data(for: r), let http = resp as? HTTPURLResponse else { return false }
+        return http.statusCode == 200
+    }
+
+    nonisolated private static let probeSession: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 2.5
+        c.timeoutIntervalForResource = 4
+        c.waitsForConnectivity = false
+        return URLSession(configuration: c)
+    }()
+
+    /// Saves a server-side preference (autoplay, share listening).
+    func setPref(_ patch: Me.Prefs) async {
+        struct Body: Encodable { var autoplay: Bool?; var shareListening: Bool? }
+        var m = me
+        if let a = patch.autoplay { m?.prefs = (m?.prefs ?? Me.Prefs()); m?.prefs?.autoplay = a }
+        if let s = patch.shareListening { m?.prefs = (m?.prefs ?? Me.Prefs()); m?.prefs?.shareListening = s }
+        me = m
+        if let m, let d = try? JSONEncoder().encode(m) { UserDefaults.standard.set(d, forKey: "me") }
+        do { try await api.call("/api/me/prefs", method: "PATCH", body: Body(autoplay: patch.autoplay, shareListening: patch.shareListening)) } catch {
+            Toast.show(error.localizedDescription)
+        }
     }
 
     private init() {
@@ -54,6 +122,7 @@ final class AppSession {
         case "ok":
             guard let token = r.token else { throw APIError.server("This Tidepool server is too old for the app. Update it and try again.") }
             self.serverURL = server
+            self.activeURL = server
             self.token = token
             self.me = r.me
             UserDefaults.standard.set(server.absoluteString, forKey: "serverURL")

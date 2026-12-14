@@ -4,7 +4,9 @@ struct SettingsView: View {
     @Environment(AppSession.self) private var session
     @Environment(AppSettings.self) private var settings
     @Environment(Downloads.self) private var downloads
+    @Environment(Equalizer.self) private var eq
     @State private var confirmSignOut = false
+    @State private var warnReplace = Player.warnsBeforeReplacing
     @State private var cacheCleared = false
 
     var body: some View {
@@ -19,7 +21,10 @@ struct SettingsView: View {
                     .frame(width: 52, height: 52)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(session.me?.name ?? "Signed in").font(.headline).foregroundStyle(Theme.ink)
-                        Text(session.serverURL?.host ?? "").font(.subheadline).foregroundStyle(Theme.ink2)
+                        Text(session.api.base.host ?? "").font(.subheadline).foregroundStyle(Theme.ink2)
+                        if session.usingHomeAddress {
+                            Label("On your home network", systemImage: "house.fill").font(.caption).foregroundStyle(Theme.glass)
+                        }
                     }
                 }
                 .padding(.vertical, 4)
@@ -37,6 +42,7 @@ struct SettingsView: View {
             Section {
                 QualityPicker(title: "Download quality", systemImage: "arrow.down.circle", selection: $settings.downloadQuality)
                 Toggle(isOn: $settings.downloadOverCellular) { Label("Download over cellular", systemImage: "antenna.radiowaves.left.and.right") }
+                Toggle(isOn: $settings.precacheQueue) { Label("Save upcoming songs ahead", systemImage: "forward.end.alt") }
                 Toggle(isOn: $settings.autoDownloadFavorites) { Label("Auto-download Favorites", systemImage: "heart") }
                     .onChange(of: settings.autoDownloadFavorites) { _, on in if on { Downloads.shared.syncFavorites(Favorites.shared.songs) } }
                 Picker(selection: $settings.storageLimitGB) {
@@ -53,7 +59,7 @@ struct SettingsView: View {
             } header: {
                 Text("Downloads")
             } footer: {
-                Text("Changing quality applies to new downloads. FLAC conversion needs a FLAC transcoding entry in Navidrome; Original never needs one.")
+                Text("Saving ahead fetches the next few songs in your queue on Wi-Fi, so music keeps playing through dead zones. Downloaded playlists stay in step with the playlist. Changing quality applies to new downloads. FLAC conversion needs a FLAC transcoding entry in Navidrome; Original never needs one.")
             }
 
             Section {
@@ -62,10 +68,22 @@ struct SettingsView: View {
                     ForEach(ReplayGainMode.allCases) { Text($0.label).tag($0) }
                 } label: { Label("Volume leveling", systemImage: "speaker.wave.2") }
                 Toggle(isOn: $settings.scrobble) { Label("Share what I play", systemImage: "chart.bar") }
+                Toggle(isOn: Binding(get: { session.me?.prefs?.autoplay ?? true }, set: { v in Task { await session.setPref(Me.Prefs(autoplay: v)) } })) {
+                    Label("Autoplay similar songs", systemImage: "infinity")
+                }
+                Toggle(isOn: $warnReplace) { Label("Ask before replacing my queue", systemImage: "exclamationmark.bubble") }
+                    .onChange(of: warnReplace) { _, v in Player.warnsBeforeReplacing = v }
+                NavigationLink(value: Route.equalizer) {
+                    HStack {
+                        Label("Equalizer", systemImage: "slider.vertical.3")
+                        Spacer()
+                        Text(eq.enabled ? eq.profileName : "Off").foregroundStyle(Theme.ink3).lineLimit(1)
+                    }
+                }
             } header: {
                 Text("Playback")
             } footer: {
-                Text("Offline mode plays only downloads and uses no data. Volume leveling uses ReplayGain tags so songs play at a similar loudness. Sharing plays lets Navidrome keep play counts and send them to Last.fm or ListenBrainz if you've set that up.")
+                Text("Offline mode plays only downloads and uses no data. Volume leveling uses ReplayGain tags so songs play at a similar loudness. Sharing plays lets Navidrome keep play counts and send them to Last.fm or ListenBrainz if you've set that up. Autoplay keeps the music going with similar songs when your queue ends. Long tracks (10 minutes or more) remember where you stopped.")
             }
 
             Section {

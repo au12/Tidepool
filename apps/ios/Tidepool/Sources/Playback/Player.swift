@@ -24,6 +24,15 @@ final class SongItem: AVPlayerItem {
 
 enum RepeatMode: String, Codable { case off, all, one }
 
+/// A new queue that would replace one the person built by hand; waits for them to confirm.
+struct PendingReplace: Identifiable {
+    let id = UUID()
+    var songs: [Song]
+    var index: Int
+    var shuffle: Bool
+    var context: String?
+}
+
 /// Another device that plays the queue: a speaker through Tidepool (UPnP/DLNA) or a Chromecast.
 /// The Player keeps the queue and the controls; the remote does the playing and reports back
 /// through `Player.remoteUpdate`.
@@ -63,6 +72,10 @@ final class Player {
     private(set) var startCount = 0
     /// Set while the queue plays somewhere else (see `RemotePlayback`).
     private(set) var remote: (any RemotePlayback)?
+    /// Songs autoplay added after the queue ran out (shown under their own heading).
+    private(set) var autoplayIDs: Set<UUID> = []
+    /// Waiting for "Replace your queue?" (iPhone only; see `warnsBeforeReplacing`).
+    private(set) var pendingReplace: PendingReplace?
     /// The app's own volume, 0 to 1 (the Mac's volume slider). The iPhone uses its buttons and leaves this at 1.
     var volume: Double = UserDefaults.standard.object(forKey: "player.volume") as? Double ?? 1 {
         didSet {
@@ -79,6 +92,27 @@ final class Player {
     @ObservationIgnored private var pendingStart: Double?
     @ObservationIgnored private var sleepTask: Task<Void, Never>?
     @ObservationIgnored private var isScrubbing = false
+    /// True once the person adds, removes or moves songs, so a new album doesn't wipe their work unasked.
+    @ObservationIgnored private var queueEdited = false
+    @ObservationIgnored private var autoplayedFrom: Set<String> = []
+    @ObservationIgnored private var lastBookmark: Double = 0
+    /// Called when the song or play/pause changes (the iPhone's widgets listen).
+    @ObservationIgnored var onChange: (() -> Void)?
+
+    /// Keep going with similar songs when the queue ends (a Tidepool preference, on by default).
+    static var autoplayEnabled: Bool { AppSession.shared.me?.prefs?.autoplay ?? true }
+
+    /// Ask before a new album or playlist replaces a queue the person edited. iPhone only.
+    static var warnsBeforeReplacing: Bool {
+        get {
+            #if os(iOS)
+            return UserDefaults.standard.object(forKey: "player.warnReplace") as? Bool ?? true
+            #else
+            return false
+            #endif
+        }
+        set { UserDefaults.standard.set(newValue, forKey: "player.warnReplace") }
+    }
 
     var current: Song? { queue.indices.contains(currentIndex) ? queue[currentIndex].song : nil }
     var currentEntry: QueueEntry? { queue.indices.contains(currentIndex) ? queue[currentIndex] : nil }
@@ -98,7 +132,8 @@ final class Player {
             Task { @MainActor in
                 guard let self, self.remote == nil else { return }
                 self.isBuffering = status == .waitingToPlayAtSpecifiedRate
-                self.isPlaying = status != .paused
+                let playing = status != .paused
+                if playing != self.isPlaying { self.isPlaying = playing; self.onChange?() }
                 NowPlaying.shared.update()
             }
         })
@@ -118,8 +153,16 @@ final class Player {
 
     // MARK: Starting playback
 
-    func play(_ songs: [Song], startAt index: Int = 0, shuffle: Bool = false, context: String? = nil) {
+    func play(_ songs: [Song], startAt index: Int = 0, shuffle: Bool = false, context: String? = nil, position: Double? = nil, force: Bool = false) {
         guard !songs.isEmpty else { return }
+        if !force, queueEdited, upNext.count >= 3, Player.warnsBeforeReplacing {
+            pendingReplace = PendingReplace(songs: songs, index: index, shuffle: shuffle, context: context)
+            return
+        }
+        pendingReplace = nil
+        queueEdited = false
+        autoplayIDs = []
+        autoplayedFrom = []
         var entries = songs.map { QueueEntry(song: $0) }
         var start = min(max(index, 0), entries.count - 1)
         unshuffled = nil
@@ -138,7 +181,34 @@ final class Player {
         self.shuffle = shuffle
         queue = entries
         contextTitle = context
-        load(index: start, autoplay: true)
+        load(index: start, autoplay: true, startTime: position)
+    }
+
+    /// The answer to "Replace your queue?".
+    func resolvePendingReplace(_ choice: ReplaceChoice) {
+        guard let p = pendingReplace else { return }
+        pendingReplace = nil
+        switch choice {
+        case .replace: play(p.songs, startAt: p.index, shuffle: p.shuffle, context: p.context, force: true)
+        case .addToQueue: append(p.shuffle ? p.songs.shuffled() : p.songs, announce: true)
+        case .cancel: break
+        }
+    }
+
+    enum ReplaceChoice { case replace, addToQueue, cancel }
+
+    /// Play songs like these (a song, album or artist id), for "Mix" buttons.
+    func playMix(seed id: String, title: String, first: Song? = nil) {
+        Task {
+            do {
+                var songs = try await Library.similarSongs(id, count: 60)
+                if let first { songs.removeAll { $0.id == first.id }; songs.insert(first, at: 0) }
+                if songs.isEmpty { Toast.show("Couldn't find similar songs yet."); return }
+                play(songs, context: "Mix · \(title)")
+            } catch {
+                Toast.show(error.localizedDescription)
+            }
+        }
     }
 
     func play(_ song: Song, context: String? = nil) {
@@ -147,7 +217,7 @@ final class Player {
 
     /// Play a song and keep going with similar music.
     func startRadio(from song: Song) {
-        play([song], context: "Radio · \(song.title)")
+        play([song], context: "Mix · \(song.title)", force: true)
         Task {
             guard let more = try? await Library.similarSongs(song.id), !more.isEmpty else { return }
             append(more.filter { $0.id != song.id })
@@ -159,7 +229,7 @@ final class Player {
             do {
                 let songs = try await Library.randomSongs(150)
                 if songs.isEmpty { Toast.show("Nothing to shuffle yet."); return }
-                play(songs, context: "Shuffle all")
+                play(songs, context: "Shuffle all", force: true)
             } catch {
                 Toast.show(error.localizedDescription)
             }
@@ -186,6 +256,7 @@ final class Player {
     func pause() {
         if let remote { remote.pause(); isPlaying = false; NowPlaying.shared.update(); saveState(); return }
         player.pause()
+        if let s = current { Bookmarks.shared.save(s, at: currentTime) }
         saveState()
     }
 
@@ -241,6 +312,11 @@ final class Player {
 
     func jump(to entry: QueueEntry) {
         guard let i = queue.firstIndex(of: entry) else { return }
+        load(index: i, autoplay: true)
+    }
+
+    func jump(toIndex i: Int) {
+        guard queue.indices.contains(i) else { return }
         load(index: i, autoplay: true)
     }
 
@@ -307,6 +383,7 @@ final class Player {
     func playNext(_ songs: [Song]) {
         guard hasQueue else { play(songs); return }
         queue.insert(contentsOf: songs.map { QueueEntry(song: $0) }, at: min(currentIndex + 1, queue.count))
+        queueEdited = true
         refreshNextItem()
         Toast.show(songs.count == 1 ? "Playing next" : "\(songs.count) songs playing next")
         saveState()
@@ -315,6 +392,7 @@ final class Player {
     func append(_ songs: [Song], announce: Bool = false) {
         guard hasQueue else { play(songs); return }
         queue.append(contentsOf: songs.map { QueueEntry(song: $0) })
+        if announce { queueEdited = true }
         refreshNextItem()
         if announce { Toast.show(songs.count == 1 ? "Added to queue" : "Added \(songs.count) songs to queue") }
         saveState()
@@ -325,6 +403,7 @@ final class Player {
         guard let cur = currentEntry, !ids.contains(cur.id) else { return }
         queue.removeAll { ids.contains($0.id) }
         currentIndex = queue.firstIndex(of: cur) ?? 0
+        queueEdited = true
         refreshNextItem()
         saveState()
     }
@@ -334,6 +413,7 @@ final class Player {
         var upcoming = Array(upNext)
         upcoming.move(fromOffsets: source, toOffset: destination)
         queue = Array(queue[...currentIndex]) + upcoming
+        queueEdited = true
         refreshNextItem()
         saveState()
     }
@@ -400,6 +480,7 @@ final class Player {
             asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": api.headers])
         }
         let item = SongItem(asset: asset, entryID: entry.id, song: song)
+        Equalizer.shared.attach(to: item)
         let key = ObjectIdentifier(item)
         itemObservations[key] = item.observe(\.status, options: [.new]) { [weak self] it, _ in
             guard it.status == .failed else { return }
@@ -413,7 +494,7 @@ final class Player {
         guard queue.indices.contains(index) else { return }
         if let remote {
             currentIndex = index
-            currentTime = startTime ?? 0
+            currentTime = startTime ?? resumePoint(queue[index].song) ?? 0
             duration = queue[index].song.durationSeconds
             pendingStart = nil
             remote.load(queue: queue.map(\.song), index: index, position: currentTime)
@@ -435,11 +516,12 @@ final class Player {
             return
         }
         currentIndex = i
-        currentTime = startTime ?? 0
+        let start = startTime ?? resumePoint(queue[i].song)
+        currentTime = start ?? 0
         duration = queue[i].song.durationSeconds
         pendingStart = nil
         player.insert(item, after: nil)
-        if let t = startTime, t > 1 {
+        if let t = start, t > 1 {
             item.seek(to: CMTime(seconds: t, preferredTimescale: 600), completionHandler: nil)
         }
         appendNextItem()
@@ -451,7 +533,38 @@ final class Player {
         songStarted()
     }
 
+    /// A long track left part way through starts where it stopped.
+    private func resumePoint(_ song: Song) -> Double? {
+        guard let p = Bookmarks.shared.position(for: song) else { return nil }
+        Toast.show("Picking up at \(formatClock(p))")
+        return p
+    }
+
+    private func formatClock(_ t: Double) -> String {
+        let s = Int(t)
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    /// When the queue runs out, keep going with songs like the last one.
+    private func extendWithSimilar() {
+        guard Player.autoplayEnabled, repeatMode == .off, let s = current, !s.isPreview, !s.isRadio,
+              !autoplayedFrom.contains(s.id), !NetworkMonitor.shared.offline else { return }
+        autoplayedFrom.insert(s.id)
+        Task {
+            guard let more = try? await Library.similarSongs(s.id, count: 40) else { return }
+            let have = Set(queue.map(\.song.id))
+            let fresh = more.filter { !have.contains($0.id) }.prefix(20).map { QueueEntry(song: $0) }
+            // Only if nothing was queued meanwhile.
+            guard !fresh.isEmpty, upNext.isEmpty, current?.id == s.id else { return }
+            queue.append(contentsOf: fresh)
+            autoplayIDs.formUnion(fresh.map(\.id))
+            refreshNextItem()
+            saveState()
+        }
+    }
+
     private func nextIndex(after i: Int) -> Int? {
+        if queue.indices.contains(i), queue[i].song.isRadio { return nil }
         if repeatMode == .one { return i }
         if i + 1 < queue.count { return i + 1 }
         if repeatMode == .all, !queue.isEmpty { return 0 }
@@ -461,6 +574,7 @@ final class Player {
     /// Make sure the song after the current one is waiting in AVQueuePlayer.
     private func appendNextItem() {
         guard player.items().count <= 1 else { return }
+        if nextIndex(after: currentIndex) == nil { extendWithSimilar() }
         var i = currentIndex
         var tries = 0
         while let n = nextIndex(after: i), tries < queue.count {
@@ -574,18 +688,24 @@ final class Player {
     /// A new song on the remote. Tidepool scrobbles speaker plays itself, so this skips the Scrobbler.
     private func remoteSongStarted() {
         startCount += 1
+        onChange?()
+        if upNext.isEmpty { extendWithSimilar() }
         NowPlaying.shared.update(newSong: true)
         saveState()
     }
 
     private func songStarted() {
         startCount += 1
-        if let s = current { Scrobbler.shared.started(s, entry: currentEntry!.id) }
+        onChange?()
+        lastBookmark = 0
+        Downloads.shared.precache(upNext.prefix(3).map(\.song))
+        if let s = current, !s.isRadio { Scrobbler.shared.started(s, entry: currentEntry!.id) }
         NowPlaying.shared.update(newSong: true)
         saveState()
     }
 
     private func itemFinished(_ item: SongItem) {
+        Bookmarks.shared.forget(item.song)
         if sleepAtEndOfTrack {
             sleepAtEndOfTrack = false
             player.pause()
@@ -605,7 +725,19 @@ final class Player {
         guard !isScrubbing, seconds.isFinite else { return }
         currentTime = seconds
         if let d = player.currentItem?.duration.seconds, d.isFinite, d > 0 { duration = d }
-        if let s = current, let e = currentEntry { Scrobbler.shared.progress(s, entry: e.id, time: seconds, duration: duration) }
+        guard let s = current, !s.isRadio else { return }
+        if let e = currentEntry { Scrobbler.shared.progress(s, entry: e.id, time: seconds, duration: duration) }
+        if abs(seconds - lastBookmark) >= 30, Bookmarks.qualifies(s) {
+            lastBookmark = seconds
+            Bookmarks.shared.save(s, at: seconds)
+        }
+    }
+
+    // MARK: Equalizer
+
+    /// The equalizer was turned on or off: put its tap on the songs already lined up.
+    func applyEqualizer() {
+        for case let item as SongItem in player.items() { Equalizer.shared.attach(to: item) }
     }
 
     // MARK: ReplayGain
