@@ -10,6 +10,7 @@ import { SseHub } from '../src/lib/sse.js';
 import { ConnectHub } from '../src/services/connect.js';
 import { HouseholdService } from '../src/services/household.js';
 import { firstStreamFromPlaylist, parseIcyTitle } from '../src/services/radio.js';
+import { parseParametricEq } from '../src/services/autoeq.js';
 import type { Ctx } from '../src/context.js';
 import type { ServerEvent } from '@tidepool/shared';
 
@@ -20,6 +21,18 @@ describe('radio helpers', () => {
     expect(firstStreamFromPlaylist('nothing here')).toBeNull();
     expect(parseIcyTitle("StreamTitle='Mara Quinn - Low Tide';StreamUrl='';")).toBe('Mara Quinn - Low Tide');
     expect(parseIcyTitle("StreamTitle='';")).toBeNull();
+  });
+});
+
+describe('AutoEq', () => {
+  it('reads Equalizer APO parametric files', () => {
+    const p = parseParametricEq('Preamp: -6.0 dB\nFilter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.70\nFilter 2: ON PK Fc 180 Hz Gain -3.3 dB Q 0.57\nFilter 3: ON HSC Fc 10000 Hz Gain -1.1 dB Q 0.70\nFilter 4: OFF PK Fc 1 Hz Gain 0 dB Q 1');
+    expect(p.preamp).toBe(-6);
+    expect(p.filters).toEqual([
+      { type: 'lowshelf', freq: 105, gain: 5.5, q: 0.7 },
+      { type: 'peak', freq: 180, gain: -3.3, q: 0.57 },
+      { type: 'highshelf', freq: 10000, gain: -1.1, q: 0.7 },
+    ]);
   });
 });
 

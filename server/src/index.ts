@@ -36,6 +36,7 @@ import { applyPendingRestore, BackupService, RESTART_CODE } from './services/bac
 import { HouseholdService } from './services/household.js';
 import { RadioService } from './services/radio.js';
 import { ConnectHub } from './services/connect.js';
+import { AutoEqService } from './services/autoeq.js';
 
 async function main(): Promise<void> {
   const cfg = loadConfig();
@@ -94,6 +95,7 @@ async function main(): Promise<void> {
   ctx.household = new HouseholdService(ctx);
   ctx.radio = new RadioService(ctx);
   ctx.connect = new ConnectHub(ctx);
+  ctx.autoeq = new AutoEqService(ctx);
   if (restored) app.log.warn(`Backup: ${restored}.`);
 
   ctx.push.init();

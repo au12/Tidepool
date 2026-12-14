@@ -1021,3 +1021,31 @@ export interface ConnectCommand {
   shuffle?: boolean;
   repeat?: 'off' | 'all' | 'one';
 }
+
+/* ---------------------------------------------------------------- equalizer */
+
+export type EqFilterType = 'peak' | 'lowshelf' | 'highshelf';
+
+export interface EqFilter {
+  type: EqFilterType;
+  /** Hz */
+  freq: number;
+  /** dB */
+  gain: number;
+  q: number;
+}
+
+export interface EqProfile {
+  name: string;
+  source: string | null;
+  /** dB, usually negative so boosts don't clip. */
+  preamp: number;
+  filters: EqFilter[];
+}
+
+export interface EqSearchResult {
+  name: string;
+  source: string;
+  /** Path inside the AutoEq results folder. */
+  path: string;
+}
