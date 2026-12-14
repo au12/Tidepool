@@ -80,8 +80,8 @@ final class AppSession {
             if let s = patch.shareListening { prefs.shareListening = s }
             m.prefs = prefs
             me = m
+            if let d = try? JSONEncoder().encode(m) { UserDefaults.standard.set(d, forKey: "me") }
         }
-        if let m, let d = try? JSONEncoder().encode(m) { UserDefaults.standard.set(d, forKey: "me") }
         do { try await api.call("/api/me/prefs", method: "PATCH", body: Body(autoplay: patch.autoplay, shareListening: patch.shareListening)) } catch {
             Toast.show(error.localizedDescription)
         }
