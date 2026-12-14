@@ -340,4 +340,40 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE users ADD COLUMN admin_override INTEGER;               -- NULL = follow Navidrome, 1 = admin, 0 = member
   UPDATE users SET nd_admin = is_admin;
   `,
+  /* 6: library tools: a journal of every file change (for undo) and genre clean-up rules */ `
+  CREATE TABLE lib_ops (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,                 -- merge | genre | retag | upgrade
+    summary TEXT NOT NULL,
+    status TEXT NOT NULL,               -- running | done | failed | undone
+    detail TEXT,                        -- JSON: what it touched, carried stars/ratings, errors
+    user_id TEXT,
+    auto INTEGER NOT NULL DEFAULT 0,    -- run by Tidepool on its own (after a download)
+    created_at TEXT NOT NULL,
+    finished_at TEXT,
+    undone_at TEXT
+  );
+  CREATE INDEX lib_ops_created ON lib_ops(created_at);
+  CREATE TABLE lib_op_files (
+    op_id TEXT NOT NULL REFERENCES lib_ops(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    action TEXT NOT NULL,               -- retag | move | trash
+    library_id INTEGER NOT NULL,
+    from_path TEXT NOT NULL,            -- absolute, inside the container
+    to_path TEXT,
+    before TEXT,                        -- JSON tag values before a retag
+    after TEXT,                         -- JSON tag values written
+    song_id TEXT,                       -- Navidrome song id before the change
+    PRIMARY KEY (op_id, seq)
+  );
+  CREATE TABLE genre_rules (
+    from_name TEXT PRIMARY KEY COLLATE NOCASE,
+    to_name TEXT NOT NULL,              -- '' = remove the genre
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE lib_dismissed (
+    key TEXT PRIMARY KEY,               -- a duplicate group or suggestion the admin said to ignore
+    created_at TEXT NOT NULL
+  );
+  `,
 ];

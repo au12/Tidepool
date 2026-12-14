@@ -29,6 +29,7 @@ import { CollectionService } from './services/collection.js';
 import { LinkService } from './services/links.js';
 import { configureApp, createFastify } from './app.js';
 import { registerJobs } from './jobs.js';
+import { LibraryToolsService } from './services/libtools/service.js';
 
 async function main(): Promise<void> {
   const cfg = loadConfig();
@@ -79,6 +80,7 @@ async function main(): Promise<void> {
     collection: new CollectionService(ctx),
     links: new LinkService(ctx),
   } satisfies Partial<Ctx>);
+  ctx.libtools = new LibraryToolsService(ctx);
 
   ctx.push.init();
   ctx.sessions.purgeExpired();

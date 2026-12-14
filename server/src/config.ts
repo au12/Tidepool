@@ -42,6 +42,8 @@ export interface StaticConfig {
   port: number;
   host: string;
   configDir: string;
+  /** Where the music folders are mounted (for library tools). */
+  mediaDir: string;
   dbPath: string;
   cacheDir: string;
   webDir: string;
@@ -123,6 +125,7 @@ export function loadConfig(): StaticConfig {
     port: int('PORT', 8433),
     host: str('HOST', '0.0.0.0'),
     configDir,
+    mediaDir: path.resolve(str('MEDIA_DIR', env === 'production' ? '/media' : './media')),
     dbPath: path.join(configDir, 'tidepool.db'),
     cacheDir,
     webDir: path.resolve(str('WEB_DIR', env === 'production' ? '/app/web' : '../web/dist')),

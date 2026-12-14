@@ -550,6 +550,9 @@ export interface AdminSettings {
   tidalClientId: AdminSettingField;
   tidalClientSecret: AdminSettingField;
   discogsUserAgent: AdminSettingField;
+  libraryFolders: AdminSettingField;
+  autoMergeAlbums: AdminSettingField<boolean>;
+  autoGenreRules: AdminSettingField<boolean>;
 }
 
 export interface AdminUser {
@@ -624,6 +627,7 @@ export type ServerEvent =
   | { type: 'foryou'; ready: boolean }
   | { type: 'import'; import: ImportSummary }
   | { type: 'collection'; progress: Progress | null; syncing: boolean }
+  | { type: 'libop'; op: LibOp }
   | { type: 'notice'; level: 'info' | 'success' | 'warning' | 'error'; message: string };
 
 export interface ApiErrorBody {
@@ -643,4 +647,138 @@ export function artistNames(artists: ArtistRef[] | undefined, max = 3): string {
   if (!artists || artists.length === 0) return '';
   const names = artists.slice(0, max).map((a) => a.name);
   return names.join(', ');
+}
+
+/* ------------------------------------------------------------------ library tools */
+
+export interface LibFolder {
+  libraryId: number;
+  name: string;
+  /** Path as Navidrome sees it, e.g. /music. */
+  navidromePath: string;
+  /** Matching folder inside the Tidepool container, e.g. /media/Music. */
+  folder: string | null;
+  detected: boolean;
+  songs: number;
+}
+
+export interface LibToolsStatus {
+  mounted: boolean;
+  mediaDir: string;
+  ready: boolean;
+  message: string | null;
+  folders: LibFolder[];
+  candidates: string[];
+  autoMerge: boolean;
+  autoGenreRules: boolean;
+}
+
+export interface DupAlbum {
+  id: string;
+  name: string;
+  artist: string;
+  songCount: number;
+  year: number | null;
+  quality: string;
+  folder: string;
+  coverId: string;
+}
+
+export interface DupGroup {
+  key: string;
+  libraryId: number;
+  libraryName: string;
+  name: string;
+  artist: string;
+  /** same: identical names, almost surely one album split in two. edition: names differ only by an edition note. */
+  confidence: 'same' | 'edition';
+  albums: DupAlbum[];
+  targetId: string;
+}
+
+export type MergeActionKind = 'move' | 'replace' | 'remove-duplicate';
+
+export interface MergeAction {
+  kind: MergeActionKind;
+  songId: string;
+  title: string;
+  fromAlbum: string;
+  /** Why: e.g. "already on the album in better quality". */
+  note: string;
+  from: string;
+  to: string | null;
+}
+
+export interface MergePlan {
+  key: string;
+  target: DupAlbum;
+  sources: DupAlbum[];
+  /** Album-wide tags every merged song gets. */
+  tags: { album: string; albumArtist: string; year: number | null; genres: string[] };
+  actions: MergeAction[];
+  warnings: string[];
+}
+
+export interface LibOp {
+  id: string;
+  kind: 'merge' | 'genre' | 'retag' | 'upgrade' | 'undo';
+  summary: string;
+  status: 'running' | 'done' | 'failed' | 'undone';
+  files: number;
+  auto: boolean;
+  by: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+  error: string | null;
+  canUndo: boolean;
+}
+
+export interface GenreRow {
+  id: string;
+  name: string;
+  albums: number;
+  songs: number;
+}
+
+export interface GenreSuggestion {
+  /** Spellings that look like the same genre, most used first. */
+  names: string[];
+  to: string;
+  songs: number;
+}
+
+export interface GenreRule {
+  from: string;
+  to: string;
+}
+
+export interface GenreOverview {
+  genres: GenreRow[];
+  suggestions: GenreSuggestion[];
+  rules: GenreRule[];
+  albumsWithoutGenre: number;
+}
+
+export interface AlbumGenreRow {
+  id: string;
+  name: string;
+  artist: string;
+  year: number | null;
+  genres: string[];
+  coverId: string;
+  /** Best guess, from the artist's other albums, Last.fm or MusicBrainz. */
+  suggested: string[];
+  suggestedFrom: string | null;
+}
+
+export interface PartialAlbum {
+  albumId: string;
+  name: string;
+  artist: string;
+  have: number;
+  total: number;
+  tidalId: string | null;
+  coverId: string;
+  quality: string;
+  requested: boolean;
 }

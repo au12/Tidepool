@@ -1,6 +1,7 @@
 // Tidepool dev mock: tidarr (+ its Tidal proxy), Navidrome, the Tidal image CDN, an audio
 // CDN, song.link, Spotify embeds, Discogs and ListenBrainz — all on one port.
 //   node dev/mock/server.mjs        (PORT=9400 by default)
+import { createMediaLibrary } from './media.mjs';
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
@@ -639,6 +640,8 @@ function serveAudio(req, res, trackId) {
   res.end(data);
 }
 
+const media = createMediaLibrary(process.env.MOCK_MEDIA_DIR || '');
+
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, BASE);
   const p = u.pathname;
@@ -695,6 +698,13 @@ const server = http.createServer(async (req, res) => {
       if (!usr || usr.password !== password) return json(res, { error: 'Invalid username or password' }, 401);
       const salt = Math.random().toString(16).slice(2, 8);
       return json(res, { id: usr.id, name: usr.name, username, isAdmin: usr.isAdmin, token: 'jwt-mock', subsonicSalt: salt, subsonicToken: md5(usr.password + salt) });
+    }
+    if (p.startsWith('/navidrome/api/')) {
+      const r = media.handle(req.method, p.slice('/navidrome'.length), qs);
+      if (r) {
+        if (r[1] === null) return res.writeHead(r[0]).end();
+        return json(res, r[1], r[0]);
+      }
     }
     if (p.startsWith('/navidrome/rest/')) {
       const method = p.slice('/navidrome/rest/'.length).replace(/\.view$/, '');

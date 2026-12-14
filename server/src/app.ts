@@ -1,3 +1,4 @@
+import { registerLibToolsRoutes } from './routes/libtools.js';
 import { existsSync } from 'node:fs';
 import { libraryScope } from './services/library.js';
 import path from 'node:path';
@@ -146,6 +147,7 @@ export async function configureApp(app: FastifyInstance, ctx: Ctx): Promise<void
   registerDiscoverRoutes(app, ctx);
   registerLibraryRoutes(app, ctx);
   registerAdminRoutes(app, ctx);
+  registerLibToolsRoutes(app, ctx);
   registerMiscRoutes(app, ctx);
   registerSubsonicRoutes(app, ctx);
 

@@ -36,6 +36,9 @@ const settingsBody = z
     tidalClientId: z.string().trim().max(200),
     tidalClientSecret: z.string().max(200),
     discogsUserAgent: z.string().trim().max(200),
+    libraryFolders: z.string().max(4000),
+    autoMergeAlbums: z.boolean(),
+    autoGenreRules: z.boolean(),
   })
   .partial()
   .strict();

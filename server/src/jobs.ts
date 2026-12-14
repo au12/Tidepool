@@ -78,6 +78,7 @@ export function registerJobs(ctx: Ctx): void {
     ctx.kv.purgeExpired();
     ctx.requests.purgeOld();
     ctx.images.prune();
+    void ctx.libtools.purgeTrash().catch(() => {});
     ctx.db.run("DELETE FROM login_throttle WHERE last_failure_at < datetime('now', '-2 days')");
   }, { runOnStart: true, startDelayMs: 60_000 });
 }
