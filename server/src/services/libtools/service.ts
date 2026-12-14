@@ -469,7 +469,9 @@ export class LibraryToolsService {
     const plan = await this.planMerge(albumIds, targetId);
     if (!plan.internal.steps.length) throw badRequest('Nothing to change: these albums already match.');
     const summary = plan.sources.length
-      ? `Merged ${plan.sources.map((s) => `“${s.name}”`).join(', ')} into “${plan.target.name}” by ${plan.target.artist}`
+      ? plan.sources.every((s) => s.name.toLowerCase() === plan.target.name.toLowerCase())
+        ? `Joined the split-off copy of “${plan.target.name}” by ${plan.target.artist} into one album`
+        : `Merged ${plan.sources.map((s) => `“${s.name}”`).join(', ')} into “${plan.target.name}” by ${plan.target.artist}`
       : `Removed duplicate songs from “${plan.target.name}” by ${plan.target.artist}`;
     const op = this.startOp('merge', summary, user, !!opts.auto);
     void this.exclusive(() => this.runMerge(op.id, plan)).catch(() => {});
@@ -955,7 +957,7 @@ export class LibraryToolsService {
       let from: string | null = null;
       const own = byArtist.get(normArtist(a.albumArtist));
       if (own?.size) {
-        suggested = [...own.entries()].sort((x, y) => y[1] - x[1]).slice(0, 2).map(([g]) => g);
+        suggested = dedupeGenres([...own.entries()].sort((x, y) => y[1] - x[1]).map(([g]) => tidyGenre(g))).slice(0, 2);
         from = "the artist's other albums";
       } else {
         const tags = await this.suggestTags(a.albumArtist, a.name);

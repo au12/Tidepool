@@ -27,6 +27,10 @@ export function connectEvents(): () => void {
       return;
     }
     switch (e.type) {
+      case 'libop':
+        void queryClient.invalidateQueries({ queryKey: ['libtools'] });
+        if (e.op.status === 'done' && e.op.auto) scheduleLibraryRefresh();
+        break;
       case 'request': {
         useLive.getState().upsert(e.request);
         void queryClient.invalidateQueries({ queryKey: ['requests'] });

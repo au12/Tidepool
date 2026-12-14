@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, CircleAlert, CircleCheck, Lock, Play, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { Wrench, Check, CircleAlert, CircleCheck, Lock, Play, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import type { AdminSettings, Me, TidarrInstance } from '@tidepool/shared';
 import { PageTitle } from '../components/Shell';
 import { Artwork } from '../components/Artwork';
@@ -584,6 +584,13 @@ export function Admin({ me }: { me: Me }) {
           { value: 'activity', label: 'Activity' },
         ]}
       />
+      <Link to="/admin/library" className="mt-4 flex items-center gap-3 rounded-3xl bg-surface p-4 hover:bg-surface-2">
+        <Wrench className="h-5 w-5 text-glass" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">Fix library</span>
+          <span className="block text-sm text-ink-2">Merge albums that show up twice, clean up genres, complete and upgrade albums.</span>
+        </span>
+      </Link>
       {tab === 'approvals' && <Approvals />}
       {tab !== 'approvals' && !me.adminNetwork && lanOnly}
       {tab === 'status' && me.adminNetwork && <Status />}

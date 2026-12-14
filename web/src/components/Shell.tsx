@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
-import { Disc3, Download, Heart, Home, Library, LogOut, Mic2, Music2, Plus, Search, Settings, ShieldCheck, Sparkles, Tags } from 'lucide-react';
+import { Disc3, Download, Heart, Home, Library, LogOut, Mic2, Music2, Plus, Search, Settings, ShieldCheck, Sparkles, Tags, Wrench } from 'lucide-react';
 import type { Me } from '@tidepool/shared';
 import { ACTIVE_REQUEST_STATUSES } from '@tidepool/shared';
 import { Logo, LogoMark } from './Logo';
@@ -61,6 +61,12 @@ function AccountSheet({ me, open, onClose }: { me: Me; open: boolean; onClose: (
             <ShieldCheck className="h-5 w-5 text-glass" />
             Admin
             {me.pendingApprovals > 0 && <span className="ml-auto rounded-full bg-coral px-2 text-sm leading-6 text-coral-ink numeric">{me.pendingApprovals} waiting</span>}
+          </button>
+        )}
+        {me.isAdmin && (
+          <button type="button" onClick={() => go('/admin/library')} className="flex h-12 items-center gap-3 rounded-2xl px-3 font-semibold hover:bg-surface-2">
+            <Wrench className="h-5 w-5 text-glass" />
+            Fix library
           </button>
         )}
         <button type="button" onClick={() => go('/settings')} className="flex h-12 items-center gap-3 rounded-2xl px-3 font-semibold hover:bg-surface-2">
