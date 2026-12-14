@@ -80,6 +80,9 @@ export interface NdPlaylist {
   duration?: number;
   coverArt?: string;
   changed?: string;
+  /** Smart playlists: when Navidrome next re-evaluates the rules. */
+  validUntil?: string;
+  readonly?: boolean;
   entry?: NdSong[];
 }
 

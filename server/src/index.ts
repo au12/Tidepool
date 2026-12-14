@@ -24,6 +24,7 @@ import { DiscoveryService } from './services/discovery.js';
 import { FollowService } from './services/follows.js';
 import { MirrorService } from './services/mirrors.js';
 import { AppendService } from './services/appends.js';
+import { CastService } from './cast/service.js';
 import { ImportService } from './services/imports.js';
 import { CollectionService } from './services/collection.js';
 import { LinkService } from './services/links.js';
@@ -78,6 +79,7 @@ async function main(): Promise<void> {
     imports: new ImportService(ctx),
     collection: new CollectionService(ctx),
     links: new LinkService(ctx),
+    cast: new CastService(ctx),
   } satisfies Partial<Ctx>);
 
   ctx.push.init();
@@ -100,6 +102,7 @@ async function main(): Promise<void> {
     ctx.scheduler.stop();
     ctx.requests.stop();
     ctx.sse.close();
+    ctx.cast.close();
     try {
       await app.close();
     } finally {

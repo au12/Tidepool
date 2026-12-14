@@ -31,6 +31,7 @@ export const SETTING_DEFS = {
   tidalClientId: { kind: 'string', default: '' },
   tidalClientSecret: { kind: 'secret', default: '' },
   discogsUserAgent: { kind: 'string', default: '' },
+  castBaseUrl: { kind: 'string', default: '' },
 } as const satisfies Record<keyof AdminSettings, Def>;
 
 export type SettingKey = keyof typeof SETTING_DEFS;

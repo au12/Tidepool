@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCatalog, uuidFrom } from './catalog.mjs';
 import { coverPng } from './art.mjs';
+import { startRenderer } from './renderer.mjs';
 
 const PORT = Number(process.env.PORT || 9400);
 const BASE = `http://localhost:${PORT}`;
@@ -775,6 +776,9 @@ const server = http.createServer(async (req, res) => {
     json(res, { error: String(err) }, 500);
   }
 });
+
+// A fake Denon receiver (UPnP renderer) for casting: add it in Admin → Speakers as localhost:9410.
+if (process.env.MOCK_RENDERER !== '0') startRenderer({ port: Number(process.env.MOCK_RENDERER_PORT || 9410), name: 'Living Room' });
 
 server.listen(PORT, () => {
   console.log(`🧪 Tidepool mock on ${BASE}  (artists ${C.artists.length}, albums ${C.albums.length}, tracks ${C.tracks.length}, in library ${library.size})`);

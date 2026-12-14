@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Download, Globe, Heart, ListEnd, ListMusic, ListPlus, Lock, Pencil, Radio, Trash2 } from 'lucide-react';
 import { DetailHero } from '../components/DetailHero';
+import { moved } from '../components/Reorder';
 import { AlbumCard, ArtistCard, CardGrid, PlayShuffle } from '../components/LibraryCards';
-import { moveExtras, PlaylistPicker, SongList, Stars } from '../components/Songs';
+import { removeExtra, PlaylistPicker, SongList, Stars } from '../components/Songs';
 import { Button, Chip, Empty, ErrorNote, IconButton, Section, Sheet, Spinner, Switch, TextField } from '../components/ui';
 import {
   albumArtist,
@@ -236,12 +237,18 @@ export function NdPlaylistPage() {
   const [comment, setComment] = useState('');
   const [pub, setPub] = useState(false);
   const [busy, setBusy] = useState(false);
-  const tracks = useMemo(() => songsToTracks(q.data?.entry), [q.data]);
+  const all = useMemo(() => songsToTracks(q.data?.entry).map((t, i) => ({ ...t, rk: `${t.id}#${i}` })), [q.data]);
+  // The order shown while a drag is being saved (positions in Navidrome's list).
+  const [order, setOrder] = useState<number[] | null>(null);
+  useEffect(() => setOrder(null), [q.data]);
+  const shown = useMemo(() => (order ? order.map((i) => all[i]!).filter(Boolean) : all), [order, all]);
   if (q.isLoading) return <HeroSkeleton />;
   if (q.isError || !q.data) return <ErrorNote error={q.error} retry={() => void q.refetch()} />;
   const pl = q.data;
+  const tracks = shown;
   const mine = !pl.owner || pl.owner === me?.username;
-  const ids = tracks.map((t) => t.nd!.songId);
+  const smart = !!pl.validUntil;
+  const editable = mine && !smart && !pl.readonly;
 
   const run = async (fn: () => Promise<void>, ok?: string) => {
     try {
@@ -252,10 +259,12 @@ export function NdPlaylistPage() {
     }
   };
   const move = (from: number, to: number) => {
-    const next = [...ids];
-    const [x] = next.splice(from, 1);
-    next.splice(to, 0, x!);
-    void run(() => actions.setSongs(pl.id, next));
+    const next = moved(order ?? all.map((_, i) => i), from, to);
+    setOrder(next);
+    void actions.setSongs(pl.id, next.map((i) => all[i]!.nd!.songId)).catch((err) => {
+      setOrder(null);
+      toast.error(errorMessage(err));
+    });
   };
   const openEdit = () => {
     setName(pl.name);
@@ -306,7 +315,9 @@ export function NdPlaylistPage() {
           tracks={tracks}
           context={pl.name}
           showAlbum
-          extra={mine ? (_t, i) => moveExtras(i, tracks.length, move, () => void run(() => actions.removeAt(pl.id, [i]), 'Removed')) : undefined}
+          onReorder={editable && tracks.length > 1 ? move : undefined}
+          rowKey={(t, i) => (t as typeof t & { rk?: string }).rk ?? `${t.id}-${i}`}
+          extra={editable ? (_t, i) => removeExtra(() => void run(() => actions.removeAt(pl.id, [order ? order[i]! : i]), 'Removed')) : undefined}
           empty={<Empty title="This playlist is empty">Add songs from any song’s menu, or from an album page.</Empty>}
         />
       </div>

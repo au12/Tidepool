@@ -3,7 +3,6 @@ import { Link } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronDown,
-  GripVertical,
   Heart,
   ListMusic,
   Maximize2,
@@ -28,6 +27,7 @@ import { Artwork } from './Artwork';
 import { GetButton } from './GetButton';
 import { SongMenu } from './Songs';
 import { IconButton, Sheet } from './ui';
+import { Grip, useReorder } from './Reorder';
 import { duration } from '../lib/format';
 import { sampleImage, tame } from '../lib/color';
 import { albumHref, artistHref, qualityLabel, useLyrics, useNdAlbum, useStar } from '../lib/subsonic';
@@ -211,9 +211,9 @@ function QueueList({ onPick }: { onPick?: () => void }) {
   const removeAt = usePlayer((s) => s.removeAt);
   const move = usePlayer((s) => s.move);
   const clear = usePlayer((s) => s.clearUpcoming);
-  const [dragFrom, setDragFrom] = useState<number | null>(null);
-  const [over, setOver] = useState<number | null>(null);
   const upcoming = queue.slice(index + 1, index + 201);
+  const listRef = useRef<HTMLOListElement>(null);
+  const reorder = useReorder(listRef, upcoming.length, (from, to) => move(index + 1 + from, index + 1 + to));
   if (!queue.length) return <p className="px-1 py-8 text-center text-ink-3">Nothing queued. Play an album, a playlist or a song and it lines up here.</p>;
   return (
     <div>
@@ -226,30 +226,17 @@ function QueueList({ onPick }: { onPick?: () => void }) {
         )}
       </div>
       {upcoming.length === 0 && <p className="px-1 py-4 text-sm text-ink-3">That’s the last song.</p>}
-      <ol>
+      <ol ref={listRef}>
         {upcoming.map((t, i) => {
           const at = index + 1 + i;
           return (
             <li
               key={queueKey(t)}
-              draggable
-              onDragStart={() => setDragFrom(at)}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setOver(at);
-              }}
-              onDragEnd={() => {
-                setDragFrom(null);
-                setOver(null);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                if (dragFrom !== null) move(dragFrom, at);
-                setDragFrom(null);
-                setOver(null);
-              }}
-              className={`group flex items-center gap-2.5 rounded-xl px-1 py-1.5 hover:bg-surface/70 ${over === at && dragFrom !== at ? 'ring-1 ring-glass' : ''}`}
+              data-reorder-row=""
+              style={reorder.rowStyle(i)}
+              className={`group flex items-center gap-1.5 rounded-xl py-1.5 pr-1 hover:bg-surface/70 ${reorder.dragging === i ? 'bg-surface-2 shadow-lg ring-1 ring-glass/40' : ''}`}
             >
+              <Grip props={reorder.handleProps(i, `Reorder ${t.title}`)} className="-mr-1" />
               <button
                 type="button"
                 onClick={() => {
@@ -267,9 +254,6 @@ function QueueList({ onPick }: { onPick?: () => void }) {
               <IconButton label={`Remove ${t.title} from the queue`} onClick={() => removeAt(at)} className="h-8 w-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
                 <X className="h-4 w-4" />
               </IconButton>
-              <span className="cursor-grab text-ink-3 [@media(hover:none)]:hidden" aria-hidden="true">
-                <GripVertical className="h-4 w-4" />
-              </span>
             </li>
           );
         })}

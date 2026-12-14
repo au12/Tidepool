@@ -19,6 +19,7 @@ import { registerLibraryRoutes } from './routes/library.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerMiscRoutes } from './routes/misc.js';
 import { registerSubsonicRoutes } from './routes/subsonic.js';
+import { registerCastRoutes } from './routes/cast.js';
 
 /** Endpoints that run before a session exists (Origin is still checked). */
 const CSRF_EXEMPT = new Set([
@@ -31,7 +32,7 @@ const CSRF_EXEMPT = new Set([
   '/api/setup',
 ]);
 
-const QUIET_PREFIXES = ['/img/', '/api/preview/play/', '/api/subsonic/', '/assets/', '/healthz', '/api/events'];
+const QUIET_PREFIXES = ['/img/', '/api/preview/play/', '/api/subsonic/', '/api/cast/s/', '/api/cast/a/', '/assets/', '/healthz', '/api/events'];
 
 export function createFastify(cfg: StaticConfig): FastifyInstance {
   const opts: FastifyServerOptions = {
@@ -118,7 +119,8 @@ export async function configureApp(app: FastifyInstance, ctx: Ctx): Promise<void
   });
 
   app.addHook('onResponse', async (req, reply) => {
-    const url = req.url.split('?')[0]!;
+    // Cast keys travel in the path; keep them out of the log.
+    const url = req.url.split('?')[0]!.replace(/^(\/api\/cast\/[sa]\/)[^/]+/, '$1[key]');
     if (QUIET_PREFIXES.some((p) => url.startsWith(p)) && reply.statusCode < 500) return;
     const line = { method: req.method, url, status: reply.statusCode, ms: Math.round(reply.elapsedTime), user: req.auth?.user.username };
     if (reply.statusCode >= 500) req.log.warn(line, 'request failed');
@@ -148,6 +150,7 @@ export async function configureApp(app: FastifyInstance, ctx: Ctx): Promise<void
   registerAdminRoutes(app, ctx);
   registerMiscRoutes(app, ctx);
   registerSubsonicRoutes(app, ctx);
+  registerCastRoutes(app, ctx);
 
   // The web app
   const webDir = ctx.cfg.webDir;
