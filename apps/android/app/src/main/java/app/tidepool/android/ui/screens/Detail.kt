@@ -61,6 +61,8 @@ import app.tidepool.android.ui.components.rememberArtColor
 import app.tidepool.android.ui.theme.Pool
 import app.tidepool.android.ui.theme.PoolBackground
 import kotlinx.coroutines.launch
+import app.tidepool.android.core.Album
+import app.tidepool.android.ui.components.Selection
 
 @Composable
 fun DetailHeader(art: ArtRef?, title: String, subtitle: String? = null, onSubtitle: (() -> Unit)? = null, meta: String? = null, badge: String? = null, shape: Shape = RoundedCornerShape(18.dp), actions: @Composable () -> Unit) {
@@ -156,7 +158,7 @@ fun AlbumScreen(albumId: String) {
 }
 
 @Composable
-private fun SelectAction(sel: app.tidepool.android.ui.components.Selection) {
+private fun SelectAction(sel: Selection) {
     androidx.compose.material3.TextButton(onClick = { if (sel.on) sel.end() else sel.start() }) {
         Text(if (sel.on) "Done" else "Select", color = Pool.glass, fontWeight = FontWeight.SemiBold)
     }
@@ -269,7 +271,7 @@ fun ArtistScreen(artistId: String) {
 
 
 /** Groups an artist's releases by OpenSubsonic release type; untagged counts as an album. */
-fun releaseGroups(albums: List<app.tidepool.android.core.Album>, artistId: String): List<Pair<String, List<app.tidepool.android.core.Album>>> {
+fun releaseGroups(albums: List<Album>, artistId: String): List<Pair<String, List<Album>>> {
     val order = listOf("album" to "Albums", "ep" to "EPs", "single" to "Singles", "live" to "Live", "compilation" to "Compilations", "soundtrack" to "Soundtracks", "other" to "Other releases", "appears" to "Appears on")
     val buckets = albums.groupBy { a ->
         val t = a.releaseTypes.orEmpty().map { it.lowercase() }

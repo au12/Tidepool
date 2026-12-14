@@ -54,6 +54,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlin.math.pow
+import app.tidepool.android.core.Album
+import app.tidepool.android.core.Bookmarks
+import app.tidepool.android.core.SongBody
+import app.tidepool.android.ui.components.formatTime
 
 /** Background playback, lock screen/notification controls, and the Android Auto browse tree. */
 @OptIn(UnstableApi::class)
@@ -140,7 +144,7 @@ class PlaybackService : MediaLibraryService() {
                 val at = app.bookmarks.position(s)
                 if (at != null && player.currentPosition < 5000) {
                     player.seekTo(at)
-                    Toasts.show("Picking up at ${app.tidepool.android.ui.components.formatTime(at)}")
+                    Toasts.show("Picking up at ${formatTime(at)}")
                 }
             }
             lastBookmarkAt = 0
@@ -266,7 +270,7 @@ class PlaybackService : MediaLibraryService() {
             if (p is SpeakerPlayer) continue
             val item = p.currentMediaItem ?: continue
             val s = item.song ?: continue
-            if (p.isPlaying && app.tidepool.android.core.Bookmarks.qualifies(s) && kotlin.math.abs(p.currentPosition - lastBookmarkAt) >= 30_000) {
+            if (p.isPlaying && Bookmarks.qualifies(s) && kotlin.math.abs(p.currentPosition - lastBookmarkAt) >= 30_000) {
                 lastBookmarkAt = p.currentPosition
                 app.bookmarks.save(s, p.currentPosition)
             }
@@ -513,7 +517,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String): ListenableFuture<LibraryResult<MediaItem>> =
             scope.future {
-                val song = runCatching { app.api.subsonic<app.tidepool.android.core.SongBody>("getSong", mapOf("id" to mediaId)).song }.getOrNull()
+                val song = runCatching { app.api.subsonic<SongBody>("getSong", mapOf("id" to mediaId)).song }.getOrNull()
                 if (song != null) LibraryResult.ofItem(song.toMediaItem(), null) else LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
             }
     }
@@ -567,7 +571,7 @@ class PlaybackService : MediaLibraryService() {
         else -> emptyList()
     }
 
-    private fun albumItem(a: app.tidepool.android.core.Album) =
+    private fun albumItem(a: Album) =
         browsable("$ALBUM_PREFIX${a.id}", a.name, a.artist, a.coverArt?.let { app.api.coverArtUrl(it, 300).toUri() })
 
     private suspend fun albumSongs(id: String): List<Song> =
@@ -582,7 +586,7 @@ class PlaybackService : MediaLibraryService() {
             id == SHUFFLE -> app.library.randomSongs(150)
             id.startsWith(ALBUM_PREFIX) -> albumSongs(id.removePrefix(ALBUM_PREFIX))
             id.startsWith(PLAYLIST_PREFIX) -> app.library.playlist(id.removePrefix(PLAYLIST_PREFIX)).entry.orEmpty()
-            else -> listOfNotNull(runCatching { app.api.subsonic<app.tidepool.android.core.SongBody>("getSong", mapOf("id" to id)).song }.getOrNull())
+            else -> listOfNotNull(runCatching { app.api.subsonic<SongBody>("getSong", mapOf("id" to id)).song }.getOrNull())
         }
         return songs.map { it.toMediaItem().resolved() }
     }

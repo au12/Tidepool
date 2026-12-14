@@ -20,6 +20,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import app.tidepool.android.core.AddressPicker
+import app.tidepool.android.core.Bookmarks
+import app.tidepool.android.core.ConnectClient
+import app.tidepool.android.core.PendingStars
+import app.tidepool.android.playback.Equalizer
 
 class TidepoolApp : Application(), SingletonImageLoader.Factory {
     companion object {
@@ -34,10 +39,10 @@ class TidepoolApp : Application(), SingletonImageLoader.Factory {
     lateinit var downloads: Downloads
     lateinit var favorites: Favorites
     lateinit var scrobbler: Scrobbler
-    lateinit var addresses: app.tidepool.android.core.AddressPicker
-    lateinit var bookmarks: app.tidepool.android.core.Bookmarks
-    lateinit var pendingStars: app.tidepool.android.core.PendingStars
-    lateinit var connect: app.tidepool.android.core.ConnectClient
+    lateinit var addresses: AddressPicker
+    lateinit var bookmarks: Bookmarks
+    lateinit var pendingStars: PendingStars
+    lateinit var connect: ConnectClient
 
     val api: Api get() = prefs.api
     val offline: Boolean get() = !network.connected.value || prefs.offlineOnly.value
@@ -48,17 +53,17 @@ class TidepoolApp : Application(), SingletonImageLoader.Factory {
         instance = this
         prefs = Prefs(this)
         scrobbler = Scrobbler(this)
-        addresses = app.tidepool.android.core.AddressPicker(this)
-        bookmarks = app.tidepool.android.core.Bookmarks(this)
-        pendingStars = app.tidepool.android.core.PendingStars(this)
+        addresses = AddressPicker(this)
+        bookmarks = Bookmarks(this)
+        pendingStars = PendingStars(this)
         network = NetworkMonitor(this, onChange = { scope.launch(Dispatchers.Main) { addresses.choose() } }) {
             scrobbler.flush(); downloads.resumePending(); pendingStars.flush()
         }
         library = Library(this)
         downloads = Downloads(this)
         favorites = Favorites(this)
-        connect = app.tidepool.android.core.ConnectClient(this)
-        app.tidepool.android.playback.Equalizer.load(prefs)
+        connect = ConnectClient(this)
+        Equalizer.load(prefs)
     }
 
     /** OkHttp that adds the session's headers for requests to the Tidepool server. */

@@ -58,6 +58,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
 import app.tidepool.android.core.json
+import app.tidepool.android.playback.Equalizer
 
 @Composable
 fun SettingsScreen() {
@@ -76,7 +77,7 @@ fun SettingsScreen() {
     val scrobble by p.scrobble.collectAsState()
     val warnReplace by p.warnReplace.collectAsState()
     val active by p.active.collectAsState()
-    val eq by app.tidepool.android.playback.Equalizer.state.collectAsState()
+    val eq by Equalizer.state.collectAsState()
     val records by app.downloads.records.collectAsState()
     var picker by remember { mutableStateOf<Triple<String, MutableStateFlow<AudioQuality>, String>?>(null) }
     var limitPicker by remember { mutableStateOf(false) }

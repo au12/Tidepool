@@ -41,6 +41,13 @@ It's built for the people in your house who just want to find music, not manage 
 - Make, edit and delete playlists, and reorder them by dragging. Plays count in Navidrome and on Last.fm or ListenBrainz if Navidrome sends them on.
 - Smart playlists that fill themselves from rules (genre, year, plays, ratings, last played, other playlists...), with any/all groups, sorting, limits and a live preview. [More](docs/smart-playlists.md)
 - Play on your speakers, receivers (Denon and other UPnP/DLNA gear), Chromecasts and AirPlay, from the web and the apps. [More](docs/casting.md)
+- **Tidepool Connect**: see what your other devices are playing, control them, and move the music between your phone, the web and the Mac in one tap.
+- Song, album and artist mixes, and **Autoplay**: when the queue runs out, similar songs keep it going (marked ∞ in Up next).
+- Tap any of a song's artists, artist pages grouped into albums, EPs, singles, live, compilations and appears-on, and select several songs at once to queue, add to a playlist or download.
+- Word-by-word lyrics where Navidrome has them, quality details for every song (format, bit depth, sample rate, bitrate, what you're actually streaming), save the queue as a playlist, and a warning before a tap replaces a queue you built.
+- Long tracks (audiobooks, DJ sets, anything over 10 minutes) resume where you stopped, on any device.
+- **Internet radio**: find stations by name or genre and play them next to your music.
+- **Family**: shared family playlists that show who added each song, **Blend** (a mix of your favorites and someone else's), and an opt-in "playing now" for the household.
 - Gapless playback: the next song loads in the background and starts the moment the current one ends, so live albums and DJ mixes flow without a break.
 - Separate streaming quality for Wi-Fi and mobile data, and ReplayGain volume leveling.
 - Four themes: Samurai (cobalt), Midnight (true black), Steel (light) and Tidepool classic, or match your device.
@@ -62,6 +69,13 @@ It's built for the people in your house who just want to find music, not manage 
 - More than one tidarr: give someone their own tidarr (and music folder) so their downloads stay out of your library.
 - Guardrails for family members: very large requests and whole discographies wait for an admin to approve (approve from your phone, anywhere).
 - Duplicate-safe: asking for something already in the library or already on its way just joins it.
+- Follow artists (or have favoriting them follow them) to get their new releases automatically: pick which kinds of releases, optionally fill in the back catalog, with a monthly limit.
+
+**Fix library** (admins)
+- Merge albums that show up twice (tidarr's single-song albums next to the full album), with a preview, quality-aware duplicate handling and automatic merging after downloads.
+- Clean up genres: suggested merges of spellings, rename, and genres for albums that have none, applied to new music too.
+- Complete albums you only have part of, upgrade lossy albums to lossless, and fill in missing lyrics from LRCLIB.
+- Every change can be undone for 30 days. [More](docs/library-tools.md)
 
 **Downloads and playlists**
 - Import Spotify and Apple Music playlists, review the matches, and get the missing songs.
@@ -72,6 +86,7 @@ It's built for the people in your house who just want to find music, not manage 
 **Safe to put on the internet**
 - Sign in with Navidrome credentials, then optionally a passkey. Admins must use two-step sign-in (an authenticator app or passkey), first set up from your home network.
 - Server settings, integrations and people management only work from your home network (configurable).
+- Nightly backups of settings and data, a passphrase-locked download, and one-click restore (Admin → Backups).
 - Strict CSP, CSRF protection, signed audio links, an image proxy locked to known hosts, login throttling, secrets encrypted at rest, a read-only container that drops root.
 
 ## Install on Unraid
@@ -87,6 +102,8 @@ It's built for the people in your house who just want to find music, not manage 
    ```sh
    docker exec tidarr cat /shared/.tidarr-api-key
    ```
+
+To use **Fix library**, also fill in the template's **Music folders** path with the share that holds your music (for example `/mnt/user/Media`). It's optional; everything else works without it.
 
 Settings are saved in the database under `/config`, so they survive updates and you never have to edit the container to change them.
 
@@ -133,6 +150,11 @@ Native apps for iPhone and Android live in `apps/ios` (SwiftUI) and `apps/androi
 - Offline downloads for songs, albums and playlists, Wi-Fi only by default, with a storage limit, auto-download Favorites and an offline mode.
 - Synced lyrics, volume leveling (ReplayGain), sleep timer, play counts sent to Navidrome (queued while offline), and the queue picks up where you left off.
 - Discover: today's finds, Tidal search and the Get button, right in the app.
+- Tidepool Connect, Autoplay and mixes, family playlists and Blend, internet radio, multi-select, and long tracks that resume.
+- An equalizer with a 10-band custom curve or a correction profile for your headphones from AutoEq (thousands of models).
+- Downloaded playlists keep themselves up to date, the next few songs are saved ahead on Wi-Fi so a dead zone doesn't stop the music, and favorites made offline are sent later.
+- Uses Tidepool's home address on your Wi-Fi and the public one away (Admin → Settings → Home address).
+- Siri, Shortcuts and widgets on iPhone; Google Assistant ("Hey Google, play the album Harvest on Tidepool") and app shortcuts on Android. [More](docs/voice-and-shortcuts.md)
 
 The apps sign in to Tidepool (two-step sign-in rules still apply) and stream through it, so Navidrome never needs to be reachable from the internet and the app never stores your Navidrome password.
 

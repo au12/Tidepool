@@ -112,6 +112,7 @@ import app.tidepool.android.ui.components.artRef
 import app.tidepool.android.ui.components.rememberArtColor
 import app.tidepool.android.ui.theme.Pool
 import kotlinx.coroutines.delay
+import app.tidepool.android.cast.Casting
 
 @Composable
 fun MiniPlayer(onOpen: () -> Unit) {
@@ -142,7 +143,7 @@ fun MiniPlayer(onOpen: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(song?.title ?: "", color = Pool.ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val remote by app.tidepool.android.cast.Casting.remoteName.collectAsState()
+                    val remote by Casting.remoteName.collectAsState()
                     if (remote != null) CastLine() else Text(song?.artistLine ?: "", color = Pool.ink2, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton(onClick = { PlayerConnection.toggle() }) {

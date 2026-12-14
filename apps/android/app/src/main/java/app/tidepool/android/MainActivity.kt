@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import app.tidepool.android.playback.PlayerConnection
 import app.tidepool.android.ui.TidepoolRoot
 import app.tidepool.android.ui.theme.TidepoolTheme
+import app.tidepool.android.ui.Nav
 
 class MainActivity : ComponentActivity() {
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -51,7 +52,7 @@ class MainActivity : ComponentActivity() {
             }
             ACTION_SHUFFLE_ALL -> PlayerConnection.shuffleAll()
             ACTION_SHUFFLE_FAVORITES -> withService { it.playFromSearch("shuffle my favorites", null) }
-            ACTION_RADIO -> app.tidepool.android.ui.Nav.go("radio")
+            ACTION_RADIO -> Nav.go("radio")
             else -> return
         }
         intent.action = null

@@ -17,6 +17,15 @@
 - Smart playlists are Navidrome's own: created through Navidrome's native API (`/api/playlist`) as the service account (must be a Navidrome admin), then `ownerId` is set to the person, because Navidrome evaluates rules only for the owner. The editor's live preview is a temporary playlist named "⏳ Tidepool preview" (hidden in lists, swept on start).
 - `dev/mock` includes a fake Denon renderer on :9410 and Navidrome's native playlist API, so casting and smart playlists can be tested end to end without hardware.
 
+- Fix library (`server/src/services/libtools/`) edits music files, so the container mounts the music share at `/media` (optional; Unraid template "Music folders"). Each Navidrome library is matched to a folder under it. Every change is planned first (preview), logged with what it touched, and undoable for 30 days; removed files go to `<library>/.tidepool-trash`. Tag rewrites keep paths so Navidrome ids survive; merges move files and Tidepool moves stars/ratings/playlist spots. Never merge across libraries.
+- Backups: nightly to `/config/backups`; restore swaps the database and exits with code 75, which `dist/supervisor.js` (the container CMD) restarts.
+- Connect: every client reports its state to `POST /api/connect/state` (about every 4 s while playing) and gets queued commands back; the web also gets SSE. Hand-off is `POST /api/connect/transfer`. No websockets.
+- Clients pick an address with a 2.5 s `/healthz` probe: the home address (from `/api/me`) on unmetered networks, else the typed one, else away.
+- Equalizer: AutoEq profiles come through `/api/eq/autoeq` (index paths only). iPhone/Mac apply biquads in an `MTAudioProcessingTap` on each `AVPlayerItem`; Android uses an `AudioProcessor` in the ExoPlayer sink. The web has no EQ.
+- Voice: iPhone uses App Intents (App Shortcuts) plus `INPlayMediaIntent` (needs a signed build). Widgets share `group.com.au12.tidepool`; `PlaybackIntents.swift` and `WidgetStore.swift` compile into both the app and the widget extension (`WIDGET_EXTENSION`). Android handles `MEDIA_PLAY_FROM_SEARCH` and media-session search through `core/MusicActions.kt`.
+- Radio stations are Navidrome's internet radio entries; clients play them through `/api/radio/:id/stream` (relay, audio content types only, LAN addresses admin-only). Song ids `radio:<id>` mark them in the players: no scrobble, bookmark or autoplay.
+- Long tracks (10 min+) save Navidrome bookmarks; Autoplay appends `getSimilarSongs` when the queue ends (pref `autoplay`, on by default).
+
 ## Releases
 The version lives in the root `package.json` (workspace versions follow it via `npm version X.Y.Z --no-git-tag-version --workspaces --include-workspace-root`).
 A release is one commit on `main` titled `vX.Y.Z: summary` that bumps the version and adds a `## vX.Y.Z — YYYY-MM-DD` section to `CHANGELOG.md`, with README and screenshots updated for UI changes.
