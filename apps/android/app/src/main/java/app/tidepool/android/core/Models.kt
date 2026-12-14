@@ -36,6 +36,10 @@ data class Song(
     val imageRef: String? = null,
     /** Every credited artist (OpenSubsonic), for songs with more than one. */
     val artists: List<ArtistRef>? = null,
+    /** 1-5 stars, 0 or null for none. */
+    val userRating: Int? = null,
+    val genre: String? = null,
+    val playCount: Int? = null,
 ) {
     val isPreview: Boolean get() = externalUrl != null && !isRadio
     /** An internet radio station, played through Tidepool's relay. */
@@ -89,6 +93,9 @@ data class Album(
     /** OpenSubsonic: album, ep, single, compilation, live... */
     val releaseTypes: List<String>? = null,
     val artists: List<ArtistRef>? = null,
+    val userRating: Int? = null,
+    val playCount: Int? = null,
+    val created: String? = null,
 )
 
 @Serializable data class ArtistRef(val id: String? = null, val name: String = "")
@@ -113,8 +120,20 @@ data class Playlist(
     val owner: String? = null,
     val comment: String? = null,
     val entry: List<Song>? = null,
-)
+    val public: Boolean? = null,
+    val readonly: Boolean? = null,
+    /** Set on smart playlists (Navidrome refills them). */
+    val validUntil: String? = null,
+) {
+    val isSmart: Boolean get() = validUntil != null
+    fun editableBy(username: String?): Boolean = (owner == null || owner.equals(username, ignoreCase = true)) && readonly != true && !isSmart
+}
 
+@Serializable data class Genre(val value: String = "", val songCount: Int? = null, val albumCount: Int? = null)
+@Serializable data class GenreList(val genre: List<Genre>? = null)
+@Serializable data class GenresBody(val genres: GenreList? = null)
+@Serializable data class SongList(val song: List<Song>? = null)
+@Serializable data class SongsByGenreBody(val songsByGenre: SongList? = null)
 @Serializable data class ArtistIndex(val name: String = "", val artist: List<Artist>? = null)
 @Serializable data class LyricLine(val start: Int? = null, val value: String = "")
 /** A word of a word-synced line (OpenSubsonic songLyrics v2), times in ms. */
@@ -166,7 +185,17 @@ data class Playlist(
     val prefs: MePrefs? = null,
 )
 @Serializable data class Addresses(val home: String? = null, val away: String? = null)
-@Serializable data class MePrefs(val autoplay: Boolean? = null, val shareListening: Boolean? = null)
+@Serializable data class MePrefs(
+    val autoplay: Boolean? = null,
+    val shareListening: Boolean? = null,
+    /** samurai, midnight, steel, classic or system (the web's theme setting). */
+    val theme: String? = null,
+    /** Start Discover songs at their catchy part. */
+    val skipIntro: Boolean? = null,
+    val downloadOnLove: Boolean? = null,
+    /** Android Auto's Add to playlist puts songs here; adding one elsewhere takes it out. */
+    val carPlaylistId: String? = null,
+)
 
 // Tidepool 3.0: radio, family, Connect, EQ
 @Serializable data class RadioStation(

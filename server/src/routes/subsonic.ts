@@ -135,6 +135,9 @@ export function registerSubsonicRoutes(app: FastifyInstance, ctx: Ctx): void {
           ctx.users.markCredsInvalid(auth.user.id);
           throw new AppError(401, 'navidrome_auth', 'Sign in again with your Navidrome password.');
         }
+        if (method === 'updatePlaylist' && upstream.ok && /"status"\s*:\s*"ok"/.test(text)) {
+          await ctx.playlistSongs.afterAdd(auth.user, creds, query.get('playlistId') ?? undefined, query.getAll('songIdToAdd'));
+        }
         reply.code(upstream.status).header('content-type', 'application/json; charset=utf-8').header('cache-control', 'no-store');
         return reply.send(text);
       }
@@ -172,6 +175,10 @@ export function registerSubsonicRoutes(app: FastifyInstance, ctx: Ctx): void {
           }
         }
         const r = await ctx.navidrome.call(creds, method, params);
+        if (method === 'updatePlaylist') {
+          const add = params.songIdToAdd;
+          await ctx.playlistSongs.afterAdd(auth.user, creds, typeof params.playlistId === 'string' ? params.playlistId : undefined, Array.isArray(add) ? add : add ? [add] : []);
+        }
         return { 'subsonic-response': r };
       } catch (err) {
         if (err instanceof NavidromeAuthError) {

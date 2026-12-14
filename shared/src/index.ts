@@ -295,6 +295,11 @@ export interface UserPrefs {
   shareListening: boolean;
   /** When the queue runs out, keep going with similar songs. */
   autoplay: boolean;
+  /**
+   * The car playlist: Android Auto's Add to playlist button puts songs here. Adding one of its
+   * songs to any other playlist takes it out of this one, so it works like an inbox.
+   */
+  carPlaylistId: string | null;
 }
 
 export const DEFAULT_PREFS: UserPrefs = {
@@ -317,6 +322,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   followStarred: true,
   shareListening: false,
   autoplay: true,
+  carPlaylistId: null,
 };
 
 export interface FeatureFlags {

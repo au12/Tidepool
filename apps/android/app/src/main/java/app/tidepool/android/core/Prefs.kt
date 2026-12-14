@@ -102,6 +102,13 @@ class Prefs(context: Context) {
     /** Ask before a new album or playlist replaces a queue the person edited. */
     val warnReplace = MutableStateFlow(p.getBoolean("player.warnReplace", true))
     val autoplay: Boolean get() = _me.value?.prefs?.autoplay ?: true
+    /** Discover plays each card as it comes to the top. */
+    val discoverAutoplay = MutableStateFlow(p.getBoolean("discover.autoplay", true))
+    /** The car playlist's id (a server setting, shared with the web; Android Auto's Add to playlist fills it). */
+    val carPlaylistId: String? get() = _me.value?.prefs?.carPlaylistId
+    /** Home sections in the order shown; missing ones are hidden. Null = the default order. */
+    val homeSections = MutableStateFlow(p.getString("home.sections", null)?.split(',')?.filter { it.isNotBlank() })
+    fun setHomeSections(v: List<String>?) { homeSections.value = v; p.edit().putString("home.sections", v?.joinToString(",")).apply() }
 
     fun set(flow: MutableStateFlow<AudioQuality>, key: String, v: AudioQuality) { flow.value = v; p.edit().putString(key, v.name).apply() }
     fun setReplayGain(v: ReplayGainMode) { replayGain.value = v; p.edit().putString("rg", v.name).apply() }

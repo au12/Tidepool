@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { Download, Globe, Heart, ListEnd, ListMusic, ListPlus, Lock, Pencil, Radio, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
+import { Car, Download, Globe, Heart, ListEnd, ListMusic, ListPlus, Lock, Pencil, Radio, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import type { SmartPlaylist } from '@tidepool/shared';
 import { summary } from '../lib/smartRules';
@@ -363,6 +363,11 @@ export function NdPlaylistPage() {
               </Chip>
             )}
             <Chip>{pl.public ? <><Globe className="h-3 w-3" /> Shared</> : <><Lock className="h-3 w-3" /> Private</>}</Chip>
+            {me?.prefs.carPlaylistId === pl.id && (
+              <Chip tone="glass">
+                <Car className="h-3 w-3" /> Car playlist
+              </Chip>
+            )}
           </span>
         }
         title={pl.name}
@@ -391,6 +396,9 @@ export function NdPlaylistPage() {
       >
         {pl.comment && <p className="mt-3 max-w-2xl text-sm text-ink-2">{pl.comment}</p>}
         {rulesLine && <p className="mt-2 max-w-2xl text-sm text-ink-3">{rulesLine}</p>}
+        {me?.prefs.carPlaylistId === pl.id && (
+          <p className="mt-2 max-w-2xl text-sm text-ink-3">Songs you add from the car land here. Add one to another playlist and it leaves this one.</p>
+        )}
         {editable && dupes > 0 && (
           <p className="mt-3 text-sm font-semibold text-sand">
             {dupes === 1 ? '1 song is' : `${dupes} songs are`} in here more than once.{' '}

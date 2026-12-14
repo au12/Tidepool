@@ -71,3 +71,18 @@ describe('playlist songs', () => {
     expect(calls[0]).toEqual({ method: 'updatePlaylist', params: { playlistId: 'a', songIndexToRemove: ['2', '4'] } });
   });
 });
+
+describe('car playlist', () => {
+  it('takes a song out of the car playlist once it is added somewhere else', async () => {
+    const { ctx, calls } = fakeCtx({ car: { owner: 'adam', entry: ['s1', 's2', 's3'] }, b: { owner: 'adam', entry: [] } });
+    (ctx as unknown as { users: { prefs: () => unknown } }).users.prefs = () => ({ carPlaylistId: 'car' });
+    (ctx as unknown as { log: unknown }).log = { debug: () => {} };
+    const ps = new PlaylistSongs(ctx);
+    const creds = { username: 'adam', token: 't', salt: 's' };
+    await ps.afterAdd(user, creds, 'b', ['s2', 's9']);
+    expect(calls).toEqual([{ method: 'updatePlaylist', params: { playlistId: 'car', songIndexToRemove: ['1'] } }]);
+    calls.length = 0;
+    await ps.afterAdd(user, creds, 'car', ['s5']);
+    expect(calls).toEqual([]);
+  });
+});

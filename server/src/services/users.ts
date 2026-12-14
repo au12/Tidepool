@@ -43,6 +43,7 @@ const prefsPatch = z
     followStarred: z.boolean(),
     shareListening: z.boolean(),
     autoplay: z.boolean(),
+    carPlaylistId: z.string().trim().max(200).nullable(),
     timezone: z
       .string()
       .max(64)

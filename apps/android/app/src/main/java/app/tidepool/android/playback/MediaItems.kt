@@ -19,10 +19,10 @@ fun Song.toMediaItem(autoplay: Boolean = false): MediaItem {
         putString(SONG_KEY, json.encodeToString(Song.serializer(), this@toMediaItem))
         if (autoplay) putBoolean(AUTOPLAY_KEY, true)
     }
-    val art: Uri? = (if (isRadio) app.api.absolute("/api/radio/$radioId/icon").toUri() else null)
-        ?: app.downloads.artFile(coverArt)?.toUri()
-        ?: coverArt?.let { app.api.coverArtUrl(it, 900).toUri() }
-        ?: imageRef?.let { app.api.imageUrl(it, 900).toUri() }
+    // content:// addresses from ArtProvider, so the lock screen and Android Auto can show them.
+    val art: Uri? = (if (isRadio) ArtProvider.radio(radioId) else null)
+        ?: coverArt?.let { ArtProvider.cover(it) }
+        ?: imageRef?.let { ArtProvider.image(it) }
     val md = MediaMetadata.Builder()
         .setTitle(title)
         .setArtist(artistLine)
@@ -53,17 +53,45 @@ fun MediaItem.resolved(): MediaItem {
     return buildUpon().setUri(uri).build()
 }
 
-fun browsable(id: String, title: String, subtitle: String? = null, art: Uri? = null, playable: Boolean = false): MediaItem =
+fun browsable(
+    id: String,
+    title: String,
+    subtitle: String? = null,
+    art: Uri? = null,
+    playable: Boolean = false,
+    type: Int? = null,
+    extras: Bundle? = null,
+): MediaItem =
     MediaItem.Builder()
         .setMediaId(id)
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(title)
                 .setSubtitle(subtitle)
+                .setArtist(subtitle)
                 .setArtworkUri(art)
                 .setIsBrowsable(!playable)
                 .setIsPlayable(playable)
-                .setMediaType(if (playable) MediaMetadata.MEDIA_TYPE_PLAYLIST else MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                .setMediaType(type ?: if (playable) MediaMetadata.MEDIA_TYPE_PLAYLIST else MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                .setExtras(extras)
                 .build(),
         )
         .build()
+
+/** A song inside a list in Android Auto: playing it plays the list from there. */
+fun Song.toBrowseItem(parentId: String, index: Int): MediaItem {
+    // Light on purpose (no song data): Android Auto only sends back the id, and long lists stay small.
+    val art: Uri? = coverArt?.let { ArtProvider.cover(it) } ?: imageRef?.let { ArtProvider.image(it) }
+    val md = MediaMetadata.Builder()
+        .setTitle(title)
+        .setArtist(artistLine)
+        .setSubtitle(artistLine)
+        .setAlbumTitle(album)
+        .setArtworkUri(art)
+        .setDurationMs(duration?.takeIf { it > 0 }?.let { it * 1000L })
+        .setIsPlayable(true)
+        .setIsBrowsable(false)
+        .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+        .build()
+    return MediaItem.Builder().setMediaId("ctx|$index|$parentId").setMediaMetadata(md).build()
+}

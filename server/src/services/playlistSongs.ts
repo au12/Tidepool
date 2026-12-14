@@ -124,6 +124,26 @@ export class PlaylistSongs {
     return add.length - keep.length;
   }
 
+  /**
+   * The car playlist works like an inbox: once one of its songs is added to another playlist,
+   * it leaves the car playlist. Called after a successful add; never throws.
+   */
+  async afterAdd(user: UserRow, creds: NdCreds, playlistId: string | undefined, added: string[]): Promise<void> {
+    const car = this.ctx.users.prefs(user).carPlaylistId;
+    if (!car || !playlistId || playlistId === car || !added.length) return;
+    try {
+      const pl = await this.ctx.navidrome.playlist(creds, car);
+      if (!pl) return;
+      const moved = new Set(added);
+      const idx = (pl.entry ?? []).map((e, i) => (moved.has(e.id) ? String(i) : null)).filter((i): i is string => i !== null);
+      if (!idx.length) return;
+      await this.ctx.navidrome.call(creds, 'updatePlaylist', { playlistId: car, songIndexToRemove: idx });
+      this.forget(user.id, car);
+    } catch (err) {
+      this.ctx.log.debug({ err }, 'car playlist tidy-up failed');
+    }
+  }
+
   /** Remove second and later copies of any song. Returns how many were removed. */
   async removeDuplicates(user: UserRow, playlistId: string): Promise<number> {
     const creds = this.creds(user);

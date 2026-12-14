@@ -46,6 +46,8 @@ import app.tidepool.android.core.ReplayGainMode
 import app.tidepool.android.core.Toasts
 import app.tidepool.android.playback.PlayerConnection
 import app.tidepool.android.ui.Nav
+import app.tidepool.android.ui.components.ThemePicker
+import app.tidepool.android.ui.components.CarPlaylistDialog
 import app.tidepool.android.ui.components.formatBytes
 import app.tidepool.android.ui.theme.Pool
 import app.tidepool.android.ui.theme.PoolBackground
@@ -76,6 +78,13 @@ fun SettingsScreen() {
     val rg by p.replayGain.collectAsState()
     val scrobble by p.scrobble.collectAsState()
     val warnReplace by p.warnReplace.collectAsState()
+    val discoverAutoplay by p.discoverAutoplay.collectAsState()
+    var carPlaylistName by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(me?.prefs?.carPlaylistId) {
+        val id = me?.prefs?.carPlaylistId
+        carPlaylistName = if (id == null) null else runCatching { app.library.playlists().firstOrNull { it.id == id }?.name }.getOrNull() ?: "Chosen"
+    }
+    var carPicker by remember { mutableStateOf(false) }
     val active by p.active.collectAsState()
     val eq by Equalizer.state.collectAsState()
     val records by app.downloads.records.collectAsState()
@@ -103,6 +112,16 @@ fun SettingsScreen() {
                     }
                 }
                 item { UpdateBanner() }
+                item { Header("Appearance") }
+                item { ThemePicker(me?.prefs?.theme ?: "system") { app.addresses.setPref(theme = it) } }
+                item { Footer("Your theme follows you to the web player and your other devices.") }
+
+                item { Header("Discover") }
+                item { ToggleRow("Play each song as it comes up", discoverAutoplay) { p.setBool(p.discoverAutoplay, "discover.autoplay", it) } }
+                item { ToggleRow("Start at the catchy part", me?.prefs?.skipIntro ?: true) { app.addresses.setPref(skipIntro = it) } }
+                item { ToggleRow("Get songs I love", me?.prefs?.downloadOnLove ?: false) { app.addresses.setPref(downloadOnLove = it) } }
+                item { Footer("Swipe right to love a song, left to skip it, up to get it. Loved songs teach For you what you like.") }
+
                 item { Header("Streaming quality") }
                 item { ValueRow("On Wi-Fi", wifi.label) { picker = Triple("On Wi-Fi", p.wifiQuality, "q.wifi") } }
                 item { ValueRow("On mobile data", cell.label) { picker = Triple("On mobile data", p.cellularQuality, "q.cell") } }
@@ -123,7 +142,8 @@ fun SettingsScreen() {
                 item { ToggleRow("Autoplay similar songs", me?.prefs?.autoplay ?: true) { app.addresses.setPref(autoplay = it) } }
                 item { ToggleRow("Ask before replacing my queue", warnReplace) { p.setBool(p.warnReplace, "player.warnReplace", it) } }
                 item { ValueRow("Equalizer", if (eq.enabled) eq.profile else "Off") { Nav.go("equalizer") } }
-                item { Footer("Offline mode plays only downloads and uses no data. Volume leveling uses ReplayGain tags so songs play at a similar loudness. Sharing plays keeps Navidrome's play counts and sends them on to Last.fm or ListenBrainz if you've set that up. Autoplay keeps the music going with similar songs when your queue ends. Long tracks (10 minutes or more) remember where you stopped. Say “Hey Google, play … on Tidepool” to play a song, artist, album or playlist, or “shuffle …” to mix it up.") }
+                item { ValueRow("Car playlist", carPlaylistName ?: "Made when needed") { carPicker = true } }
+                item { Footer("Offline mode plays only downloads and uses no data. Volume leveling uses ReplayGain tags so songs play at a similar loudness. Sharing plays keeps Navidrome's play counts and sends them on to Last.fm or ListenBrainz if you've set that up. Autoplay keeps the music going with similar songs when your queue ends. Long tracks (10 minutes or more) remember where you stopped. Android Auto's Add to playlist button puts the song playing in your car playlist; add one of its songs to another playlist and it leaves the car playlist. Say “Hey Google, play … on Tidepool” to play a song, artist, album or playlist, or “shuffle …” to mix it up.") }
 
                 item { Header("") }
                 item {
@@ -189,6 +209,7 @@ fun SettingsScreen() {
         },
         confirmButton = { TextButton(onClick = { rgPicker = false }) { Text("Done") } },
     )
+    if (carPicker) CarPlaylistDialog { carPicker = false }
     if (confirmSignOut) AlertDialog(
         onDismissRequest = { confirmSignOut = false }, containerColor = Pool.surface,
         title = { Text("Sign out of Tidepool?") }, text = { Text("Your downloads stay on this phone.") },

@@ -52,17 +52,45 @@ class AddressPicker(private val app: TidepoolApp) {
         }.getOrDefault(false)
     }
 
-    /** Saves a server-side preference (autoplay, share listening). */
-    fun setPref(autoplay: Boolean? = null, shareListening: Boolean? = null) {
+    /** Saves a server-side preference (autoplay, share listening, theme...). Shared with the web. */
+    fun setPref(
+        autoplay: Boolean? = null,
+        shareListening: Boolean? = null,
+        theme: String? = null,
+        skipIntro: Boolean? = null,
+        downloadOnLove: Boolean? = null,
+    ) {
         val me = app.prefs.me.value ?: return
         val p = me.prefs ?: MePrefs()
-        app.prefs.setMe(me.copy(prefs = p.copy(autoplay = autoplay ?: p.autoplay, shareListening = shareListening ?: p.shareListening)))
+        app.prefs.setMe(
+            me.copy(
+                prefs = p.copy(
+                    autoplay = autoplay ?: p.autoplay,
+                    shareListening = shareListening ?: p.shareListening,
+                    theme = theme ?: p.theme,
+                    skipIntro = skipIntro ?: p.skipIntro,
+                    downloadOnLove = downloadOnLove ?: p.downloadOnLove,
+                ),
+            ),
+        )
         val body = buildJsonObject {
             autoplay?.let { put("autoplay", it) }
             shareListening?.let { put("shareListening", it) }
+            theme?.let { put("theme", it) }
+            skipIntro?.let { put("skipIntro", it) }
+            downloadOnLove?.let { put("downloadOnLove", it) }
         }.toString()
         app.scope.launch { runCatching { app.api.call("/api/me/prefs", "PATCH", body) }.onFailure { Toasts.show(it.message ?: "Couldn't save that.") } }
     }
+}
+
+/** Sets (or clears) the car playlist. */
+fun AddressPicker.setCarPlaylist(id: String?) {
+    val app = TidepoolApp.instance
+    val me = app.prefs.me.value ?: return
+    app.prefs.setMe(me.copy(prefs = (me.prefs ?: MePrefs()).copy(carPlaylistId = id)))
+    val body = buildJsonObject { put("carPlaylistId", id) }.toString()
+    app.scope.launch { runCatching { app.api.call("/api/me/prefs", "PATCH", body) }.onFailure { Toasts.show(it.message ?: "Couldn't save that.") } }
 }
 
 /**

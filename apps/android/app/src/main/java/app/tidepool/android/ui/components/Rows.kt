@@ -64,6 +64,8 @@ import app.tidepool.android.core.Album
 import app.tidepool.android.core.Artist
 import app.tidepool.android.core.Favorites
 import app.tidepool.android.core.Playlist
+import app.tidepool.android.core.PlaylistMembership
+import app.tidepool.android.core.Playlists
 import app.tidepool.android.core.Song
 import app.tidepool.android.core.Toasts
 import app.tidepool.android.playback.PlayerConnection
@@ -174,13 +176,30 @@ fun MenuItem(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector
     DropdownMenuItem(text = { Text(text, color = Pool.ink) }, leadingIcon = { Icon(icon, null, tint = Pool.ink2) }, onClick = onClick)
 }
 
+/**
+ * "Add to playlist": your playlists, with the ones that already have these songs marked and
+ * greyed out, so nothing goes in twice. Also makes a new playlist.
+ */
 @Composable
 fun PlaylistPicker(songs: List<Song>, onDone: () -> Unit) {
     val app = TidepoolApp.instance
-    var playlists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
+    val ids = remember(songs) { songs.filterNot { it.isPreview || it.isRadio }.map { it.id }.distinct() }
+    var lists by remember { mutableStateOf<List<PlaylistMembership>?>(null) }
+    var failed by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    androidx.compose.runtime.LaunchedEffect(Unit) { playlists = runCatching { app.library.playlists() }.getOrDefault(emptyList()) }
+    androidx.compose.runtime.LaunchedEffect(ids) {
+        runCatching { Playlists.membership(ids) }
+            .onSuccess { lists = it }
+            .onFailure {
+                // Offline or an older server: fall back to the plain list.
+                failed = true
+                lists = runCatching { app.library.playlists() }.getOrDefault(emptyList())
+                    .filter { it.editableBy(app.prefs.me.value?.username) }
+                    .map { PlaylistMembership(it.id, it.name, it.songCount ?: 0, it.coverArt) }
+            }
+    }
+    val inSome = lists.orEmpty().filter { it.contains.isNotEmpty() }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDone,
         containerColor = Pool.surface,
@@ -188,14 +207,42 @@ fun PlaylistPicker(songs: List<Song>, onDone: () -> Unit) {
         text = {
             Column {
                 androidx.compose.material3.OutlinedTextField(newName, { newName = it }, label = { Text("New playlist") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (ids.size == 1 && inSome.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("Already in ${inSome.joinToString(", ") { it.name }}.", color = Pool.ink2, fontSize = 13.sp)
+                }
                 Spacer(Modifier.height(8.dp))
-                androidx.compose.foundation.lazy.LazyColumn(Modifier.height(260.dp)) {
-                    items(playlists.size) { i ->
-                        val p = playlists[i]
-                        Text(p.name, color = Pool.ink, modifier = Modifier.fillMaxWidth().clickable {
-                            scope.launch { addToPlaylist(songs, p.id, p.name) }
-                            onDone()
-                        }.padding(vertical = 12.dp))
+                if (lists == null) Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Pool.glass) }
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.height(300.dp)) {
+                    val all = lists.orEmpty()
+                    items(all.size) { i ->
+                        val p = all[i]
+                        val full = p.contains.size >= ids.size && ids.isNotEmpty()
+                        val some = p.contains.isNotEmpty() && !full
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = !full) {
+                                    scope.launch { Toasts.show(Playlists.add(songs, p.id, p.name, if (failed) null else p.contains)) }
+                                    onDone()
+                                }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Artwork(navArt(p.coverArt), 44.dp, shape = RoundedCornerShape(8.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(p.name, color = if (full) Pool.ink3 else Pool.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    when {
+                                        full -> if (ids.size == 1) "Already in this playlist" else "All already in this playlist"
+                                        some -> "${p.contains.size} of ${ids.size} already here"
+                                        else -> "${p.songCount} songs"
+                                    },
+                                    color = Pool.ink3, fontSize = 12.sp, maxLines = 1,
+                                )
+                            }
+                            if (full) Icon(Icons.Rounded.CheckCircle, "Already added", tint = Pool.glass, modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
             }
@@ -204,7 +251,7 @@ fun PlaylistPicker(songs: List<Song>, onDone: () -> Unit) {
             androidx.compose.material3.TextButton(enabled = newName.isNotBlank(), onClick = {
                 val name = newName.trim()
                 scope.launch {
-                    runCatching { app.library.createPlaylist(name, songs) }
+                    runCatching { app.library.createPlaylist(name, songs.distinctBy { it.id }) }
                         .onSuccess { Toasts.show("Created $name") }
                         .onFailure { Toasts.show("Couldn't create the playlist.") }
                 }
@@ -216,11 +263,7 @@ fun PlaylistPicker(songs: List<Song>, onDone: () -> Unit) {
 }
 
 suspend fun addToPlaylist(songs: List<Song>, id: String, name: String) {
-    val lib = TidepoolApp.instance.library
-    for (s in songs) {
-        if (!lib.action("updatePlaylist", mapOf("playlistId" to id, "songIdToAdd" to s.id))) { Toasts.show("Couldn't add to $name."); return }
-    }
-    Toasts.show(if (songs.size == 1) "Added to $name" else "Added ${songs.size} songs to $name")
+    Toasts.show(Playlists.add(songs, id, name))
 }
 
 @Composable
