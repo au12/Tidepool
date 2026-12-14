@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  Cast,
   ChevronDown,
   Heart,
   ListMusic,
@@ -28,6 +29,7 @@ import { GetButton } from './GetButton';
 import { SongMenu } from './Songs';
 import { IconButton, Sheet } from './ui';
 import { Grip, useReorder } from './Reorder';
+import { CastButton, CastSheet, useCastLine } from './CastPicker';
 import { duration } from '../lib/format';
 import { sampleImage, tame } from '../lib/color';
 import { albumHref, artistHref, qualityLabel, useLyrics, useNdAlbum, useStar } from '../lib/subsonic';
@@ -472,6 +474,7 @@ export function PlayerBar() {
         </div>
       </div>
       <div className="flex items-center justify-end gap-1 text-ink-2">
+        <CastLine />
         {q && <span className="mr-1 hidden rounded-md border border-line-strong px-1.5 py-0.5 text-[0.7rem] font-bold whitespace-nowrap xl:inline">{q}</span>}
         <IconButton label="Sleep timer" onClick={() => setSleep(true)} className={`h-9 w-9 ${sleeping ? 'text-glass' : ''}`}>
           <Moon className="h-[1.1rem] w-[1.1rem]" />
@@ -482,6 +485,7 @@ export function PlayerBar() {
         <IconButton label="Queue" aria-pressed={panel === 'queue'} onClick={() => toggle('queue')} className={`h-9 w-9 ${panel === 'queue' ? 'text-glass' : ''}`}>
           <ListMusic className="h-[1.1rem] w-[1.1rem]" />
         </IconButton>
+        <CastButton className="h-9 w-9" />
         <Volume />
         {t && (
           <IconButton label="More" onClick={() => setMenu(true)} className="h-9 w-9">
@@ -506,6 +510,7 @@ export function MiniPlayer() {
   const setExpanded = usePlayer((s) => s.setExpanded);
   const error = usePlayer((s) => s.error);
   const color = useArtColor(t?.album?.cover, t?.album?.color);
+  const castLine = useCastLine();
   if (!t) return null;
   return (
     <motion.div
@@ -519,7 +524,7 @@ export function MiniPlayer() {
           <Artwork image={t.album?.cover} size={96} className="h-11 w-11 shrink-0 rounded-lg" />
           <span className="min-w-0">
             <span className="line-clamp-1 font-semibold text-white">{t.title}</span>
-            <span className="line-clamp-1 text-sm text-white/70">{error ?? artistNames(t.artists)}</span>
+            <span className={`line-clamp-1 text-sm ${castLine && !error ? 'text-glass' : 'text-white/70'}`}>{error ?? castLine ?? artistNames(t.artists)}</span>
           </span>
         </button>
         <PlayPause size="sm" tone="white" />
@@ -562,6 +567,8 @@ export function FullPlayer() {
   const [view, setView] = useState<'art' | SidePanel>('art');
   const [sleep, setSleep] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [castOpen, setCastOpen] = useState(false);
+  const castLine = useCastLine();
   const q = qualityLabel(t);
 
   useEffect(() => {
@@ -600,7 +607,7 @@ export function FullPlayer() {
               <IconButton label="Close the player" onClick={close} className="-ml-2 text-white/80 hover:bg-white/10 hover:text-white">
                 <ChevronDown className="h-7 w-7" />
               </IconButton>
-              <span className="line-clamp-1 px-3 text-sm font-semibold text-white/75">{context ? `Playing from ${context}` : 'Now playing'}</span>
+              <span className={`line-clamp-1 px-3 text-sm font-semibold ${castLine ? 'text-glass' : 'text-white/75'}`}>{castLine ?? (context ? `Playing from ${context}` : 'Now playing')}</span>
               <IconButton label="More" onClick={() => setMenu(true)} className="-mr-2 text-white/80 hover:bg-white/10 hover:text-white">
                 <MoreHorizontal className="h-6 w-6" />
               </IconButton>
@@ -663,16 +670,24 @@ export function FullPlayer() {
               <div className="mt-5 flex items-center justify-around text-xs font-bold text-white/80">
                 <BottomTab icon={<MessageSquareQuote className="h-5 w-5" />} label="Lyrics" on={view === 'lyrics'} onClick={() => pick('lyrics')} />
                 <BottomTab icon={<Moon className="h-5 w-5" />} label="Sleep" on={sleeping} onClick={() => setSleep(true)} />
+                <BottomTab icon={<Cast className="h-5 w-5" />} label="Play on" on={!!castLine} onClick={() => setCastOpen(true)} />
                 <BottomTab icon={<ListMusic className="h-5 w-5" />} label="Up next" on={view === 'queue'} onClick={() => pick('queue')} />
               </div>
             </div>
           </div>
           <SleepSheet open={sleep} onClose={() => setSleep(false)} />
+          <CastSheet open={castOpen} onClose={() => setCastOpen(false)} />
           <SongMenu track={t} open={menu} onClose={() => setMenu(false)} />
         </motion.div>
       )}
     </AnimatePresence>
   );
+}
+
+function CastLine() {
+  const line = useCastLine();
+  if (!line) return null;
+  return <span className="mr-1 line-clamp-1 max-w-48 shrink rounded-full bg-glass/15 px-2.5 py-1 text-xs font-bold text-glass">{line}</span>;
 }
 
 function BottomTab({ icon, label, on, onClick }: { icon: ReactNode; label: string; on: boolean; onClick: () => void }) {
