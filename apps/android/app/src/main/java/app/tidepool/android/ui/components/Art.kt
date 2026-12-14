@@ -42,9 +42,11 @@ import kotlinx.coroutines.withContext
 sealed interface ArtRef {
     data class Navidrome(val id: String) : ArtRef
     data class Tidepool(val ref: String) : ArtRef
+    /** Any Tidepool URL, such as a radio station's icon. */
+    data class Url(val url: String) : ArtRef
 }
 
-fun Song.artRef(): ArtRef? = coverArt?.let { ArtRef.Navidrome(it) } ?: imageRef?.let { ArtRef.Tidepool(it) }
+fun Song.artRef(): ArtRef? = (if (isRadio) ArtRef.Url(TidepoolApp.instance.api.absolute("/api/radio/$radioId/icon")) else null) ?: coverArt?.let { ArtRef.Navidrome(it) } ?: imageRef?.let { ArtRef.Tidepool(it) }
 fun navArt(id: String?): ArtRef? = id?.let { ArtRef.Navidrome(it) }
 
 fun ArtRef.model(px: Int): Any {
@@ -53,6 +55,7 @@ fun ArtRef.model(px: Int): Any {
     return when (this) {
         is ArtRef.Navidrome -> app.downloads.artFile(id) ?: app.api.coverArtUrl(id, bucket)
         is ArtRef.Tidepool -> app.api.imageUrl(ref, bucket)
+        is ArtRef.Url -> url
     }
 }
 

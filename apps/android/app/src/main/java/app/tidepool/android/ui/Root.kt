@@ -154,8 +154,14 @@ private fun MainScaffold() {
                 composable("settings") { SettingsScreen() }
                 composable("discoverAlbum/{id}") { DiscoverAlbumScreen(it.arguments?.getString("id") ?: "") }
                 composable("requests") { RequestsScreen() }
+                composable("family") { app.tidepool.android.ui.screens.FamilyScreen() }
+                composable("familyPlaylist/{id}") { app.tidepool.android.ui.screens.FamilyPlaylistScreen(it.arguments?.getString("id") ?: "") }
+                composable("radio") { app.tidepool.android.ui.screens.RadioScreen() }
+                composable("equalizer") { app.tidepool.android.ui.screens.EqualizerScreen() }
             }
         }
+
+        app.tidepool.android.ui.components.ReplaceQueueDialog()
 
         AnimatedVisibility(playerOpen, enter = slideInVertically(tween(320)) { it }, exit = slideOutVertically(tween(260)) { it }) {
             BackHandler { Nav.playerOpen.value = false }

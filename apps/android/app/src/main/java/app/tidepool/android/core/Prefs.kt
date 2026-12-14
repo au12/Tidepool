@@ -60,9 +60,20 @@ class Prefs(context: Context) {
 
     val lastServer: String get() = p.getString("server", "") ?: ""
 
+    /** The address in use now: the home (LAN) one when it answers, else the one typed or the away one. */
+    private val _active = MutableStateFlow<String?>(null)
+    val active: StateFlow<String?> = _active.asStateFlow()
+    fun setActive(url: String?) { _active.value = url }
+
+    fun setMe(me: Me) {
+        p.edit().putString("me", json.encodeToString(Me.serializer(), me)).apply()
+        _me.value = me
+    }
+
     fun signIn(server: String, token: String, me: Me?) {
         p.edit().putString("server", server).putString("token", token).putString("me", me?.let { json.encodeToString(Me.serializer(), it) }).apply()
         _server.value = server
+        _active.value = server
         _me.value = me
         _token.value = token
     }
@@ -73,7 +84,7 @@ class Prefs(context: Context) {
         _me.value = null
     }
 
-    val api: Api get() = Api(_server.value ?: "http://localhost", _token.value)
+    val api: Api get() = Api(_active.value ?: _server.value ?: "http://localhost", _token.value)
 
     // Settings
     private fun <E : Enum<E>> enumFlow(key: String, default: E, values: Array<E>) =
@@ -88,6 +99,9 @@ class Prefs(context: Context) {
     val storageLimitGb = MutableStateFlow(p.getInt("dl.limitGB", 0))
     val offlineOnly = MutableStateFlow(p.getBoolean("offlineOnly", false))
     val scrobble = MutableStateFlow(p.getBoolean("scrobble", true))
+    /** Ask before a new album or playlist replaces a queue the person edited. */
+    val warnReplace = MutableStateFlow(p.getBoolean("player.warnReplace", true))
+    val autoplay: Boolean get() = _me.value?.prefs?.autoplay ?: true
 
     fun set(flow: MutableStateFlow<AudioQuality>, key: String, v: AudioQuality) { flow.value = v; p.edit().putString(key, v.name).apply() }
     fun setReplayGain(v: ReplayGainMode) { replayGain.value = v; p.edit().putString("rg", v.name).apply() }

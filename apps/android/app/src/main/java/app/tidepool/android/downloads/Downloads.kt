@@ -192,6 +192,33 @@ class Downloads(private val app: TidepoolApp) {
         if (missing.isNotEmpty()) download(missing)
     }
 
+    private var lastPlaylistSync = 0L
+
+    /**
+     * Downloaded playlists follow the playlist: new songs are fetched and removed songs are deleted
+     * (unless another download or Favorites still needs them). At most every 20 minutes.
+     */
+    suspend fun syncPlaylists(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastPlaylistSync < 20 * 60_000L) return
+        if (!app.network.connected.value) return
+        lastPlaylistSync = now
+        for (c in playlists()) {
+            val p = runCatching { app.library.playlist(c.id) }.getOrNull() ?: continue
+            val songs = p.entry.orEmpty().filterNot { it.isPreview }
+            val ids = songs.map { it.id }
+            if (ids == c.songIds && songs.all { it.id in _records.value }) continue
+            val dropped = c.songIds - ids.toSet()
+            _collections.update { it + (c.id to c.copy(name = p.name, coverArt = p.coverArt ?: c.coverArt, songIds = ids)) }
+            val stillNeeded = _collections.value.values.flatMap { it.songIds }.toSet() +
+                (if (app.prefs.autoDownloadFavorites.value) app.favorites.ids.value else emptySet())
+            val gone = dropped.filterNot { it in stillNeeded }
+            if (gone.isNotEmpty()) remove(gone)
+            val missing = songs.filter { it.id !in _records.value }
+            if (missing.isNotEmpty()) download(missing) else save()
+        }
+    }
+
     /** Settings changed (cellular toggle) or app restarted: make sure unfinished jobs exist. */
     fun resumePending() {
         _records.value.values.filter { it.state == DownloadRecord.State.QUEUED || it.state == DownloadRecord.State.DOWNLOADING }.forEach { enqueue(it.id) }

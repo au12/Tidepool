@@ -61,7 +61,7 @@ class Library(private val app: TidepoolApp) {
     suspend fun artists(): List<ArtistIndex> = fetch(serializer<ArtistsBody>(), "getArtists").artists?.index.orEmpty()
     suspend fun starred(): Starred = fetch(serializer<StarredBody>(), "getStarred2").starred2 ?: Starred()
     suspend fun topSongs(artist: String): List<Song> = fetch(serializer<TopSongsBody>(), "getTopSongs", mapOf("artist" to artist, "count" to "10")).topSongs?.song.orEmpty()
-    suspend fun similarSongs(id: String): List<Song> = fetch(serializer<SimilarSongsBody>(), "getSimilarSongs2", mapOf("id" to id, "count" to "50")).similarSongs2?.song.orEmpty()
+    suspend fun similarSongs(id: String): List<Song> = similar(id, 50)
     suspend fun search(q: String): Starred = fetch(serializer<SearchBody>(), "search3", mapOf("query" to q, "songCount" to "25", "albumCount" to "12", "artistCount" to "8")).searchResult3 ?: Starred()
 
     suspend fun randomSongs(size: Int = 150): List<Song> {
@@ -87,7 +87,10 @@ class Favorites(private val app: TidepoolApp) {
     suspend fun refresh() {
         val s = runCatching { app.library.starred() }.getOrNull() ?: return
         _songs.value = s.song.orEmpty()
-        _ids.value = (s.song.orEmpty().map { it.id } + s.album.orEmpty().map { it.id } + s.artist.orEmpty().map { it.id }).toSet()
+        val all = (s.song.orEmpty().map { it.id } + s.album.orEmpty().map { it.id } + s.artist.orEmpty().map { it.id }).toMutableSet()
+        // Keep hearts that haven't reached Navidrome yet.
+        app.pendingStars.ops.forEach { if (it.on) all += it.id else all -= it.id }
+        _ids.value = all
         if (app.prefs.autoDownloadFavorites.value) app.downloads.syncFavorites(_songs.value)
     }
 
@@ -97,6 +100,10 @@ class Favorites(private val app: TidepoolApp) {
         val on = id !in _ids.value
         _ids.value = if (on) _ids.value + id else _ids.value - id
         if (kind == Kind.SONG) _songs.value = if (on && song != null) listOf(song) + _songs.value else _songs.value.filterNot { it.id == id }
+        if (app.offline) {
+            app.pendingStars.add(PendingStars.Op(id, kind.param, on))
+            return
+        }
         app.scope.launch {
             val ok = app.library.action(if (on) "star" else "unstar", mapOf(kind.param to id))
             if (!ok) {
@@ -120,13 +127,13 @@ class Scrobbler(private val app: TidepoolApp) {
         set(v) = app.prefs.putString("scrobbles", json.encodeToString(ser, v.takeLast(500)))
 
     fun started(song: Song) {
-        if (!app.prefs.scrobble.value || song.isPreview || app.offline) return
+        if (!app.prefs.scrobble.value || song.isPreview || song.isRadio || app.offline) return
         app.scope.launch { app.library.action("scrobble", mapOf("id" to song.id, "submission" to "false")) }
     }
 
     /** [entryKey] identifies this play of the song in the queue. */
     fun progress(song: Song, entryKey: String, positionSec: Double, durationSec: Double) {
-        if (!app.prefs.scrobble.value || song.isPreview || entryKey in submitted || durationSec <= 30) return
+        if (!app.prefs.scrobble.value || song.isPreview || song.isRadio || entryKey in submitted || durationSec <= 30) return
         if (positionSec < minOf(240.0, durationSec / 2)) return
         submitted += entryKey
         val p = Pending(song.id, System.currentTimeMillis())

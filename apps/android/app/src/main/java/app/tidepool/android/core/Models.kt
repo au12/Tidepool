@@ -34,9 +34,26 @@ data class Song(
     /** Discover previews play from a signed Tidepool URL instead of Navidrome. */
     val externalUrl: String? = null,
     val imageRef: String? = null,
+    /** Every credited artist (OpenSubsonic), for songs with more than one. */
+    val artists: List<ArtistRef>? = null,
 ) {
-    val isPreview get() = externalUrl != null
+    val isPreview: Boolean get() = externalUrl != null && !isRadio
+    /** An internet radio station, played through Tidepool's relay. */
+    val isRadio: Boolean get() = id.startsWith("radio:")
+    val radioId: String get() = id.removePrefix("radio:")
     val artistLine get() = artist ?: "Unknown artist"
+    val linkedArtists: List<ArtistRef>
+        get() = artists?.takeIf { it.size > 1 } ?: listOf(ArtistRef(artistId, artist ?: "Unknown artist"))
+
+    companion object {
+        fun radio(st: RadioStation) = Song(
+            id = "radio:${st.id}",
+            title = st.name,
+            artist = listOfNotNull(st.country, st.codec?.uppercase()).joinToString(" · ").ifEmpty { "Internet radio" },
+            duration = 0,
+            externalUrl = "/api/radio/${st.id}/stream",
+        )
+    }
 
     val qualityLabel: String?
         get() {
@@ -69,7 +86,12 @@ data class Album(
     val starred: String? = null,
     val genre: String? = null,
     val song: List<Song>? = null,
+    /** OpenSubsonic: album, ep, single, compilation, live... */
+    val releaseTypes: List<String>? = null,
+    val artists: List<ArtistRef>? = null,
 )
+
+@Serializable data class ArtistRef(val id: String? = null, val name: String = "")
 
 @Serializable
 data class Artist(
@@ -95,7 +117,16 @@ data class Playlist(
 
 @Serializable data class ArtistIndex(val name: String = "", val artist: List<Artist>? = null)
 @Serializable data class LyricLine(val start: Int? = null, val value: String = "")
-@Serializable data class StructuredLyrics(val synced: Boolean = false, val line: List<LyricLine>? = null, val offset: Int? = null)
+/** A word of a word-synced line (OpenSubsonic songLyrics v2), times in ms. */
+@Serializable data class LyricCue(val start: Int? = null, val end: Int? = null, val value: String = "")
+@Serializable data class LyricCueLine(val index: Int? = null, val start: Int? = null, val end: Int? = null, val value: String = "", val cue: List<LyricCue>? = null)
+@Serializable data class StructuredLyrics(
+    val synced: Boolean = false,
+    val line: List<LyricLine>? = null,
+    val offset: Int? = null,
+    val cueLine: List<LyricCueLine>? = null,
+    val kind: String? = null,
+)
 
 // Subsonic bodies (contents of "subsonic-response")
 @Serializable data class AlbumList(val album: List<Album>? = null)
@@ -113,7 +144,10 @@ data class Playlist(
 @Serializable data class SongList(val song: List<Song>? = null)
 @Serializable data class RandomSongsBody(val randomSongs: SongList? = null)
 @Serializable data class TopSongsBody(val topSongs: SongList? = null)
-@Serializable data class SimilarSongsBody(val similarSongs2: SongList? = null)
+@Serializable data class SimilarSongsBody(val similarSongs: SongList? = null, val similarSongs2: SongList? = null)
+@Serializable data class Bookmark(val position: Long = 0, val entry: Song)
+@Serializable data class BookmarkList(val bookmark: List<Bookmark>? = null)
+@Serializable data class BookmarksBody(val bookmarks: BookmarkList? = null)
 @Serializable data class SongBody(val song: Song? = null)
 @Serializable data class LyricsList(val structuredLyrics: List<StructuredLyrics>? = null)
 @Serializable data class LyricsListBody(val lyricsList: LyricsList? = null)
@@ -122,7 +156,98 @@ data class Playlist(
 @Serializable class EmptyBody
 
 // Tidepool API
-@Serializable data class Me(val id: String, val username: String, val name: String, val isAdmin: Boolean = false)
+@Serializable data class Me(
+    val id: String,
+    val username: String,
+    val name: String,
+    val isAdmin: Boolean = false,
+    /** The server's home (LAN) and away addresses; the app uses home when it answers. */
+    val addresses: Addresses? = null,
+    val prefs: MePrefs? = null,
+)
+@Serializable data class Addresses(val home: String? = null, val away: String? = null)
+@Serializable data class MePrefs(val autoplay: Boolean? = null, val shareListening: Boolean? = null)
+
+// Tidepool 3.0: radio, family, Connect, EQ
+@Serializable data class RadioStation(
+    val id: String,
+    val name: String = "",
+    val homePageUrl: String? = null,
+    val favicon: String? = null,
+    val tags: List<String>? = null,
+    val country: String? = null,
+    val codec: String? = null,
+    val bitrate: Int? = null,
+)
+@Serializable data class RadioSearchResult(
+    val uuid: String,
+    val name: String = "",
+    val streamUrl: String = "",
+    val homePageUrl: String? = null,
+    val favicon: String? = null,
+    val tags: List<String>? = null,
+    val country: String? = null,
+    val codec: String? = null,
+    val bitrate: Int? = null,
+)
+@Serializable data class FamilyMember(val id: String, val name: String = "")
+@Serializable data class FamilyPlaylist(
+    val id: String,
+    val name: String = "",
+    val songCount: Int = 0,
+    val createdBy: FamilyMember? = null,
+    val contributors: List<FamilyMember>? = null,
+)
+/** Family playlist and Blend songs are Songs with who brought them alongside. */
+@Serializable data class FamilyPlaylistDetail(val id: String, val name: String = "", val songs: List<kotlinx.serialization.json.JsonObject> = emptyList())
+@Serializable data class BlendMix(val members: List<FamilyMember> = emptyList(), val songs: List<kotlinx.serialization.json.JsonObject> = emptyList())
+@Serializable data class FamilyPeople(val sharing: Boolean = false, val others: List<FamilyMember> = emptyList())
+@Serializable data class NowPlayingEntry(val member: FamilyMember, val song: Song, val minutesAgo: Int = 0, val player: String? = null)
+data class FamilySong(val song: Song, val by: FamilyMember?)
+
+fun familySongs(items: List<kotlinx.serialization.json.JsonObject>, key: String): List<FamilySong> = items.mapNotNull { o ->
+    val song = runCatching { json.decodeFromJsonElement(Song.serializer(), o) }.getOrNull() ?: return@mapNotNull null
+    val by = (o[key] as? kotlinx.serialization.json.JsonObject)?.let { runCatching { json.decodeFromJsonElement(FamilyMember.serializer(), it) }.getOrNull() }
+    FamilySong(song, by)
+}
+
+@Serializable data class ConnectState(
+    val playing: Boolean = false,
+    val song: Song? = null,
+    val positionMs: Double = 0.0,
+    val durationMs: Double = 0.0,
+    val volume: Double = 1.0,
+    val index: Int = 0,
+    val shuffle: Boolean = false,
+    val repeat: String = "off",
+    val queueVersion: Int = 0,
+    val at: Double? = null,
+)
+@Serializable data class ConnectDevice(
+    val id: String,
+    val name: String = "",
+    val kind: String = "web",
+    val online: Boolean = false,
+    val state: ConnectState? = null,
+    val queueLength: Int = 0,
+)
+@Serializable data class ConnectCommand(
+    val id: String? = null,
+    val from: String? = null,
+    val action: String = "",
+    val positionMs: Double? = null,
+    val volume: Double? = null,
+    val index: Int? = null,
+    val queue: List<Song>? = null,
+    val autoplay: Boolean? = null,
+    val shuffle: Boolean? = null,
+    val repeat: String? = null,
+)
+@Serializable data class ConnectCommands(val commands: List<ConnectCommand> = emptyList())
+
+@Serializable data class EqFilter(val type: String = "peak", val freq: Double = 1000.0, val gain: Double = 0.0, val q: Double = 1.0)
+@Serializable data class EqProfile(val name: String = "", val source: String? = null, val preamp: Double = 0.0, val filters: List<EqFilter> = emptyList())
+@Serializable data class EqSearchResult(val name: String = "", val source: String = "", val path: String = "")
 @Serializable data class LoginResponse(val status: String, val me: Me? = null, val token: String? = null, val mfaToken: String? = null)
 @Serializable data class TPArtistRef(val id: String, val name: String)
 @Serializable data class TPLibraryStatus(val state: String, val have: Int? = null, val total: Int? = null, val navidromeId: String? = null)

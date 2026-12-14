@@ -22,7 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Shuffle
+import app.tidepool.android.ui.components.SelectionBar
+import app.tidepool.android.ui.components.rememberSelection
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -108,11 +111,13 @@ fun AlbumScreen(albumId: String) {
     val isThis = playing && current?.albumId == albumId && context == name
     val group = app.downloads.groupProgress(album?.song.orEmpty(), records, progress)
     val discs = songs.mapNotNull { it.discNumber }.toSet()
+    val sel = rememberSelection()
 
     PoolBackground(tint = tint, strength = 0.7f) {
+      Box(Modifier.fillMaxSize()) {
         Column {
-            TopBar()
-            LazyColumn(contentPadding = PaddingValues(bottom = 30.dp)) {
+            TopBar { SelectAction(sel) }
+            LazyColumn(contentPadding = PaddingValues(bottom = if (sel.on) 150.dp else 30.dp)) {
                 item {
                     DetailHeader(
                         art, name, album?.artist ?: songs.firstOrNull()?.artist,
@@ -125,6 +130,7 @@ fun AlbumScreen(albumId: String) {
                             CircleIcon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (fav) Pool.coral else Pool.ink, "Favorite") { app.favorites.toggle(albumId, Favorites.Kind.ALBUM) }
                             CircleIcon(Icons.Rounded.Shuffle, description = "Shuffle") { PlayerConnection.play(songs, shuffle = true, context = name) }
                             BigPlayButton(isThis, 76.dp) { if (isThis) PlayerConnection.toggle() else PlayerConnection.play(songs, context = name) }
+                            CircleIcon(Icons.Rounded.AutoAwesome, description = "Album mix") { PlayerConnection.playMix(albumId, name) }
                             TideDownloadButton(group, 46.dp) {
                                 val s = album?.song ?: return@TideDownloadButton
                                 if (group == 1f) { app.downloads.removeAlbum(albumId); Toasts.show("Removed download") }
@@ -137,11 +143,22 @@ fun AlbumScreen(albumId: String) {
                     if (discs.size > 1 && (i == 0 || songs[i - 1].discNumber != s.discNumber)) {
                         Text("Disc ${s.discNumber ?: 1}", color = Pool.ink3, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
                     }
-                    SongRow(s, showArt = false, number = s.track ?: (i + 1)) { PlayerConnection.play(songs, i, context = name) }
+                    SongRow(s, showArt = false, number = s.track ?: (i + 1), selecting = sel.on, selected = i in sel.picked, onLongPress = { sel.start(i) }) {
+                        if (sel.on) sel.toggle(i) else PlayerConnection.play(songs, i, context = name)
+                    }
                 }
                 if (album == null && songs.isEmpty()) item { StateBox(loading = data.loading, error = data.error, retry = data.reload) }
             }
         }
+        if (sel.on) Box(Modifier.align(Alignment.BottomCenter)) { SelectionBar(sel, songs) }
+      }
+    }
+}
+
+@Composable
+private fun SelectAction(sel: app.tidepool.android.ui.components.Selection) {
+    androidx.compose.material3.TextButton(onClick = { if (sel.on) sel.end() else sel.start() }) {
+        Text(if (sel.on) "Done" else "Select", color = Pool.glass, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -162,11 +179,13 @@ fun PlaylistScreen(playlistId: String) {
     val tint = rememberArtColor(art)
     val isThis = playing && context == p?.name
     val group = app.downloads.groupProgress(all, records, progress)
+    val sel = rememberSelection()
 
     PoolBackground(tint = tint, strength = 0.7f) {
+      Box(Modifier.fillMaxSize()) {
         Column {
-            TopBar()
-            LazyColumn(contentPadding = PaddingValues(bottom = 30.dp)) {
+            TopBar { SelectAction(sel) }
+            LazyColumn(contentPadding = PaddingValues(bottom = if (sel.on) 150.dp else 30.dp)) {
                 item {
                     DetailHeader(art, p?.name ?: "", p?.owner, meta = p?.let { "${it.songCount ?: songs.size} songs" + (it.duration?.let { d -> " · ${formatLong(d)}" } ?: "") }) {
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -181,10 +200,16 @@ fun PlaylistScreen(playlistId: String) {
                     }
                 }
                 p?.comment?.takeIf { it.isNotBlank() }?.let { c -> item { Text(c, color = Pool.ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) } }
-                itemsIndexed(songs) { i, s -> SongRow(s) { PlayerConnection.play(songs, i, context = p?.name) } }
+                itemsIndexed(songs) { i, s ->
+                    SongRow(s, selecting = sel.on, selected = i in sel.picked, onLongPress = { sel.start(i) }) {
+                        if (sel.on) sel.toggle(i) else PlayerConnection.play(songs, i, context = p?.name)
+                    }
+                }
                 if (p == null) item { StateBox(loading = data.loading, error = data.error, retry = data.reload) }
             }
         }
+        if (sel.on) Box(Modifier.align(Alignment.BottomCenter)) { SelectionBar(sel, songs) }
+      }
     }
 }
 
@@ -220,6 +245,7 @@ fun ArtistScreen(artistId: String) {
                             CircleIcon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (fav) Pool.coral else Pool.ink, "Favorite") { app.favorites.toggle(artistId, Favorites.Kind.ARTIST) }
                             BigPlayButton(false, 76.dp) { playAll(false) }
                             CircleIcon(Icons.Rounded.Shuffle, description = "Shuffle") { playAll(true) }
+                            CircleIcon(Icons.Rounded.AutoAwesome, description = "Artist mix") { PlayerConnection.playMix(artistId, a?.name ?: "Artist") }
                         }
                     }
                 }
@@ -230,13 +256,34 @@ fun ArtistScreen(artistId: String) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "t-${s.id}") { SongRow(s) { PlayerConnection.play(t, i, context = a?.name) } }
                     }
                 }
-                val albums = a?.album.orEmpty().sortedByDescending { it.year ?: 0 }
-                if (albums.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { Text("Albums", style = MaterialTheme.typography.titleLarge, color = Pool.ink, modifier = Modifier.padding(horizontal = 20.dp)) }
+                // Albums, EPs, singles, live and compilations under their own headings.
+                releaseGroups(a?.album.orEmpty(), artistId).forEach { (title, albums) ->
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "h-$title") { Text(title, style = MaterialTheme.typography.titleLarge, color = Pool.ink, modifier = Modifier.padding(horizontal = 20.dp)) }
                     items(albums, key = { it.id }) { Box(Modifier.padding(horizontal = 10.dp)) { AlbumCard(it, width = null) } }
                 }
                 if (a == null) item(span = { GridItemSpan(maxLineSpan) }) { StateBox(loading = data.loading, error = data.error, retry = data.reload) }
             }
         }
     }
+}
+
+
+/** Groups an artist's releases by OpenSubsonic release type; untagged counts as an album. */
+fun releaseGroups(albums: List<app.tidepool.android.core.Album>, artistId: String): List<Pair<String, List<app.tidepool.android.core.Album>>> {
+    val order = listOf("album" to "Albums", "ep" to "EPs", "single" to "Singles", "live" to "Live", "compilation" to "Compilations", "soundtrack" to "Soundtracks", "other" to "Other releases", "appears" to "Appears on")
+    val buckets = albums.groupBy { a ->
+        val t = a.releaseTypes.orEmpty().map { it.lowercase() }
+        when {
+            a.artistId != null && a.artistId != artistId && a.artists?.any { it.id == artistId } != true -> "appears"
+            "compilation" in t -> "compilation"
+            "live" in t -> "live"
+            "soundtrack" in t -> "soundtrack"
+            "ep" in t -> "ep"
+            "single" in t -> "single"
+            t.isEmpty() || "album" in t -> "album"
+            else -> "other"
+        }
+    }
+    val groups = order.mapNotNull { (k, title) -> buckets[k]?.let { title to it.sortedByDescending { a -> a.year ?: 0 } } }
+    return if (groups.size == 1) listOf("Albums" to groups[0].second) else groups
 }

@@ -103,6 +103,21 @@ class Api(val base: String, val token: String?) {
     suspend inline fun <reified T> post(path: String, body: String): T =
         json.decodeFromString(serializer<T>(), raw(request(url(path), "POST", body)))
 
+    suspend inline fun <reified T> send(path: String, method: String, body: String? = null, query: Map<String, String> = emptyMap()): T =
+        json.decodeFromString(serializer<T>(), raw(request(url(path, query), method, body)))
+
+    /** A Tidepool call whose answer doesn't matter. */
+    suspend fun call(path: String, method: String = "POST", body: String? = null) {
+        raw(request(url(path), method, body ?: if (method == "DELETE") null else "{}"))
+    }
+
+    /** For Subsonic calls that repeat a key (songId=1&songId=2). */
+    suspend inline fun <reified T> subsonicItems(method: String, items: List<Pair<String, String>>): T {
+        val b = (base.trimEnd('/') + "/api/subsonic/$method").toHttpUrlOrNull()!!.newBuilder()
+        items.forEach { (k, v) -> b.addQueryParameter(k, v) }
+        return decodeSubsonic(serializer(), raw(request(b.build())))
+    }
+
     suspend fun subsonicRaw(method: String, params: Map<String, String> = emptyMap()): String =
         raw(request(subsonicUrl(method, params)))
 

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shuffle_favorites"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_favorites">
+        <intent
+            android:action="app.tidepool.android.SHUFFLE_FAVORITES"
+            android:targetPackage="app.tidepool.android"
+            android:targetClass="app.tidepool.android.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shuffle_all"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_shuffle">
+        <intent
+            android:action="app.tidepool.android.SHUFFLE_ALL"
+            android:targetPackage="app.tidepool.android"
+            android:targetClass="app.tidepool.android.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="radio"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_radio">
+        <intent
+            android:action="app.tidepool.android.RADIO"
+            android:targetPackage="app.tidepool.android"
+            android:targetClass="app.tidepool.android.MainActivity" />
+    </shortcut>
+</shortcuts>

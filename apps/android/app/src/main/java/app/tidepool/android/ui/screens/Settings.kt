@@ -74,6 +74,9 @@ fun SettingsScreen() {
     val offline by p.offlineOnly.collectAsState()
     val rg by p.replayGain.collectAsState()
     val scrobble by p.scrobble.collectAsState()
+    val warnReplace by p.warnReplace.collectAsState()
+    val active by p.active.collectAsState()
+    val eq by app.tidepool.android.playback.Equalizer.state.collectAsState()
     val records by app.downloads.records.collectAsState()
     var picker by remember { mutableStateOf<Triple<String, MutableStateFlow<AudioQuality>, String>?>(null) }
     var limitPicker by remember { mutableStateOf(false) }
@@ -93,7 +96,8 @@ fun SettingsScreen() {
                         Spacer(Modifier.width(14.dp))
                         Column {
                             Text(me?.name ?: "Signed in", color = Pool.ink, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                            Text(server?.toUri()?.host ?: "", color = Pool.ink2, fontSize = 14.sp)
+                            Text((active ?: server)?.toUri()?.host ?: "", color = Pool.ink2, fontSize = 14.sp)
+                            if (app.addresses.usingHome) Text("On your home network", color = Pool.glass, fontSize = 12.sp)
                         }
                     }
                 }
@@ -115,7 +119,10 @@ fun SettingsScreen() {
                 item { ToggleRow("Offline mode", offline) { p.setBool(p.offlineOnly, "offlineOnly", it) } }
                 item { ValueRow("Volume leveling", rg.label) { rgPicker = true } }
                 item { ToggleRow("Share what I play", scrobble) { p.setBool(p.scrobble, "scrobble", it) } }
-                item { Footer("Offline mode plays only downloads and uses no data. Volume leveling uses ReplayGain tags so songs play at a similar loudness. Sharing plays keeps Navidrome's play counts and sends them on to Last.fm or ListenBrainz if you've set that up.") }
+                item { ToggleRow("Autoplay similar songs", me?.prefs?.autoplay ?: true) { app.addresses.setPref(autoplay = it) } }
+                item { ToggleRow("Ask before replacing my queue", warnReplace) { p.setBool(p.warnReplace, "player.warnReplace", it) } }
+                item { ValueRow("Equalizer", if (eq.enabled) eq.profile else "Off") { Nav.go("equalizer") } }
+                item { Footer("Offline mode plays only downloads and uses no data. Volume leveling uses ReplayGain tags so songs play at a similar loudness. Sharing plays keeps Navidrome's play counts and sends them on to Last.fm or ListenBrainz if you've set that up. Autoplay keeps the music going with similar songs when your queue ends. Long tracks (10 minutes or more) remember where you stopped. Say “Hey Google, play … on Tidepool” to play a song, artist, album or playlist, or “shuffle …” to mix it up.") }
 
                 item { Header("") }
                 item {

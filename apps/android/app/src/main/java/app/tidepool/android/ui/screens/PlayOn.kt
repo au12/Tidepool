@@ -108,6 +108,8 @@ fun PlayOnSheet(onDismiss: () -> Unit) {
                 Casting.playHere(); onDismiss()
             }
 
+            app.tidepool.android.ui.components.ConnectDevices { onDismiss() }
+
             remote?.let { name ->
                 if (remoteVolume != null) {
                     var v by remember(name) { mutableFloatStateOf((remoteVolume ?: 30).toFloat()) }

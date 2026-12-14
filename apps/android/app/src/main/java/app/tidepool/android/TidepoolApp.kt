@@ -17,6 +17,7 @@ import coil3.request.crossfade
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 
@@ -33,6 +34,10 @@ class TidepoolApp : Application(), SingletonImageLoader.Factory {
     lateinit var downloads: Downloads
     lateinit var favorites: Favorites
     lateinit var scrobbler: Scrobbler
+    lateinit var addresses: app.tidepool.android.core.AddressPicker
+    lateinit var bookmarks: app.tidepool.android.core.Bookmarks
+    lateinit var pendingStars: app.tidepool.android.core.PendingStars
+    lateinit var connect: app.tidepool.android.core.ConnectClient
 
     val api: Api get() = prefs.api
     val offline: Boolean get() = !network.connected.value || prefs.offlineOnly.value
@@ -43,18 +48,26 @@ class TidepoolApp : Application(), SingletonImageLoader.Factory {
         instance = this
         prefs = Prefs(this)
         scrobbler = Scrobbler(this)
-        network = NetworkMonitor(this) { scrobbler.flush(); downloads.resumePending() }
+        addresses = app.tidepool.android.core.AddressPicker(this)
+        bookmarks = app.tidepool.android.core.Bookmarks(this)
+        pendingStars = app.tidepool.android.core.PendingStars(this)
+        network = NetworkMonitor(this, onChange = { scope.launch(Dispatchers.Main) { addresses.choose() } }) {
+            scrobbler.flush(); downloads.resumePending(); pendingStars.flush()
+        }
         library = Library(this)
         downloads = Downloads(this)
         favorites = Favorites(this)
+        connect = app.tidepool.android.core.ConnectClient(this)
+        app.tidepool.android.playback.Equalizer.load(prefs)
     }
 
     /** OkHttp that adds the session's headers for requests to the Tidepool server. */
     val authedClient: OkHttpClient by lazy {
         Api.client.newBuilder().addInterceptor { chain ->
             val req = chain.request()
-            val server = prefs.server.value?.toHttpUrlOrNull()
-            if (server != null && req.url.host == server.host) {
+            val host = req.url.host
+            val known = listOfNotNull(prefs.server.value, prefs.active.value).mapNotNull { it.toHttpUrlOrNull()?.host }
+            if (host in known) {
                 val b = req.newBuilder()
                 api.headers.forEach { (k, v) -> b.header(k, v) }
                 chain.proceed(b.build())

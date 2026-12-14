@@ -27,7 +27,11 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import app.tidepool.android.core.createPlaylist
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -69,7 +73,16 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SongRow(song: Song, showArt: Boolean = true, number: Int? = null, onClick: () -> Unit) {
+fun SongRow(
+    song: Song,
+    showArt: Boolean = true,
+    number: Int? = null,
+    subtitle: String? = null,
+    selecting: Boolean = false,
+    selected: Boolean = false,
+    onLongPress: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val current by PlayerConnection.current.collectAsState()
     val favs by TidepoolApp.instance.favorites.ids.collectAsState()
     val isCurrent = current?.id == song.id
@@ -77,10 +90,17 @@ fun SongRow(song: Song, showArt: Boolean = true, number: Int? = null, onClick: (
     Row(
         Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = { menu = true })
+            .combinedClickable(onClick = onClick, onLongClick = { if (onLongPress != null && !selecting) onLongPress() else if (!selecting) menu = true })
             .padding(start = 20.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selecting) {
+            Icon(
+                if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
+                tint = if (selected) Pool.glass else Pool.ink3, modifier = Modifier.size(24.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+        }
         if (showArt) {
             Artwork(song.artRef(), 46.dp, shape = RoundedCornerShape(8.dp))
         } else {
@@ -99,16 +119,18 @@ fun SongRow(song: Song, showArt: Boolean = true, number: Int? = null, onClick: (
                 DownloadDot(song.id)
                 if (song.id in favs) Icon(Icons.Rounded.Favorite, null, tint = Pool.coral, modifier = Modifier.size(11.dp))
                 Text(
-                    if (showArt) listOfNotNull(song.artist, song.album).joinToString(" · ") else song.artistLine,
+                    subtitle ?: if (showArt) listOfNotNull(song.artist, song.album).joinToString(" · ") else song.artistLine,
                     color = Pool.ink2, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         song.duration?.let { Text(formatTime(it * 1000L), color = Pool.ink3, style = MaterialTheme.typography.bodySmall) }
-        Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = Pool.ink2) }
-            SongMenu(song, menu) { menu = false }
-        }
+        if (!selecting) {
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = Pool.ink2) }
+                SongMenu(song, menu) { menu = false }
+            }
+        } else Spacer(Modifier.width(12.dp))
     }
 }
 
@@ -118,11 +140,12 @@ fun SongMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit) {
     val favs by app.favorites.ids.collectAsState()
     val records by app.downloads.records.collectAsState()
     var pickPlaylist by remember { mutableStateOf(false) }
+    var pickFamily by remember { mutableStateOf(false) }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = Pool.surface2) {
         MenuItem("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { PlayerConnection.playNext(listOf(song)); onDismiss() }
         MenuItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { PlayerConnection.append(listOf(song), announce = true); onDismiss() }
-        if (!song.isPreview) {
-            MenuItem("Start radio", Icons.Rounded.Radio) { PlayerConnection.startRadio(song); onDismiss() }
+        if (!song.isPreview && !song.isRadio) {
+            MenuItem("Song mix", Icons.Rounded.AutoAwesome) { PlayerConnection.startRadio(song); onDismiss() }
             HorizontalDivider(color = Pool.line)
             val fav = song.id in favs
             MenuItem(if (fav) "Remove from favorites" else "Favorite", if (fav) Icons.Rounded.FavoriteBorder else Icons.Rounded.Favorite) {
@@ -131,12 +154,19 @@ fun SongMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit) {
             if (records[song.id] != null) MenuItem("Remove download", Icons.Rounded.Delete) { app.downloads.remove(listOf(song.id)); onDismiss() }
             else MenuItem("Download", Icons.Rounded.Download) { app.downloads.download(listOf(song)); onDismiss() }
             MenuItem("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { pickPlaylist = true; onDismiss() }
+            MenuItem("Add to family playlist", Icons.Rounded.Groups) { pickFamily = true; onDismiss() }
             HorizontalDivider(color = Pool.line)
             song.albumId?.let { id -> MenuItem("Go to album", Icons.Rounded.Album) { Nav.go("album/$id"); onDismiss() } }
-            song.artistId?.let { id -> MenuItem("Go to artist", Icons.Rounded.Person) { Nav.go("artist/$id"); onDismiss() } }
+            // Every credited artist gets its own entry.
+            song.linkedArtists.filter { it.id != null }.let { artists ->
+                artists.forEach { a ->
+                    MenuItem(if (artists.size > 1) "Go to ${a.name}" else "Go to artist", Icons.Rounded.Person) { Nav.go("artist/${a.id}"); onDismiss() }
+                }
+            }
         }
     }
     if (pickPlaylist) PlaylistPicker(listOf(song)) { pickPlaylist = false }
+    if (pickFamily) FamilyPicker(listOf(song)) { pickFamily = false }
 }
 
 @Composable
@@ -174,12 +204,9 @@ fun PlaylistPicker(songs: List<Song>, onDone: () -> Unit) {
             androidx.compose.material3.TextButton(enabled = newName.isNotBlank(), onClick = {
                 val name = newName.trim()
                 scope.launch {
-                    val created = runCatching {
-                        app.api.subsonic<app.tidepool.android.core.PlaylistBody>("createPlaylist", mapOf("name" to name) + (songs.firstOrNull()?.let { mapOf("songId" to it.id) } ?: emptyMap())).playlist
-                    }.getOrNull()
-                    if (created == null) Toasts.show("Couldn't create the playlist.")
-                    else if (songs.size > 1) addToPlaylist(songs.drop(1), created.id, name)
-                    else Toasts.show("Created $name")
+                    runCatching { app.library.createPlaylist(name, songs) }
+                        .onSuccess { Toasts.show("Created $name") }
+                        .onFailure { Toasts.show("Couldn't create the playlist.") }
                 }
                 onDone()
             }) { Text("Create") }
