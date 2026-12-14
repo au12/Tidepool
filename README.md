@@ -99,7 +99,7 @@ services:
     container_name: tidepool
     restart: unless-stopped
     ports: ["8433:8433"]
-    volumes: ["./tidepool:/config"]
+    volumes: ["./tidepool:/config", "/path/to/music:/media"]   # /media is optional: it lets Fix library edit files
     environment:
       TZ: America/New_York
     read_only: true
