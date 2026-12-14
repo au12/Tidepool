@@ -31,6 +31,29 @@ struct SettingsView: View {
             }
 
             Section {
+                ThemePicker()
+                    .listRowInsets(EdgeInsets(top: 12, leading: 0, bottom: 12, trailing: 0))
+            } header: {
+                Text("Appearance")
+            } footer: {
+                Text("The same themes as Tidepool on the web, and your choice follows you there. Match phone uses Samurai at night and Steel by day.")
+            }
+
+            Section {
+                Toggle(isOn: $settings.discoverAutoplay) { Label("Play each song as it comes up", systemImage: "play.circle") }
+                Toggle(isOn: Binding(get: { session.me?.prefs?.skipIntro ?? true }, set: { v in Task { await session.setPref(Me.Prefs(skipIntro: v)) } })) {
+                    Label("Start at the catchy part", systemImage: "forward")
+                }
+                Toggle(isOn: Binding(get: { session.me?.prefs?.downloadOnLove ?? false }, set: { v in Task { await session.setPref(Me.Prefs(downloadOnLove: v)) } })) {
+                    Label("Get songs I love", systemImage: "heart.circle")
+                }
+            } header: {
+                Text("Discover")
+            } footer: {
+                Text("Swipe right to love a song, left to skip. With the catchy part on, songs start about a third of the way in instead of at the intro. Get songs I love fetches a loved song into your library straight away.")
+            }
+
+            Section {
                 QualityPicker(title: "On Wi-Fi", systemImage: "wifi", selection: $settings.wifiQuality)
                 QualityPicker(title: "On cellular", systemImage: "antenna.radiowaves.left.and.right", selection: $settings.cellularQuality)
             } header: {
@@ -71,6 +94,7 @@ struct SettingsView: View {
                 Toggle(isOn: Binding(get: { session.me?.prefs?.autoplay ?? true }, set: { v in Task { await session.setPref(Me.Prefs(autoplay: v)) } })) {
                     Label("Autoplay similar songs", systemImage: "infinity")
                 }
+                CarPlaylistRow()
                 Toggle(isOn: $warnReplace) { Label("Ask before replacing my queue", systemImage: "exclamationmark.bubble") }
                     .onChange(of: warnReplace) { _, v in Player.warnsBeforeReplacing = v }
                 NavigationLink(value: Route.equalizer) {
@@ -83,7 +107,7 @@ struct SettingsView: View {
             } header: {
                 Text("Playback")
             } footer: {
-                Text("Offline mode plays only downloads and uses no data. Volume leveling uses ReplayGain tags so songs play at a similar loudness. Sharing plays lets Navidrome keep play counts and send them to Last.fm or ListenBrainz if you've set that up. Autoplay keeps the music going with similar songs when your queue ends. Long tracks (10 minutes or more) remember where you stopped.")
+                Text("Offline mode plays only downloads and uses no data. Volume leveling uses ReplayGain tags so songs play at a similar loudness. Sharing plays lets Navidrome keep play counts and send them to Last.fm or ListenBrainz if you've set that up. Autoplay keeps the music going with similar songs when your queue ends. Long tracks (10 minutes or more) remember where you stopped. Songs you add from the car land in the car playlist; add one to another playlist and it leaves the car playlist.")
             }
 
             Section {
@@ -153,5 +177,84 @@ struct QualityPicker: View {
                 Text(selection.label).foregroundStyle(Theme.ink3)
             }
         }
+    }
+}
+
+/// Rendered previews of the four themes (and Match phone), like the web's picker.
+struct ThemePicker: View {
+    @Environment(AppSession.self) private var session
+    private var choice: String { session.me?.prefs?.theme ?? "system" }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                card("system", "Match phone", left: .samurai, right: .steel)
+                ForEach(Palette.all, id: \.id) { p in card(p.id, p.label, left: p, right: p) }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    private func card(_ id: String, _ label: String, left: Palette, right: Palette) -> some View {
+        let on = choice == id
+        return Button {
+            Haptics.tap()
+            Task { await session.setPref(Me.Prefs(theme: id)); ThemeStore.shared.apply() }
+        } label: {
+            VStack(spacing: 8) {
+                HStack(spacing: 0) {
+                    ThemeSwatch(p: left)
+                    if left != right { ThemeSwatch(p: right) }
+                }
+                .frame(width: 104, height: 72)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Theme.glass : Theme.line, lineWidth: on ? 2.5 : 1))
+                Text(label).font(.caption.weight(on ? .bold : .medium)).foregroundStyle(on ? Theme.ink : Theme.ink2).lineLimit(1)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// A tiny drawing of the player in one theme: a sidebar-ish strip, an album, a play button.
+private struct ThemeSwatch: View {
+    let p: Palette
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color(hex: p.bg)
+            VStack(alignment: .leading, spacing: 5) {
+                RoundedRectangle(cornerRadius: 4).fill(Color(hex: p.art)).frame(width: 30, height: 30)
+                RoundedRectangle(cornerRadius: 2).fill(Color(hex: p.ink)).frame(width: 34, height: 4)
+                RoundedRectangle(cornerRadius: 2).fill(Color(hex: p.ink3)).frame(width: 24, height: 4)
+            }
+            .padding(8)
+            Circle().fill(Color(hex: p.lume)).frame(width: 18, height: 18)
+                .overlay(Image(systemName: "play.fill").font(.system(size: 7)).foregroundStyle(Color(hex: p.lumeInk)))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(7)
+        }
+    }
+}
+
+/// Where songs added from the car go.
+struct CarPlaylistRow: View {
+    @Environment(AppSession.self) private var session
+    @State private var playlists: [Playlist] = []
+
+    var body: some View {
+        let me = session.me?.username ?? ""
+        Picker(selection: Binding(
+            get: { session.me?.prefs?.carPlaylistId ?? "" },
+            set: { v in Task { await session.setCarPlaylist(v.isEmpty ? nil : v) } }
+        )) {
+            Text("Make one when needed").tag("")
+            ForEach(playlists.filter { $0.editable(by: me) && !$0.isSmart }) { p in Text(p.name).tag(p.id) }
+            if let id = session.me?.prefs?.carPlaylistId, !playlists.contains(where: { $0.id == id }) {
+                Text("From the car").tag(id)
+            }
+        } label: { Label("Car playlist", systemImage: "car") }
+        .task { playlists = (try? await Library.playlists()) ?? [] }
     }
 }

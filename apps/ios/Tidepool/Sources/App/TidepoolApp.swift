@@ -24,8 +24,7 @@ struct TidepoolApp: App {
                 .environment(Router.shared)
                 .environment(Equalizer.shared)
                 .environment(ConnectClient.shared)
-                .preferredColorScheme(.dark)
-                .tint(Theme.glass)
+                .modifier(ThemeFollower())
         }
         .onChange(of: phase) { _, p in
             if p == .background {
@@ -72,6 +71,42 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
         DownloadSession.shared.backgroundCompletion = completionHandler
+    }
+}
+
+/// Applies the person's theme: light or dark, the accent, and "Match phone".
+struct ThemeFollower: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @State private var theme = ThemeStore.shared
+    func body(content: Content) -> some View {
+        content
+            .preferredColorScheme(theme.palette.light ? .light : .dark)
+            .tint(Theme.glass)
+            // The phone's own setting, read from the window (preferredColorScheme overrides the environment below it).
+            .background(SystemSchemeReader { dark in
+                guard theme.systemDark != dark else { return }
+                theme.systemDark = dark
+                theme.apply()
+            })
+            .onChange(of: AppSession.shared.me?.prefs?.theme) { _, _ in theme.apply() }
+            .onAppear { theme.apply() }
+    }
+}
+
+/// Reports the phone's light/dark setting, which SwiftUI hides once preferredColorScheme is set.
+private struct SystemSchemeReader: UIViewRepresentable {
+    var onChange: (Bool) -> Void
+    func makeUIView(context: Context) -> Probe { let v = Probe(); v.onChange = onChange; return v }
+    func updateUIView(_ v: Probe, context: Context) { v.onChange = onChange }
+    final class Probe: UIView {
+        var onChange: ((Bool) -> Void)?
+        override func didMoveToWindow() { super.didMoveToWindow(); report() }
+        override func traitCollectionDidChange(_ previous: UITraitCollection?) { super.traitCollectionDidChange(previous); report() }
+        private func report() {
+            // The screen's trait, not the window's (the window follows the override).
+            let dark = (window?.windowScene?.screen.traitCollection.userInterfaceStyle ?? UIScreen.main.traitCollection.userInterfaceStyle) != .light
+            DispatchQueue.main.async { [onChange] in onChange?(dark) }
+        }
     }
 }
 

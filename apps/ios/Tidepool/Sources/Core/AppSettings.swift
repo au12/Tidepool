@@ -19,6 +19,9 @@ final class AppSettings {
     /// Fetch the next few songs in the queue on Wi-Fi, so they keep playing without a signal.
     var precacheQueue: Bool { didSet { d.set(precacheQueue, forKey: "dl.precache"); if !precacheQueue { Downloads.shared.clearCached() } } }
 
+    /// Discover plays each card's song as it comes up.
+    var discoverAutoplay: Bool { didSet { d.set(discoverAutoplay, forKey: "discover.autoplay") } }
+
     private init() {
         wifiQuality = AudioQuality(rawValue: d.string(forKey: "q.wifi") ?? "") ?? .original
         cellularQuality = AudioQuality(rawValue: d.string(forKey: "q.cell") ?? "") ?? .mp3_320
@@ -30,6 +33,7 @@ final class AppSettings {
         offlineOnly = d.bool(forKey: "offlineOnly")
         scrobble = d.object(forKey: "scrobble") as? Bool ?? true
         precacheQueue = d.object(forKey: "dl.precache") as? Bool ?? true
+        discoverAutoplay = d.object(forKey: "discover.autoplay") as? Bool ?? true
     }
 
     var streamingQuality: AudioQuality {

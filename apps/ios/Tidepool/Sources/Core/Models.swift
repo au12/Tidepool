@@ -35,6 +35,10 @@ struct Song: Codable, Identifiable, Hashable, Sendable {
     var imageRef: String?
     /// Every artist on the song (OpenSubsonic), for songs with more than one.
     var artists: [ArtistRef]?
+    /// 1-5 stars; 0 or nil for none.
+    var userRating: Int?
+    var genre: String?
+    var playCount: Int?
 
     var isPreview: Bool { externalURL != nil && !isRadio }
     /// An internet radio station, played through Tidepool's relay.
@@ -84,6 +88,8 @@ struct Album: Codable, Identifiable, Hashable, Sendable {
     /// OpenSubsonic: "album", "ep", "single", "compilation", "live"...
     var releaseTypes: [String]?
     var artists: [ArtistRef]?
+    var userRating: Int?
+    var playCount: Int?
 }
 
 struct ArtistRef: Codable, Hashable, Sendable {
@@ -114,6 +120,15 @@ struct Playlist: Codable, Identifiable, Hashable, Sendable {
     var owner: String?
     var comment: String?
     var entry: [Song]?
+    var `public`: Bool?
+    var readonly: Bool?
+    /// Set on smart playlists (Navidrome refills them).
+    var validUntil: String?
+
+    var isSmart: Bool { validUntil != nil }
+    func editable(by username: String?) -> Bool {
+        (owner == nil || owner?.lowercased() == username?.lowercased()) && readonly != true && !isSmart
+    }
 }
 
 struct ArtistIndex: Codable, Hashable, Sendable {
@@ -180,8 +195,18 @@ struct Me: Codable, Hashable, Sendable {
     var prefs: Prefs?
 
     struct Addresses: Codable, Hashable, Sendable { var home: String?; var away: String? }
-    /// The few server-side preferences the apps use.
-    struct Prefs: Codable, Hashable, Sendable { var autoplay: Bool?; var shareListening: Bool? }
+    /// The server-side preferences the apps use (shared with the web player).
+    struct Prefs: Codable, Hashable, Sendable {
+        var autoplay: Bool?
+        var shareListening: Bool?
+        /// samurai, midnight, steel, classic or system.
+        var theme: String?
+        /// Start Discover songs at their catchy part.
+        var skipIntro: Bool?
+        var downloadOnLove: Bool?
+        /// Android Auto's (and CarPlay's) Add to playlist puts songs here; adding one elsewhere takes it out.
+        var carPlaylistId: String?
+    }
 }
 
 // MARK: - Tidepool 3.0: radio, family, Connect, EQ

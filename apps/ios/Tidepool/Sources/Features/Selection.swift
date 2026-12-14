@@ -55,7 +55,7 @@ struct SelectionBar: View {
                 action("Next", "text.line.first.and.arrowtriangle.forward") { player.playNext(songs); state.end() }
                 action("Queue", "text.line.last.and.arrowtriangle.forward") { player.append(songs, announce: true); state.end() }
                 Menu {
-                    Section("Playlist") { PlaylistPickerItems(songs: songs) }
+                    Button { PlaylistActions.pick(songs); state.end() } label: { Label("Playlist…", systemImage: "music.note.list") }
                     Section("Family playlist") { FamilyPickerItems(songs: songs) }
                 } label: {
                     label("Add", "music.note.list")

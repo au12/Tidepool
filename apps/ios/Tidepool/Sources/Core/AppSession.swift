@@ -71,18 +71,40 @@ final class AppSession {
         return URLSession(configuration: c)
     }()
 
-    /// Saves a server-side preference (autoplay, share listening).
+    /// Saves server-side preferences (autoplay, theme, Discover...). Only the fields set in `patch` change.
     func setPref(_ patch: Me.Prefs) async {
-        struct Body: Encodable { var autoplay: Bool?; var shareListening: Bool? }
         if var m = me {
             var prefs = m.prefs ?? Me.Prefs()
-            if let a = patch.autoplay { prefs.autoplay = a }
-            if let s = patch.shareListening { prefs.shareListening = s }
+            if let v = patch.autoplay { prefs.autoplay = v }
+            if let v = patch.shareListening { prefs.shareListening = v }
+            if let v = patch.theme { prefs.theme = v }
+            if let v = patch.skipIntro { prefs.skipIntro = v }
+            if let v = patch.downloadOnLove { prefs.downloadOnLove = v }
+            if let v = patch.carPlaylistId { prefs.carPlaylistId = v }
             m.prefs = prefs
             me = m
             if let d = try? JSONEncoder().encode(m) { UserDefaults.standard.set(d, forKey: "me") }
         }
-        do { try await api.call("/api/me/prefs", method: "PATCH", body: Body(autoplay: patch.autoplay, shareListening: patch.shareListening)) } catch {
+        do { try await api.call("/api/me/prefs", method: "PATCH", body: patch) } catch {
+            Toast.show(error.localizedDescription)
+        }
+    }
+
+    /// Sets or clears the car playlist (clearing needs an explicit null, which `setPref` can't send).
+    func setCarPlaylist(_ id: String?) async {
+        struct Body: Encodable {
+            var id: String?
+            enum K: String, CodingKey { case carPlaylistId }
+            func encode(to e: Encoder) throws { var c = e.container(keyedBy: K.self); try c.encode(id, forKey: .carPlaylistId) }
+        }
+        if var m = me {
+            var prefs = m.prefs ?? Me.Prefs()
+            prefs.carPlaylistId = id
+            m.prefs = prefs
+            me = m
+            if let d = try? JSONEncoder().encode(m) { UserDefaults.standard.set(d, forKey: "me") }
+        }
+        do { try await api.call("/api/me/prefs", method: "PATCH", body: Body(id: id)) } catch {
             Toast.show(error.localizedDescription)
         }
     }
