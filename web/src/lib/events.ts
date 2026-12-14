@@ -3,6 +3,7 @@ import { queryClient, refreshLibraryViews } from './hooks';
 import { useLive } from '../state/live';
 import { toast } from '../state/toast';
 import { onCastEvent, reattachCast } from './cast';
+import { applyCommand, eventsUrl, onConnectDevices, startConnect } from './connect';
 
 let source: EventSource | null = null;
 let refreshTimer: number | null = null;
@@ -18,8 +19,9 @@ function scheduleLibraryRefresh(): void {
 /** Live updates from the server (download progress, approvals, imports…). */
 export function connectEvents(): () => void {
   if (source) return () => {};
-  source = new EventSource('/api/events', { withCredentials: true });
+  source = new EventSource(eventsUrl(), { withCredentials: true });
   void reattachCast();
+  const stopConnect = startConnect();
   const seenReady = new Set<string>();
   source.onmessage = (ev) => {
     let e: ServerEvent;
@@ -69,6 +71,12 @@ export function connectEvents(): () => void {
         onCastEvent(e.deviceId, e.state);
         if (!e.state) void queryClient.invalidateQueries({ queryKey: ['cast', 'devices'] });
         break;
+      case 'connect':
+        onConnectDevices(e.devices);
+        break;
+      case 'connect-command':
+        applyCommand(e.command);
+        break;
       case 'notice':
         // Notices often follow background work (e.g. songs added to a playlist); refresh those views.
         void queryClient.invalidateQueries({ queryKey: ['appends'] });
@@ -78,6 +86,7 @@ export function connectEvents(): () => void {
     }
   };
   return () => {
+    stopConnect();
     source?.close();
     source = null;
   };

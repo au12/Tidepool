@@ -58,6 +58,8 @@ export interface NdAlbum {
   userRating?: number;
   song?: NdSong[];
   recordLabels?: { name: string }[];
+  /** OpenSubsonic: album, ep, single, compilation, live… */
+  releaseTypes?: string[];
 }
 
 export interface NdArtist {
@@ -105,9 +107,17 @@ export interface NdLyricLine {
   value: string;
 }
 
+export interface NdCue {
+  start: number;
+  end?: number;
+  value: string;
+}
+
 export interface NdLyrics {
   synced: boolean;
   line: NdLyricLine[];
+  /** Word-by-word timing (OpenSubsonic songLyrics v2), keyed by line index. */
+  words?: Record<number, NdCue[]>;
 }
 
 export type AlbumSort = 'newest' | 'recent' | 'frequent' | 'alphabeticalByName' | 'alphabeticalByArtist' | 'byYear' | 'starred' | 'random' | 'highest';
@@ -407,10 +417,18 @@ export const useLyrics = (songId: string | undefined) =>
     queryKey: ['nd', 'lyrics', songId],
     queryFn: async (): Promise<NdLyrics | null> => {
       try {
-        const r = await nd<{ lyricsList?: { structuredLyrics?: { synced: boolean; line?: NdLyricLine[] }[] } }>('getLyricsBySongId', { id: songId });
+        type Structured = { synced: boolean; line?: NdLyricLine[]; cueLine?: { index: number; agentId?: string; cue?: NdCue[] }[] };
+        const r = await nd<{ lyricsList?: { structuredLyrics?: Structured[] } }>('getLyricsBySongId', { id: songId, enhanced: true });
         const all = r.lyricsList?.structuredLyrics ?? [];
-        const pick = all.find((l) => l.synced && l.line?.length) ?? all.find((l) => l.line?.length);
-        return pick ? { synced: pick.synced, line: pick.line ?? [] } : null;
+        const pick = all.find((l) => l.synced && l.cueLine?.length) ?? all.find((l) => l.synced && l.line?.length) ?? all.find((l) => l.line?.length);
+        if (!pick) return null;
+        let words: Record<number, NdCue[]> | undefined;
+        if (pick.cueLine?.length) {
+          words = {};
+          // With several singers, the first cue line for a line index is the main one.
+          for (const c of pick.cueLine) if (c.cue?.length && !words[c.index]) words[c.index] = c.cue;
+        }
+        return { synced: pick.synced, line: pick.line ?? [], words };
       } catch {
         return null;
       }
@@ -425,7 +443,8 @@ export async function randomSongs(size = 200, folder?: number): Promise<Track[]>
 }
 
 export async function similarSongs(id: string, count = 50): Promise<Track[]> {
-  return songsToTracks((await nd<{ similarSongs2?: { song?: NdSong[] } }>('getSimilarSongs2', { id, count })).similarSongs2?.song);
+  // getSimilarSongs takes a song, album or artist id (getSimilarSongs2 wants an artist).
+  return songsToTracks((await nd<{ similarSongs?: { song?: NdSong[] } }>('getSimilarSongs', { id, count })).similarSongs?.song);
 }
 
 export async function albumTracks(id: string): Promise<Track[]> {

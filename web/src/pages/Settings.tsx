@@ -5,6 +5,7 @@ import { Bell, Fingerprint, KeyRound, LogOut, Monitor, Plus, Smartphone, Trash2 
 import type { Me, UserPrefs } from '@tidepool/shared';
 import { PageTitle } from '../components/Shell';
 import { Button, Chip, Sheet, Switch, TextField } from '../components/ui';
+import { setWarnOnReplace, warnOnReplace } from '../state/player';
 import { ApiError, del, errorMessage, post } from '../lib/api';
 import { useAuthConfig, useSecurity, useUpdatePrefs } from '../lib/hooks';
 import { currentSubscription, disablePush, enablePush, isIOS, isStandalone, pushSupported } from '../lib/push';
@@ -476,6 +477,25 @@ export function Settings({ me }: { me: Me }) {
           description="Starts the next song the moment this one ends, so live albums and DJ mixes flow without a break. The next song loads in the background near the end of each one."
         />
         <Switch
+          checked={prefs.autoplay}
+          onChange={(v) => set({ autoplay: v })}
+          label="Autoplay"
+          description="When the queue runs out, keep going with songs like the last one."
+        />
+        <ReplaceWarning />
+        <Switch
+          checked={prefs.shareListening}
+          onChange={(v) => set({ shareListening: v })}
+          label="Share my listening with the family"
+          description="Lets family members see what you’re playing and mix your favorites into Blend (Family page)."
+        />
+        <Switch
+          checked={prefs.followStarred}
+          onChange={(v) => set({ followStarred: v })}
+          label="Follow artists I favorite"
+          description="Artists you star in your library are followed automatically, so you hear about their new music."
+        />
+        <Switch
           checked={prefs.scrobble}
           onChange={(v) => set({ scrobble: v })}
           label="Count my plays"
@@ -500,5 +520,21 @@ export function Settings({ me }: { me: Me }) {
       </Group>
       <p className="mt-10 text-center text-xs text-ink-3">Tidepool runs on your server, for your music.</p>
     </div>
+  );
+}
+
+/** Kept on this device only, since it's about how you use this browser. */
+function ReplaceWarning() {
+  const [on, setOn] = useState(warnOnReplace());
+  return (
+    <Switch
+      checked={on}
+      onChange={(v) => {
+        setWarnOnReplace(v);
+        setOn(v);
+      }}
+      label="Ask before replacing my queue"
+      description="When you’ve lined songs up by hand, playing an album or playlist asks first."
+    />
   );
 }

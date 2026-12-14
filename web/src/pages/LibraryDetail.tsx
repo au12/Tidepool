@@ -26,6 +26,7 @@ import {
   useTopSongs,
   useMusicFolders,
   useNdPlaylists,
+  type NdAlbum,
 } from '../lib/subsonic';
 import { longDuration, plural } from '../lib/format';
 import { errorMessage, get } from '../lib/api';
@@ -129,6 +130,20 @@ export function NdAlbumPage() {
         actions={
           <>
             <PlayShuffle context={a.name} load={async () => tracks} />
+            <Button
+              onClick={() =>
+                void playFrom(async () => {
+                  const more = await similarSongs(a.id, 60);
+                  const mine = new Set(tracks.map((t) => t.id));
+                  // A taste of the album itself, then songs like it.
+                  const seed = [...tracks].sort(() => Math.random() - 0.5).slice(0, 3);
+                  return [...seed, ...more.filter((t) => !mine.has(t.id))];
+                }, { context: `Mix: ${a.name}` }).catch((err) => toast.error(errorMessage(err)))
+              }
+            >
+              <Sparkles className="h-4 w-4" />
+              Mix
+            </Button>
             <FavButton kind="album" id={a.id} starred={!!a.starred} />
             <IconButton label="Play next" onClick={() => { p().playNext(tracks); toast.success('Plays next'); }} className="h-11 w-11 bg-surface-2/70">
               <ListPlus className="h-5 w-5" />
@@ -155,6 +170,29 @@ export function NdAlbumPage() {
 }
 
 /* ------------------------------------------------------------------ artist */
+
+const RELEASE_GROUPS: { title: string; test: (types: string[]) => boolean }[] = [
+  { title: 'Compilations', test: (t) => t.includes('compilation') },
+  { title: 'Live', test: (t) => t.includes('live') },
+  { title: 'Soundtracks', test: (t) => t.includes('soundtrack') },
+  { title: 'Remixes', test: (t) => t.includes('remix') },
+  { title: 'EPs', test: (t) => t.includes('ep') },
+  { title: 'Singles', test: (t) => t.includes('single') },
+];
+
+/** Albums, EPs, singles, live… from the release type in the tags (MusicBrainz style). */
+export function groupReleases(albums: NdAlbum[]): { title: string; albums: NdAlbum[] }[] {
+  const typed = albums.some((a) => a.releaseTypes?.length);
+  if (!typed) return albums.length ? [{ title: 'Albums', albums }] : [];
+  const groups = new Map<string, NdAlbum[]>([['Albums', []]]);
+  for (const g of RELEASE_GROUPS) groups.set(g.title, []);
+  for (const a of albums) {
+    const t = (a.releaseTypes ?? []).map((x) => x.toLowerCase());
+    const g = RELEASE_GROUPS.find((r) => r.test(t));
+    groups.get(g?.title ?? 'Albums')!.push(a);
+  }
+  return [...groups].filter(([, list]) => list.length).map(([title, list]) => ({ title, albums: list }));
+}
 
 export function NdArtistPage() {
   const { id = '' } = useParams();
@@ -205,13 +243,15 @@ export function NdArtistPage() {
           <SongList tracks={top.data.slice(0, 10)} context={`${a.name}: top songs`} showAlbum />
         </Section>
       )}
-      <Section title="Albums">
-        <CardGrid>
-          {albums.map((al) => (
-            <AlbumCard key={al.id} album={al} sub={`${al.year ?? ''}${al.songCount ? `${al.year ? ' · ' : ''}${plural(al.songCount, 'song')}` : ''}`} />
-          ))}
-        </CardGrid>
-      </Section>
+      {groupReleases(albums).map((g) => (
+        <Section key={g.title} title={g.title}>
+          <CardGrid>
+            {g.albums.map((al) => (
+              <AlbumCard key={al.id} album={al} sub={`${al.year ?? ''}${al.songCount ? `${al.year ? ' · ' : ''}${plural(al.songCount, 'song')}` : ''}`} />
+            ))}
+          </CardGrid>
+        </Section>
+      ))}
       {similar.length > 0 && (
         <Section title="In your library, if you like this">
           <CardGrid round>

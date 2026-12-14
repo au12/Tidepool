@@ -862,6 +862,11 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST') for (const [k, v] of new URLSearchParams(await readBody(req))) params.append(k, v);
       return navidromeRest(method, params, res, req);
     }
+    // ---------- an internet radio station (plays a mock song, with ICY metadata headers)
+    if (p === '/radio/mock.mp3') {
+      res.setHeader('icy-name', 'Mock FM');
+      return serveAudio(req, res, '1');
+    }
     // ---------- Tidal image CDN
     const img = /^\/resources\/images\/((?:[0-9a-f]+\/){4}[0-9a-f]+)\/(\d+)x\d+\.jpg$/.exec(p);
     if (img) {

@@ -15,9 +15,12 @@ interface Props {
 
 /** Artwork from our own image proxy, with a calm placeholder while it loads. */
 export function Artwork({ image, size, alt = '', className = '', round = false, eager = false, vt }: Props) {
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
   const src = imageUrl(image, size);
+  // Remember which picture loaded or failed, so a new picture in the same spot starts fresh.
+  const [loadedSrc, setLoaded] = useState<string | null>(null);
+  const [failedSrc, setFailed] = useState<string | null>(null);
+  const loaded = !!src && loadedSrc === src;
+  const failed = !!src && failedSrc === src;
   const src2x = imageUrl(image, Math.min(1280, size * 2));
   const shape = round ? 'rounded-full' : 'rounded-[var(--radius-art)]';
   return (
@@ -30,8 +33,8 @@ export function Artwork({ image, size, alt = '', className = '', round = false, 
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
           draggable={false}
-          onLoad={() => setLoaded(true)}
-          onError={() => setFailed(true)}
+          onLoad={() => setLoaded(src)}
+          onError={() => setFailed(src)}
           className={`h-full w-full object-cover transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
         />
       ) : (

@@ -27,6 +27,9 @@ const Downloads = lazy(() => import('./pages/Library').then((m) => ({ default: m
 const ImportPage = lazy(() => import('./pages/Library').then((m) => ({ default: m.ImportPage })));
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 const Admin = lazy(() => import('./pages/Admin').then((m) => ({ default: m.Admin })));
+const RadioPage = lazy(() => import('./pages/Radio').then((m) => ({ default: m.RadioPage })));
+const FamilyPage = lazy(() => import('./pages/Family').then((m) => ({ default: m.FamilyPage })));
+const FamilyPlaylistPage = lazy(() => import('./pages/Family').then((m) => ({ default: m.FamilyPlaylistPage })));
 const LibraryTools = lazy(() => import('./pages/LibraryTools').then((m) => ({ default: m.LibraryTools })));
 
 /** Resolve "system" to a theme: Samurai when the device is dark, Steel when it is light. */
@@ -109,6 +112,9 @@ function Authed({ me }: { me: Me }) {
           <Route path="/settings" element={<Settings me={me} />} />
           <Route path="/admin" element={<Admin me={me} />} />
           <Route path="/admin/library" element={<LibraryTools me={me} />} />
+          <Route path="/radio" element={<RadioPage />} />
+          <Route path="/family" element={<FamilyPage me={me} />} />
+          <Route path="/family/playlist/:id" element={<FamilyPlaylistPage me={me} />} />
           <Route path="/share" element={<Share />} />
           <Route path="*" element={<NotFound />} />
         </Routes>

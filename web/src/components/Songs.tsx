@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { Disc3, Download, Heart, ListEnd, ListMusic, ListPlus, MoreHorizontal, Plus, Radio, Star, Trash2, UserRound } from 'lucide-react';
+import { Check, CheckSquare, Disc3, Download, Heart, ListEnd, ListMusic, ListPlus, MoreHorizontal, Play, Plus, Radio, Star, Trash2, UserRound, Users, X } from 'lucide-react';
 import type { Track } from '@tidepool/shared';
 import { Artwork } from './Artwork';
 import { Equalizer } from './PlayButton';
@@ -13,6 +13,7 @@ import { albumHref, artistHref, downloadUrl, similarSongs, useNdPlaylists, usePl
 import { errorMessage } from '../lib/api';
 import { useMe } from '../lib/hooks';
 import { toast } from '../state/toast';
+import { useFamilyActions, useFamilyPlaylists } from '../lib/family';
 
 /* ------------------------------------------------------------------ add to a playlist */
 
@@ -86,6 +87,71 @@ export function PlaylistPicker({ songIds, open, onClose }: { songIds: string[]; 
   );
 }
 
+/** Pick a family playlist for these songs (or make one). */
+export function FamilyPicker({ songIds, open, onClose }: { songIds: string[]; open: boolean; onClose: () => void }) {
+  const q = useFamilyPlaylists();
+  const actions = useFamilyActions();
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => {
+    if (open) setName('');
+  }, [open]);
+  const add = async (id: string, label: string) => {
+    setBusy(id);
+    try {
+      const r = await actions.add.mutateAsync({ id, songIds });
+      toast.success(r.added ? `Added to ${label}` : `Already in ${label}`);
+      onClose();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Sheet open={open} onClose={onClose} title="Add to a family playlist">
+      <form
+        className="mb-3 flex items-end gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!name.trim()) return;
+          setBusy('new');
+          try {
+            await actions.create.mutateAsync({ name: name.trim(), songIds });
+            toast.success(`Made ${name.trim()}`);
+            onClose();
+          } catch (err) {
+            toast.error(errorMessage(err));
+          } finally {
+            setBusy(null);
+          }
+        }}
+      >
+        <TextField label="New family playlist" placeholder="Name it" value={name} onChange={(e) => setName(e.target.value)} className="flex-1" maxLength={100} />
+        <Button type="submit" variant="primary" loading={busy === 'new'} disabled={!name.trim()}>
+          <Plus className="h-4 w-4" />
+          Make
+        </Button>
+      </form>
+      {q.isLoading && <Spinner className="mx-auto my-6" />}
+      <div className="grid gap-1">
+        {(q.data ?? []).map((p) => (
+          <button key={p.id} type="button" disabled={!!busy} onClick={() => void add(p.id, p.name)} className="flex items-center gap-3 rounded-2xl px-2 py-2 text-left hover:bg-surface-2 disabled:opacity-60">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-glass/15 text-glass">
+              <Users className="h-5 w-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="line-clamp-1 font-semibold">{p.name}</span>
+              <span className="line-clamp-1 text-sm text-ink-2">{p.songCount} songs</span>
+            </span>
+            {busy === p.id && <Spinner />}
+          </button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
 /* ------------------------------------------------------------------ the song menu */
 
 export interface SongMenuExtra {
@@ -129,11 +195,12 @@ export function Stars({ value, onChange, size = 'md' }: { value: number; onChang
 }
 
 /** Everything you can do with a library song. Tidal-only songs get the discovery menu instead. */
-export function SongMenu({ track, open, onClose, extra = [] }: { track: Track; open: boolean; onClose: () => void; extra?: SongMenuExtra[] }) {
+export function SongMenu({ track, open, onClose, extra = [], onSelect }: { track: Track; open: boolean; onClose: () => void; extra?: SongMenuExtra[]; onSelect?: () => void }) {
   const navigate = useNavigate();
   const star = useStar();
   const rate = useRate();
   const [picker, setPicker] = useState(false);
+  const [family, setFamily] = useState(false);
   const [rating, setRating] = useState(track.nd?.rating ?? 0);
   const [starred, setStarred] = useState(!!track.nd?.starred);
   useEffect(() => {
@@ -149,7 +216,7 @@ export function SongMenu({ track, open, onClose, extra = [] }: { track: Track; o
   const p = usePlayer.getState;
   return (
     <>
-      <Sheet open={open && !picker} onClose={onClose} title={track.title}>
+      <Sheet open={open && !picker && !family} onClose={onClose} title={track.title}>
         <div className="mb-3 flex items-center gap-3">
           <Artwork image={track.album?.cover} size={128} className="h-16 w-16" />
           <div className="min-w-0 flex-1">
@@ -171,6 +238,8 @@ export function SongMenu({ track, open, onClose, extra = [] }: { track: Track; o
           <Item icon={<ListPlus className="h-5 w-5" />} label="Play next" onClick={() => { p().playNext([track]); toast.success('Plays next'); onClose(); }} />
           <Item icon={<ListEnd className="h-5 w-5" />} label="Add to queue" onClick={() => { p().addToQueue([track]); toast.success('Added to the queue'); onClose(); }} />
           <Item icon={<ListMusic className="h-5 w-5" />} label="Add to a playlist" onClick={() => setPicker(true)} />
+          <Item icon={<Users className="h-5 w-5" />} label="Add to a family playlist" onClick={() => setFamily(true)} />
+          {onSelect && <Item icon={<CheckSquare className="h-5 w-5" />} label="Select songs" onClick={() => { onClose(); onSelect(); }} />}
           <Item
             icon={<Heart className={`h-5 w-5 ${starred ? 'text-coral' : ''}`} fill={starred ? 'currentColor' : 'none'} />}
             label={starred ? 'Remove from Favorites' : 'Add to Favorites'}
@@ -204,6 +273,7 @@ export function SongMenu({ track, open, onClose, extra = [] }: { track: Track; o
         </div>
       </Sheet>
       <PlaylistPicker songIds={[songId]} open={open && picker} onClose={() => { setPicker(false); onClose(); }} />
+      <FamilyPicker songIds={[songId]} open={open && family} onClose={() => { setFamily(false); onClose(); }} />
     </>
   );
 }
@@ -225,15 +295,40 @@ interface ListProps {
   onReorder?: (from: number, to: number) => void;
   /** Stable row keys (needed with onReorder so rows keep their identity while moving). */
   rowKey?: (t: Track, i: number) => string;
+  /** A second line under the artists (e.g. who added the song). */
+  subtitle?: (t: Track, i: number) => string | null;
 }
 
-export function SongList({ tracks, context, numbered = false, showAlbum = false, discs = false, extra, empty, onReorder, rowKey }: ListProps) {
+export function SongList({ tracks, context, numbered = false, showAlbum = false, discs = false, extra, empty, onReorder, rowKey, subtitle }: ListProps) {
   const ref = useRef<HTMLDivElement>(null);
   const reorder = useReorder(ref, tracks.length, (from, to) => onReorder?.(from, to));
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const anchor = useRef<number | null>(null);
+  // A different list (new page, new results) starts with nothing picked.
+  useEffect(() => setSel(new Set()), [tracks]);
+  useEffect(() => {
+    if (!sel.size) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSel(new Set());
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sel.size]);
   if (!tracks.length) return <>{empty ?? null}</>;
   const multiDisc = discs && new Set(tracks.map((t) => t.volumeNumber ?? 1)).size > 1;
+  const select = (i: number, range = false) => {
+    setSel((cur) => {
+      const next = new Set(cur);
+      if (range && anchor.current !== null) {
+        const [a, b] = [Math.min(anchor.current, i), Math.max(anchor.current, i)];
+        for (let k = a; k <= b; k++) next.add(k);
+      } else if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
+    anchor.current = i;
+  };
+  const selecting = sel.size > 0;
   return (
-    <div role="list" className="-mx-2" ref={ref}>
+    <div role="list" className="-mx-2" ref={ref} aria-multiselectable={selecting || undefined}>
       {tracks.map((t, i) => {
         const disc = t.volumeNumber ?? 1;
         const header = multiDisc && (i === 0 || (tracks[i - 1]!.volumeNumber ?? 1) !== disc);
@@ -248,13 +343,70 @@ export function SongList({ tracks, context, numbered = false, showAlbum = false,
               numbered={numbered}
               showAlbum={showAlbum}
               extra={extra?.(t, i)}
-              grip={onReorder ? reorder : undefined}
+              grip={onReorder && !selecting ? reorder : undefined}
               lifted={reorder.dragging === i}
+              subtitle={subtitle?.(t, i) ?? undefined}
+              selecting={selecting}
+              selected={sel.has(i)}
+              onSelect={(range) => select(i, range)}
             />
           </div>
         );
       })}
+      {selecting && <SelectionBar tracks={[...sel].sort((a, b) => a - b).map((i) => tracks[i]!)} total={tracks.length} context={context} onAll={() => setSel(new Set(tracks.map((_, i) => i)))} onDone={() => setSel(new Set())} />}
     </div>
+  );
+}
+
+/** The bar that appears while songs are selected: do one thing with all of them. */
+function SelectionBar({ tracks, total, context, onAll, onDone }: { tracks: Track[]; total: number; context: string; onAll: () => void; onDone: () => void }) {
+  const star = useStar();
+  const [picker, setPicker] = useState<null | 'playlist' | 'family'>(null);
+  const ids = tracks.map(navidromeSongId).filter((x): x is string => !!x);
+  const p = usePlayer.getState;
+  const act = (fn: () => void, msg?: string) => {
+    fn();
+    if (msg) toast.success(msg);
+    onDone();
+  };
+  const n = tracks.length;
+  const btn = 'flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-semibold hover:bg-surface-2 disabled:opacity-40';
+  return (
+    <>
+      <div className="fixed inset-x-3 bottom-[calc(9.5rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-3xl flex-wrap items-center gap-1 rounded-3xl bg-surface p-2 shadow-[0_20px_60px_-20px_rgba(0,0,0,0.6)] ring-1 ring-line-strong lg:bottom-[6.5rem]" role="toolbar" aria-label={`${n} selected`}>
+        <button type="button" onClick={onDone} className={btn} aria-label="Stop selecting">
+          <X className="h-4 w-4" />
+        </button>
+        <span className="mr-auto px-1 text-sm font-bold">
+          {n} selected
+          {n < total && (
+            <button type="button" onClick={onAll} className="ml-2 font-semibold text-glass hover:underline">
+              Select all
+            </button>
+          )}
+        </span>
+        <button type="button" className={btn} onClick={() => act(() => p().playList(tracks, { context }))}>
+          <Play className="h-4 w-4" fill="currentColor" /> Play
+        </button>
+        <button type="button" className={btn} onClick={() => act(() => p().playNext(tracks), 'They play next')}>
+          <ListPlus className="h-4 w-4" /> <span className="hidden sm:inline">Play next</span>
+        </button>
+        <button type="button" className={btn} onClick={() => act(() => p().addToQueue(tracks), 'Added to the queue')}>
+          <ListEnd className="h-4 w-4" /> <span className="hidden sm:inline">Queue</span>
+        </button>
+        <button type="button" className={btn} disabled={!ids.length} onClick={() => setPicker('playlist')}>
+          <ListMusic className="h-4 w-4" /> <span className="hidden sm:inline">Playlist</span>
+        </button>
+        <button type="button" className={btn} disabled={!ids.length} onClick={() => setPicker('family')} aria-label="Add to a family playlist">
+          <Users className="h-4 w-4" />
+        </button>
+        <button type="button" className={btn} disabled={!ids.length} onClick={() => act(() => ids.forEach((id) => star.mutate({ kind: 'song', id, on: true })), `Added ${ids.length} to Favorites`)} aria-label="Add to Favorites">
+          <Heart className="h-4 w-4" />
+        </button>
+      </div>
+      <PlaylistPicker songIds={ids} open={picker === 'playlist'} onClose={() => { setPicker(null); onDone(); }} />
+      <FamilyPicker songIds={ids} open={picker === 'family'} onClose={() => { setPicker(null); onDone(); }} />
+    </>
   );
 }
 
@@ -268,7 +420,16 @@ export function SongRow({
   extra,
   grip,
   lifted,
+  subtitle,
+  selecting = false,
+  selected = false,
+  onSelect,
 }: {
+  subtitle?: string;
+  selecting?: boolean;
+  selected?: boolean;
+  /** Pick this row (range: extend from the last one picked, like shift-click). */
+  onSelect?: (range: boolean) => void;
   track: Track;
   index: number;
   tracks: Track[];
@@ -289,6 +450,33 @@ export function SongRow({
     if (current) s.toggle();
     else s.playList(tracks, { start: index, context });
   };
+  // Long-press on touch screens starts selecting, like most music apps.
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
+  const pressStart = (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse' || !onSelect) return;
+    const p = { fired: false, timer: setTimeout(() => {
+      p.fired = true;
+      navigator.vibrate?.(10);
+      onSelect(false);
+    }, 450) };
+    press.current = p;
+  };
+  const pressEnd = () => {
+    if (press.current) clearTimeout(press.current.timer);
+  };
+  const onRowClick = (e: MouseEvent) => {
+    if (press.current?.fired) {
+      press.current = null;
+      e.preventDefault();
+      return;
+    }
+    if (onSelect && (selecting || e.metaKey || e.ctrlKey || e.shiftKey)) {
+      e.preventDefault();
+      onSelect(e.shiftKey);
+      return;
+    }
+    start();
+  };
   const onContext = (e: MouseEvent) => {
     e.preventDefault();
     setMenu(true);
@@ -297,12 +485,26 @@ export function SongRow({
   return (
     <div
       onContextMenu={onContext}
-      onDoubleClick={start}
-      className={`group flex h-14 items-center gap-3 rounded-xl px-2 transition ${lifted ? 'bg-surface-2 shadow-lg ring-1 ring-glass/40' : current ? 'bg-surface/80' : 'hover:bg-surface/50'}`}
+      onDoubleClick={selecting ? undefined : start}
+      aria-selected={selecting ? selected : undefined}
+      className={`group flex ${subtitle ? 'h-16' : 'h-14'} items-center gap-3 rounded-xl px-2 transition select-none ${lifted ? 'bg-surface-2 shadow-lg ring-1 ring-glass/40' : selected ? 'bg-glass/15' : current ? 'bg-surface/80' : 'hover:bg-surface/50'}`}
     >
       {grip && <Grip props={grip.handleProps(index, `Reorder ${track.title}`)} className="-mr-2 -ml-1" />}
-      <button type="button" onClick={start} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={`${playing ? 'Pause' : 'Play'} ${track.title}`}>
-        {numbered ? (
+      <button
+        type="button"
+        onClick={onRowClick}
+        onPointerDown={pressStart}
+        onPointerUp={pressEnd}
+        onPointerLeave={pressEnd}
+        onPointerCancel={pressEnd}
+        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+        aria-label={selecting ? `${selected ? 'Unselect' : 'Select'} ${track.title}` : `${playing ? 'Pause' : 'Play'} ${track.title}`}
+      >
+        {selecting ? (
+          <span className={`flex h-10 w-10 shrink-0 items-center justify-center`}>
+            <span className={`flex h-6 w-6 items-center justify-center rounded-md ring-2 ${selected ? 'bg-glass text-glass-ink ring-glass' : 'ring-line-strong'}`}>{selected && <Check className="h-4 w-4" strokeWidth={3} />}</span>
+          </span>
+        ) : numbered ? (
           <span className="flex w-7 shrink-0 justify-center text-sm text-ink-3 numeric">{current && playing ? <Equalizer /> : (track.trackNumber ?? index + 1)}</span>
         ) : (
           <span className="relative h-10 w-10 shrink-0">
@@ -325,6 +527,7 @@ export function SongRow({
               </span>
             ))}
           </span>
+          {subtitle && <span className="line-clamp-1 text-xs text-ink-3">{subtitle}</span>}
         </span>
       </button>
       {showAlbum && track.album && (
@@ -348,7 +551,7 @@ export function SongRow({
       <IconButton label="More" onClick={() => setMenu(true)} className="-mr-1 h-9 w-9">
         <MoreHorizontal className="h-5 w-5" />
       </IconButton>
-      <SongMenu track={track} open={menu} onClose={() => setMenu(false)} extra={extra} />
+      <SongMenu track={track} open={menu} onClose={() => setMenu(false)} extra={extra} onSelect={onSelect && !selecting ? () => onSelect(false) : undefined} />
     </div>
   );
 }

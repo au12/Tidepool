@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -23,10 +23,11 @@ import {
   X,
 } from 'lucide-react';
 import { artistNames, imageUrl, type Track } from '@tidepool/shared';
-import { navidromeSongId, queueKey, usePlayer, type SidePanel } from '../state/player';
+import { isRadio, navidromeSongId, queueKey, usePlayer, type SidePanel } from '../state/player';
+import { QualityChip, SwipeToSkip, useRadioNow } from './PlayerExtras';
 import { Artwork } from './Artwork';
 import { GetButton } from './GetButton';
-import { SongMenu } from './Songs';
+import { PlaylistPicker, SongMenu } from './Songs';
 import { IconButton, Sheet } from './ui';
 import { Grip, useReorder } from './Reorder';
 import { CastButton, CastSheet, useCastLine } from './CastPicker';
@@ -131,6 +132,7 @@ function Favorite({ track, className = '' }: { track: Track; className?: string 
   const songId = navidromeSongId(track);
   const [on, setOn] = useState(!!track.nd?.starred);
   useEffect(() => setOn(!!track.nd?.starred), [track]);
+  if (isRadio(track)) return null;
   if (!songId) return <GetButton kind="track" id={track.id} lib={track.lib} req={track.req} variant="icon" />;
   return (
     <IconButton
@@ -213,6 +215,9 @@ function QueueList({ onPick }: { onPick?: () => void }) {
   const removeAt = usePlayer((s) => s.removeAt);
   const move = usePlayer((s) => s.move);
   const clear = usePlayer((s) => s.clearUpcoming);
+  const autoFrom = usePlayer((s) => s.autoFrom);
+  const [saving, setSaving] = useState(false);
+  const saveIds = queue.map(navidromeSongId).filter((x): x is string => !!x);
   const upcoming = queue.slice(index + 1, index + 201);
   const listRef = useRef<HTMLOListElement>(null);
   const reorder = useReorder(listRef, upcoming.length, (from, to) => move(index + 1 + from, index + 1 + to));
@@ -221,17 +226,29 @@ function QueueList({ onPick }: { onPick?: () => void }) {
     <div>
       <div className="mb-1 flex items-baseline justify-between gap-2 px-1">
         <p className="min-w-0 truncate text-xs font-bold tracking-[0.08em] text-ink-3 uppercase">{context ? `Up next · ${context}` : 'Up next'}</p>
-        {upcoming.length > 0 && (
-          <button type="button" onClick={clear} className="shrink-0 text-xs font-bold text-ink-3 hover:text-ink">
-            Clear
-          </button>
-        )}
+        <span className="flex shrink-0 gap-3">
+          {saveIds.length > 1 && (
+            <button type="button" onClick={() => setSaving(true)} className="text-xs font-bold text-ink-3 hover:text-ink">
+              Save as playlist
+            </button>
+          )}
+          {upcoming.length > 0 && (
+            <button type="button" onClick={clear} className="text-xs font-bold text-ink-3 hover:text-ink">
+              Clear
+            </button>
+          )}
+        </span>
       </div>
+      <PlaylistPicker songIds={saveIds} open={saving} onClose={() => setSaving(false)} />
       {upcoming.length === 0 && <p className="px-1 py-4 text-sm text-ink-3">That’s the last song.</p>}
       <ol ref={listRef}>
         {upcoming.map((t, i) => {
           const at = index + 1 + i;
           return (
+            <Fragment key={queueKey(t)}>
+            {autoFrom !== null && at === Math.max(autoFrom, index + 1) && (
+              <li key="autoplay" className="mt-3 mb-1 px-1 text-xs font-bold tracking-[0.08em] text-ink-3 uppercase">Autoplay · similar songs</li>
+            )}
             <li
               key={queueKey(t)}
               data-reorder-row=""
@@ -257,10 +274,33 @@ function QueueList({ onPick }: { onPick?: () => void }) {
                 <X className="h-4 w-4" />
               </IconButton>
             </li>
+            </Fragment>
           );
         })}
       </ol>
     </div>
+  );
+}
+
+/** The playing line, lit word by word as it's sung. Spacing comes from the line's own text. */
+function Words({ line, cues, ms, lit, muted }: { line: string; cues: { start: number; value: string }[]; ms: number; lit: string; muted: string }) {
+  let cursor = 0;
+  const parts = cues.map((c) => {
+    const at = line.indexOf(c.value.trim(), cursor);
+    if (at < 0) return c.value;
+    const text = line.slice(cursor, at + c.value.trim().length);
+    cursor = at + c.value.trim().length;
+    return text;
+  });
+  return (
+    <>
+      {cues.map((c, i) => (
+        <span key={i} className={`transition-colors duration-150 ${c.start <= ms + 120 ? lit : muted}`}>
+          {parts[i]}
+        </span>
+      ))}
+      {cursor > 0 && cursor < line.length && <span className={muted}>{line.slice(cursor)}</span>}
+    </>
   );
 }
 
@@ -297,7 +337,7 @@ function Lyrics({ track, tone = 'ink' }: { track: Track; tone?: 'ink' | 'white' 
           onClick={synced && l.start !== undefined ? () => seek(l.start! / 1000) : undefined}
           className={`font-display text-[1.35rem] leading-snug font-[700] transition-colors ${synced ? `cursor-pointer ${i === active ? lit : muted}` : lit}`}
         >
-          {l.value || '♪'}
+          {i === active && q.data?.words?.[i] ? <Words line={l.value} cues={q.data.words[i]!} ms={position * 1000} lit={lit} muted={muted} /> : l.value || '♪'}
         </p>
       ))}
     </div>
@@ -381,9 +421,7 @@ export function SidePanelView() {
                   {t.artists.map((a, i) => (
                     <span key={`${a.id}-${i}`}>
                       {i > 0 && ', '}
-                      <Link to={artistHref(a.id)} className="hover:text-ink hover:underline">
-                        {a.name}
-                      </Link>
+                      {a.id ? (<Link to={artistHref(a.id)} className="hover:text-ink hover:underline">{a.name}</Link>) : a.name}
                     </span>
                   ))}
                 </p>
@@ -413,6 +451,7 @@ export function PlayerBar() {
   const [sleep, setSleep] = useState(false);
   const [menu, setMenu] = useState(false);
   const q = qualityLabel(t);
+  const radioNow = useRadioNow(t);
   const toggle = (p: SidePanel) => {
     // The side panel needs a wide window; on smaller ones the full player shows it instead.
     if (!window.matchMedia('(min-width: 1280px)').matches) return setExpanded(true, p);
@@ -437,12 +476,11 @@ export function PlayerBar() {
                 )}
               </p>
               <p className="line-clamp-1 text-sm text-ink-2">
+                {radioNow && <span className="text-glass">{radioNow} · </span>}
                 {t.artists.map((a, i) => (
                   <span key={`${a.id}-${i}`}>
                     {i > 0 && ', '}
-                    <Link to={artistHref(a.id)} className="hover:text-ink hover:underline">
-                      {a.name}
-                    </Link>
+                    {a.id ? (<Link to={artistHref(a.id)} className="hover:text-ink hover:underline">{a.name}</Link>) : a.name}
                   </span>
                 ))}
               </p>
@@ -465,17 +503,23 @@ export function PlayerBar() {
           </IconButton>
           <RepeatButton className="h-9 w-9" />
         </div>
-        <div className="flex w-full max-w-[36rem] items-center gap-2 text-xs text-ink-3 numeric">
-          <span className="w-10 text-right">
-            <Time />
-          </span>
-          <Seek />
-          <span className="w-10">{duration(t?.duration)}</span>
-        </div>
+        {isRadio(t) ? (
+          <p className="flex h-4 items-center gap-2 text-[0.7rem] font-bold tracking-[0.12em] text-ink-2 uppercase">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-coral" /> Live radio
+          </p>
+        ) : (
+          <div className="flex w-full max-w-[36rem] items-center gap-2 text-xs text-ink-3 numeric">
+            <span className="w-10 text-right">
+              <Time />
+            </span>
+            <Seek />
+            <span className="w-10">{duration(t?.duration)}</span>
+          </div>
+        )}
       </div>
       <div className="flex items-center justify-end gap-1 text-ink-2">
         <CastLine />
-        {q && <span className="mr-1 hidden rounded-md border border-line-strong px-1.5 py-0.5 text-[0.7rem] font-bold whitespace-nowrap xl:inline">{q}</span>}
+        {q && t && <QualityChip track={t} className="mr-1 hidden rounded-md border border-line-strong px-1.5 py-0.5 text-[0.7rem] whitespace-nowrap hover:no-underline xl:inline" />}
         <IconButton label="Sleep timer" onClick={() => setSleep(true)} className={`h-9 w-9 ${sleeping ? 'text-glass' : ''}`}>
           <Moon className="h-[1.1rem] w-[1.1rem]" />
         </IconButton>
@@ -570,6 +614,7 @@ export function FullPlayer() {
   const [castOpen, setCastOpen] = useState(false);
   const castLine = useCastLine();
   const q = qualityLabel(t);
+  const radioNow = useRadioNow(t);
 
   useEffect(() => {
     if (!open) {
@@ -616,7 +661,9 @@ export function FullPlayer() {
             <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:items-center lg:gap-12">
               <div className={`${view === 'art' ? 'flex' : 'hidden lg:flex'} min-h-0 flex-1 items-center justify-center py-4`}>
                 <motion.div animate={{ scale: playing ? 1 : 0.92 }} transition={{ type: 'spring', stiffness: 260, damping: 24 }} className="aspect-square w-full max-w-[min(100%,46vh)] lg:max-w-[min(100%,60vh)]">
-                  <Artwork image={t.album?.cover} size={750} eager className="h-full w-full rounded-[1.1rem] shadow-[0_30px_80px_-24px_rgba(0,0,0,0.7)]" />
+                  <SwipeToSkip className="h-full w-full">
+                    <Artwork image={t.album?.cover} size={750} eager className="h-full w-full rounded-[1.1rem] shadow-[0_30px_80px_-24px_rgba(0,0,0,0.7)]" />
+                  </SwipeToSkip>
                 </motion.div>
               </div>
               {view !== 'art' && (
@@ -632,13 +679,12 @@ export function FullPlayer() {
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <h2 className="line-clamp-2 text-2xl font-[720]">{t.title}</h2>
+                  {radioNow && <p className="mt-0.5 line-clamp-1 text-base font-semibold text-glass">{radioNow}</p>}
                   <p className="mt-0.5 line-clamp-1 text-lg text-white/75">
                     {t.artists.map((a, i) => (
                       <span key={`${a.id}-${i}`}>
                         {i > 0 && ', '}
-                        <Link to={artistHref(a.id)} onClick={close} className="hover:underline">
-                          {a.name}
-                        </Link>
+                        {a.id ? (<Link to={artistHref(a.id)} onClick={close} className="hover:underline">{a.name}</Link>) : a.name}
                       </span>
                     ))}
                   </p>
@@ -649,12 +695,20 @@ export function FullPlayer() {
               </div>
               {error && <p className="mt-2 text-sm font-semibold text-coral">{error}</p>}
               <div className="mt-4">
-                <Seek tone="white" />
-                <div className="mt-1 flex justify-between text-xs text-white/70 numeric">
-                  <Time />
-                  {q && <span className="font-bold">{q}</span>}
-                  <Time remaining />
-                </div>
+                {isRadio(t) ? (
+                  <p className="flex items-center gap-2 text-xs font-bold tracking-[0.12em] text-white/80 uppercase">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-coral" /> Live
+                  </p>
+                ) : (
+                  <>
+                    <Seek tone="white" />
+                    <div className="mt-1 flex justify-between text-xs text-white/70 numeric">
+                      <Time />
+                      {q && <QualityChip track={t} />}
+                      <Time remaining />
+                    </div>
+                  </>
+                )}
               </div>
               <div className="mt-3 flex items-center justify-between">
                 <ShuffleButton className="text-white! hover:bg-white/10! [&[aria-pressed=false]]:opacity-60" />

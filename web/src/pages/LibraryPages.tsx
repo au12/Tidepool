@@ -1,6 +1,6 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ChevronRight, Disc3, Download, Heart, ListMusic, Mic2, Music2, Plus, Search, Shuffle, Sparkles, Tags } from 'lucide-react';
+import { ChevronRight, Disc3, Download, Heart, ListMusic, Mic2, Music2, Plus, Search, Shuffle, Sparkles, Tags, Users, RadioTower } from 'lucide-react';
 import { PageTitle } from '../components/Shell';
 import { AlbumCard, ArtistCard, CardGrid, GridSkeleton, LoadMore, PlaylistCard, PlayShuffle } from '../components/LibraryCards';
 import { SongList } from '../components/Songs';
@@ -86,6 +86,8 @@ const SECTIONS = [
   { to: '/library/songs', label: 'Songs', icon: Music2 },
   { to: '/library/genres', label: 'Genres', icon: Tags },
   { to: '/library/favorites', label: 'Favorites', icon: Heart },
+  { to: '/family', label: 'Family', icon: Users },
+  { to: '/radio', label: 'Radio', icon: RadioTower },
   { to: '/downloads', label: 'Downloads', icon: Download },
 ];
 

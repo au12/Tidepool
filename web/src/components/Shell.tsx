@@ -1,11 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
-import { Disc3, Download, Heart, Home, Library, LogOut, Mic2, Music2, Plus, Search, Settings, ShieldCheck, Sparkles, Tags, Wrench } from 'lucide-react';
+import { Disc3, Download, Heart, Home, Library, LogOut, Mic2, Music2, Plus, RadioTower, Search, Settings, ShieldCheck, Sparkles, Tags, Users, Wrench } from 'lucide-react';
 import type { Me } from '@tidepool/shared';
 import { ACTIVE_REQUEST_STATUSES } from '@tidepool/shared';
 import { Logo, LogoMark } from './Logo';
 import { FullPlayer, MiniPlayer, PlayerBar, SidePanelView } from './Player';
+import { ReplaceQueueSheet } from './PlayerExtras';
+import { ConnectBanner } from './Connect';
 import { Artwork } from './Artwork';
 import { Sheet } from './ui';
 import { usePlayer } from '../state/player';
@@ -156,6 +158,8 @@ function Sidebar({ me, onAccount }: { me: Me; onAccount: () => void }) {
           <RailLink to="/" icon={Home} label="Home" end />
           <RailLink to="/search" icon={Search} label="Search" />
           <RailLink to="/today" icon={Sparkles} label="Discover" active={pathname.startsWith('/today') || pathname.startsWith('/discover')} />
+          <RailLink to="/family" icon={Users} label="Family" />
+          <RailLink to="/radio" icon={RadioTower} label="Radio" />
         </nav>
         <p className="mt-6 mb-1.5 px-3 text-xs font-bold tracking-[0.08em] text-ink-3 uppercase">Library</p>
         <nav aria-label="Library" className="grid gap-0.5">
@@ -289,6 +293,8 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
       </div>
 
       <FullPlayer />
+      <ReplaceQueueSheet />
+      <ConnectBanner />
       <Toasts />
       <AccountSheet me={me} open={account} onClose={() => setAccount(false)} />
     </div>

@@ -743,6 +743,8 @@ export function imageUrl(ref: ImageRef | null | undefined, size: number): string
   if (!ref) return null;
   // Navidrome art ("nd:<coverArt id>") comes straight from Navidrome through the Subsonic route.
   if (ref.startsWith('nd:')) return `/api/subsonic/getCoverArt?id=${encodeURIComponent(ref.slice(3))}&size=${size}`;
+  // Internet radio logos come through Tidepool (they live all over the web).
+  if (ref.startsWith('radio:')) return `/api/radio/${encodeURIComponent(ref.slice(6))}/icon`;
   return `/img/${encodeURIComponent(ref)}/${size}`;
 }
 

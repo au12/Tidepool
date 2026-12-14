@@ -1,8 +1,10 @@
 import { create } from 'zustand';
-import type { Track, UserPrefs } from '@tidepool/shared';
+import type { RadioStation, Track, UserPrefs } from '@tidepool/shared';
 import { artistNames, imageUrl } from '@tidepool/shared';
 import { load, save } from '../lib/storage';
-import { nd, ndWrite, songsToTracks, streamUrl, type NdSong } from '../lib/subsonic';
+import { nd, ndWrite, similarSongs, songsToTracks, streamUrl, type NdSong } from '../lib/subsonic';
+import { forgetBookmark, resumePoint, saveBookmark, isLongTrack } from '../lib/bookmarks';
+import { toast } from './toast';
 
 /**
  * Two audio elements: the one playing, and a spare that loads the next song near the end of
@@ -48,10 +50,11 @@ export const currentRemote = () => remote;
 export const castable = (t: Track) => !!navidromeSongId(t);
 
 type Quality = UserPrefs['streamQuality'];
-const playback = { quality: 'original' as Quality, cellular: '192' as Quality, replayGain: 'off' as UserPrefs['replayGain'], scrobble: true, gapless: true };
+const playback = { quality: 'original' as Quality, cellular: '192' as Quality, replayGain: 'off' as UserPrefs['replayGain'], scrobble: true, gapless: true, autoplay: true };
 
 /** Called when the signed-in person's preferences load or change. */
-export function setPlaybackPrefs(p: Pick<UserPrefs, 'streamQuality' | 'streamQualityCellular' | 'replayGain' | 'scrobble' | 'gapless'>): void {
+export function setPlaybackPrefs(p: Pick<UserPrefs, 'streamQuality' | 'streamQualityCellular' | 'replayGain' | 'scrobble' | 'gapless' | 'autoplay'>): void {
+  playback.autoplay = p.autoplay ?? true;
   playback.quality = p.streamQuality;
   playback.cellular = p.streamQualityCellular;
   playback.replayGain = p.replayGain;
@@ -60,6 +63,14 @@ export function setPlaybackPrefs(p: Pick<UserPrefs, 'streamQuality' | 'streamQua
   if (!p.gapless) clearSpare();
   applyVolume();
 }
+
+/** The quality songs stream at right now (Wi-Fi or mobile data setting). */
+export function currentStreamQuality(): Quality {
+  return onCellular() ? playback.cellular : playback.quality;
+}
+
+/** The ReplayGain mode in use. */
+export const replayGainMode = () => playback.replayGain;
 
 function onCellular(): boolean {
   const c = (navigator as Navigator & { connection?: { type?: string } }).connection;
@@ -73,7 +84,26 @@ export function navidromeSongId(t: Track): string | null {
   return null;
 }
 
+/* ------------------------------------------------------------------ internet radio */
+
+export const isRadio = (t: Track | null | undefined): boolean => !!t && t.id.startsWith('radio:');
+
+/** A station as something the player can play: a live stream with no length. */
+export function radioTrack(s: RadioStation): Track {
+  return {
+    id: `radio:${s.id}`,
+    title: s.name,
+    duration: 0,
+    explicit: false,
+    artists: [{ id: '', name: [s.country, ...s.tags.slice(0, 2)].filter(Boolean).join(' · ') || 'Internet radio' }],
+    album: { id: '', title: 'Internet radio', cover: `radio:${s.id}` },
+    quality: null,
+    streamable: true,
+  };
+}
+
 function srcFor(t: Track): string {
+  if (isRadio(t)) return `/api/radio/${encodeURIComponent(t.id.slice(6))}/stream`;
   const songId = navidromeSongId(t);
   if (songId) return streamUrl(songId, onCellular() ? playback.cellular : playback.quality);
   return `/api/preview/play/${encodeURIComponent(t.id)}`;
@@ -200,6 +230,7 @@ function makeElement(): HTMLAudioElement {
     if (now - lastTick < 250) return;
     lastTick = now;
     usePlayer.setState({ position, duration });
+    if (s.current && isLongTrack(s.current)) saveBookmark(s.current, position, duration);
     if (s.current && !scrobbled && duration > 30 && (position >= duration / 2 || position >= 240)) {
       scrobbled = true;
       scrobbleNow(s.current, true);
@@ -229,6 +260,8 @@ function makeElement(): HTMLAudioElement {
   on('pause', () => {
     if (isSilent()) return;
     cancelHandoff();
+    const cur = usePlayer.getState().current;
+    if (cur && isLongTrack(cur)) saveBookmark(cur, a.currentTime, a.duration, true);
     usePlayer.setState({ isPlaying: false });
     persistSoon(0);
   });
@@ -239,6 +272,7 @@ function makeElement(): HTMLAudioElement {
     if (isSilent()) return;
     cancelHandoff();
     const s = usePlayer.getState();
+    if (s.current && isLongTrack(s.current)) forgetBookmark(s.current);
     if (s.sleepAfterTrack) {
       usePlayer.setState({ sleepAfterTrack: false, isPlaying: false });
       return;
@@ -301,7 +335,7 @@ function unlockSpare(): void {
 /** What plays after the current song, if anything. */
 function upcoming(): { track: Track; index: number } | null {
   const s = usePlayer.getState();
-  if (!s.current || s.sleepAfterTrack) return null;
+  if (!s.current || s.sleepAfterTrack || isRadio(s.current)) return null;
   if (s.repeat === 'one') return { track: s.current, index: s.index };
   const n = s.index + 1;
   if (n < s.queue.length) return { track: s.queue[n]!, index: n };
@@ -337,6 +371,8 @@ function gapless(position: number, duration: number): void {
   const up = upcoming();
   if (!up) {
     if (spareKey) clearSpare();
+    // Nothing left: line up similar songs now, so autoplay can still start without a gap.
+    void extendWithSimilar();
     return;
   }
   const key = keyFor(up.track);
@@ -477,10 +513,16 @@ interface PlayerState {
   castTarget: { kind: Remote['kind']; id: string; name: string } | null;
   airplayAvailable: boolean;
   airplayOn: boolean;
+  /** Where autoplay's similar songs start in the queue (null when there are none). */
+  autoFrom: number | null;
+  /** The queue was built by hand (Play next, Add to queue, dragging), so replacing it asks first. */
+  queueEdited: boolean;
+  /** A list waiting for "Replace your queue?" to be answered. */
+  pendingReplace: { tracks: Track[]; opts: { start?: number; context?: string; shuffle?: boolean } } | null;
 
   play: (track: Track, opts?: PlayOpts) => void;
   /** Play a list from one song (or from the top), optionally shuffled. */
-  playList: (tracks: Track[], opts?: { start?: number; context?: string; shuffle?: boolean }) => void;
+  playList: (tracks: Track[], opts?: { start?: number; context?: string; shuffle?: boolean; force?: boolean }) => void;
   toggle: (track?: Track, opts?: PlayOpts) => void;
   pause: () => void;
   resume: () => void;
@@ -559,6 +601,9 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   castTarget: null,
   airplayAvailable: false,
   airplayOn: false,
+  autoFrom: null,
+  queueEdited: false,
+  pendingReplace: null,
 
   play: (track, opts = {}) => {
     const a = el();
@@ -568,11 +613,11 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     if (opts.queue && opts.queue.length) {
       queue = opts.queue.map(keyed);
       index = Math.max(0, opts.queue.findIndex((t) => t.id === track.id));
-      set({ unshuffled: null });
+      set({ unshuffled: null, autoFrom: null, queueEdited: false });
     } else if (index < 0) {
       queue = [keyed(track)];
       index = 0;
-      set({ unshuffled: null });
+      set({ unshuffled: null, autoFrom: null, queueEdited: false });
     }
     const t = queue[index]!;
     const startAt = opts.startAt ?? 0;
@@ -603,10 +648,25 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     void a.play().then(() => (primed = true)).catch(() => set({ isPlaying: false, isLoading: false }));
     mediaSession(t);
     persistSoon(0);
+    // Long tracks (mixes, live sets, audiobooks) pick up where you left off.
+    if (!startAt && isLongTrack(t)) {
+      void resumePoint(t).then((at) => {
+        const cur = get().current;
+        if (!at || !cur || queueKey(cur) !== queueKey(t) || el().currentTime > 5) return;
+        get().seek(at);
+        toast.info(`Picked up where you left off (${fmtTime(at)})`);
+      });
+    }
   },
 
   playList: (tracks, opts = {}) => {
     if (!tracks.length) return;
+    const now = get();
+    if (!opts.force && now.queueEdited && now.queue.length - now.index - 1 >= 3 && warnOnReplace()) {
+      set({ pendingReplace: { tracks, opts } });
+      return;
+    }
+    set({ pendingReplace: null, autoFrom: null, queueEdited: false });
     let list = tracks.map(keyed);
     let start = Math.max(0, Math.min(opts.start ?? 0, list.length - 1));
     let unshuffled: Track[] | null = null;
@@ -676,7 +736,14 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     const n = s.index + 1;
     if (n < s.queue.length) s.play(s.queue[n]!);
     else if (s.repeat === 'all' && s.queue.length) s.play(s.queue[0]!);
-    else if (auto) set({ isPlaying: false, position: 0 });
+    else if (auto) {
+      // The queue ran out: keep going with similar songs (Settings → Autoplay).
+      void extendWithSimilar().then((ok) => {
+        const st = get();
+        if (ok && st.queue[n]) st.play(st.queue[n]!);
+        else set({ isPlaying: false, position: 0 });
+      });
+    }
   },
 
   prev: () => {
@@ -724,7 +791,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     if (!s.current) return s.playList(tracks);
     const add = tracks.map(keyed);
     const queue = [...s.queue.slice(0, s.index + 1), ...add, ...s.queue.slice(s.index + 1)];
-    set({ queue, unshuffled: s.unshuffled ? [...s.unshuffled, ...add] : null });
+    set({ queue, unshuffled: s.unshuffled ? [...s.unshuffled, ...add] : null, queueEdited: true, autoFrom: s.autoFrom !== null ? s.autoFrom + add.length : null });
     syncRemote();
     persistSoon(0);
   },
@@ -734,7 +801,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     if (!tracks.length) return;
     if (!s.current) return s.playList(tracks);
     const add = tracks.map(keyed);
-    set({ queue: [...s.queue, ...add], unshuffled: s.unshuffled ? [...s.unshuffled, ...add] : null });
+    set({ queue: [...s.queue, ...add], unshuffled: s.unshuffled ? [...s.unshuffled, ...add] : null, queueEdited: true });
     syncRemote();
     persistSoon(0);
   },
@@ -748,6 +815,8 @@ export const usePlayer = create<PlayerState>((set, get) => ({
       queue,
       index: index < s.index ? s.index - 1 : s.index,
       unshuffled: s.unshuffled ? s.unshuffled.filter((t) => queueKey(t) !== queueKey(gone)) : null,
+      autoFrom: s.autoFrom !== null && index < s.autoFrom ? s.autoFrom - 1 : s.autoFrom,
+      queueEdited: true,
     });
     syncRemote();
     persistSoon(0);
@@ -760,14 +829,14 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     const [item] = queue.splice(from, 1);
     queue.splice(to, 0, item!);
     const index = queue.findIndex((t) => s.current && queueKey(t) === queueKey(s.current));
-    set({ queue, index: Math.max(0, index) });
+    set({ queue, index: Math.max(0, index), queueEdited: true });
     syncRemote();
     persistSoon(0);
   },
 
   clearUpcoming: () => {
     const s = get();
-    set({ queue: s.queue.slice(0, s.index + 1), unshuffled: null });
+    set({ queue: s.queue.slice(0, s.index + 1), unshuffled: null, autoFrom: null });
     syncRemote();
     persistSoon(0);
   },
@@ -830,6 +899,46 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     persistSoon(0);
   },
 }));
+
+/* ------------------------------------------------------------------ autoplay + replacing the queue */
+
+let autoplayFor: string | null = null;
+
+/** Add similar songs after the last one, once per song. Returns whether any were added. */
+async function extendWithSimilar(): Promise<boolean> {
+  const s = usePlayer.getState();
+  const cur = s.current;
+  if (!playback.autoplay || !cur || isRadio(cur) || s.repeat !== 'off' || s.sleepAfterTrack) return false;
+  if (s.index < s.queue.length - 1) return true;
+  const seed = navidromeSongId(cur);
+  if (!seed || autoplayFor === queueKey(cur)) return false;
+  autoplayFor = queueKey(cur);
+  try {
+    const have = new Set(s.queue.map(navidromeSongId));
+    const more = (await similarSongs(seed, 40)).filter((t) => !have.has(navidromeSongId(t))).slice(0, 20);
+    if (!more.length) return false;
+    const st = usePlayer.getState();
+    if (st.current && queueKey(st.current) !== queueKey(cur)) return false;
+    usePlayer.setState({ queue: [...st.queue, ...more.map(keyed)], autoFrom: st.autoFrom ?? st.queue.length, unshuffled: st.unshuffled ? [...st.unshuffled, ...more] : null });
+    syncRemote();
+    persistSoon(0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const REPLACE_KEY = 'tidepool:warnReplaceQueue';
+export const warnOnReplace = () => localStorage.getItem(REPLACE_KEY) !== 'off';
+export const setWarnOnReplace = (on: boolean) => localStorage.setItem(REPLACE_KEY, on ? 'on' : 'off');
+
+function fmtTime(sec: number): string {
+  const s = Math.floor(sec);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`;
+}
 
 function syncRemote(): void {
   if (!remote) return;
