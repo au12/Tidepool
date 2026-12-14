@@ -10,7 +10,9 @@ enum Keychain {
         guard let value, let data = value.data(using: .utf8) else { return }
         var add = base
         add[kSecValueData as String] = data
+        #if os(iOS)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        #endif
         SecItemAdd(add as CFDictionary, nil)
     }
 

@@ -5,7 +5,7 @@ import Foundation
 @MainActor
 enum Library {
     private static let dir: URL = {
-        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("api", isDirectory: true)
+        let d = AppPaths.caches.appendingPathComponent("api", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }()

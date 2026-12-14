@@ -1,20 +1,39 @@
 import CoreImage
 import CryptoKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+typealias PlatformImage = UIImage
+typealias PlatformColor = UIColor
+#else
+import AppKit
+typealias PlatformImage = NSImage
+typealias PlatformColor = NSColor
+
+extension NSImage {
+    func jpegData(compressionQuality: CGFloat) -> Data? {
+        guard let cg = cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        return NSBitmapImageRep(cgImage: cg).representation(using: .jpeg, properties: [.compressionFactor: compressionQuality])
+    }
+}
+
+extension Image {
+    init(uiImage: NSImage) { self.init(nsImage: uiImage) }
+}
+#endif
 
 /// Loads cover art with the session's credentials, caching in memory and on disk.
 actor ImagePipeline {
     static let shared = ImagePipeline()
 
-    private let memory = NSCache<NSString, UIImage>()
-    private var inflight: [String: Task<UIImage?, Never>] = [:]
+    private let memory = NSCache<NSString, PlatformImage>()
+    private var inflight: [String: Task<PlatformImage?, Never>] = [:]
     private let disk: URL
     private let ciContext = CIContext(options: [.workingColorSpace: NSNull()])
-    private var colors: [String: UIColor] = [:]
+    private var colors: [String: PlatformColor] = [:]
 
     init() {
-        disk = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("art", isDirectory: true)
+        disk = AppPaths.caches.appendingPathComponent("art", isDirectory: true)
         try? FileManager.default.createDirectory(at: disk, withIntermediateDirectories: true)
         memory.countLimit = 300
     }
@@ -41,14 +60,14 @@ actor ImagePipeline {
         return disk.appendingPathComponent(hash + ".jpg")
     }
 
-    func image(_ source: Source, size: Int) async -> UIImage? {
+    func image(_ source: Source, size: Int) async -> PlatformImage? {
         let key = "\(source.key)@\(size)"
         if let hit = memory.object(forKey: key as NSString) { return hit }
         if let t = inflight[key] { return await t.value }
-        let task = Task<UIImage?, Never> { [disk = file(key)] in
-            if let data = try? Data(contentsOf: disk), let img = UIImage(data: data) { return img }
+        let task = Task<PlatformImage?, Never> { [disk = file(key)] in
+            if let data = try? Data(contentsOf: disk), let img = PlatformImage(data: data) { return img }
             // A downloaded album keeps its own copy of the art.
-            if case .navidrome(let id) = source, let local = Downloads.artFile(id), let data = try? Data(contentsOf: local), let img = UIImage(data: data) {
+            if case .navidrome(let id) = source, let local = Downloads.artFile(id), let data = try? Data(contentsOf: local), let img = PlatformImage(data: data) {
                 return img
             }
             // Any other size we already have beats a placeholder when offline.
@@ -62,7 +81,7 @@ actor ImagePipeline {
             }
             guard let result = try? await API.session.data(for: req),
                   (result.1 as? HTTPURLResponse)?.statusCode == 200,
-                  let img = UIImage(data: result.0)
+                  let img = PlatformImage(data: result.0)
             else { return self.anyCachedSize(source, except: size) }
             try? result.0.write(to: disk, options: .atomic)
             return img
@@ -74,12 +93,12 @@ actor ImagePipeline {
         return img
     }
 
-    nonisolated private func anyCachedSize(_ source: Source, except: Int) -> UIImage? {
+    nonisolated private func anyCachedSize(_ source: Source, except: Int) -> PlatformImage? {
         for s in [900, 300] where s != except {
             let key = "\(source.key)@\(s)"
             let hash = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
-            let f = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("art/\(hash).jpg")
-            if let data = try? Data(contentsOf: f), let img = UIImage(data: data) { return img }
+            let f = AppPaths.caches.appendingPathComponent("art/\(hash).jpg")
+            if let data = try? Data(contentsOf: f), let img = PlatformImage(data: data) { return img }
         }
         return nil
     }
@@ -91,9 +110,9 @@ actor ImagePipeline {
     }
 
     /// The art's average vivid color, tamed so it reads well on the dark background.
-    func color(_ source: Source) async -> UIColor? {
+    func color(_ source: Source) async -> PlatformColor? {
         if let c = colors[source.key] { return c }
-        guard let img = await image(source, size: 300), let cg = img.cgImage else { return nil }
+        guard let img = await image(source, size: 300), let cg = Self.cgImage(img) else { return nil }
         let ci = CIImage(cgImage: cg)
         guard let filter = CIFilter(name: "CIAreaAverage", parameters: [kCIInputImageKey: ci, kCIInputExtentKey: CIVector(cgRect: ci.extent)]),
               let out = filter.outputImage else { return nil }
@@ -102,6 +121,14 @@ actor ImagePipeline {
         let c = Theme.tame(r: Double(px[0]), g: Double(px[1]), b: Double(px[2]))
         colors[source.key] = c
         return c
+    }
+
+    private static func cgImage(_ img: PlatformImage) -> CGImage? {
+        #if canImport(UIKit)
+        return img.cgImage
+        #else
+        return img.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        #endif
     }
 
     func clear() {
@@ -119,7 +146,7 @@ struct ArtworkView: View {
     var radius: CGFloat = 10
     var shadow = false
 
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
 
     init(coverArt: String?, size: CGFloat, radius: CGFloat = 10, shadow: Bool = false) {
         self.source = coverArt.map { .navidrome($0) }

@@ -51,6 +51,14 @@ const files = {
   'assets/icon-android-background.svg': svg(backdrop(true), { box: ADAPTIVE_BOX }),
   'assets/icon-android-foreground.svg': svg(mark(false), { box: ADAPTIVE_BOX }),
   'web/public/favicon.svg': svg(rounded(backdrop(false) + mark(true), 220), { size: 64 }),
+  // macOS: the design on Apple's icon grid (an 824 px rounded square inside the 1024 canvas,
+  // with a soft drop shadow), since the Mac doesn't mask icons the way iOS does.
+  'assets/icon-mac.svg': svg(
+    `<defs><filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity=".35"/></filter>` +
+      `<clipPath id="mac"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath></defs>` +
+      `<rect x="100" y="100" width="824" height="824" rx="185" fill="${depth(1)}" filter="url(#sh)"/>` +
+      `<g clip-path="url(#mac)">${scaled(full, 824 / S)}</g>`,
+  ),
   // Monochrome notification badge.
   'assets/badge.svg': svg(`<path d="${playPath(c, c, 720)}" fill="#fff" stroke="#fff" stroke-width="110" stroke-linejoin="round"/>`, { size: 96 }),
 };
@@ -74,6 +82,11 @@ render('assets/badge.svg', 'web/public/icons/badge-96.png', 96);
 const ios = 'apps/ios/Tidepool/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png';
 render('assets/icon.svg', ios, 1024);
 flat(ios);
+
+// macOS app icon: every size the asset catalog wants (transparent outside the rounded square).
+const mac = 'apps/mac/Tidepool/Resources/Assets.xcassets/AppIcon.appiconset';
+mkdirSync(abs(mac), { recursive: true });
+for (const px of [16, 32, 64, 128, 256, 512, 1024]) render('assets/icon-mac.svg', `${mac}/icon-${px}.png`, px);
 
 const res = 'apps/android/app/src/main/res';
 for (const [dpi, k] of Object.entries({ mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 })) {

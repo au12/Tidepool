@@ -140,6 +140,10 @@ The apps sign in to Tidepool (two-step sign-in rules still apply) and stream thr
 
 **Quality options and Navidrome.** "Original" always works. The converted formats use Navidrome's transcoding, which needs ffmpeg (included in the official image). Navidrome ships with MP3 and Opus entries (recent versions add AAC). Add any that are missing under Settings, Transcoding in Navidrome; for FLAC use target format `flac` and a command like `ffmpeg -i %s -ss %t -map 0:a:0 -v 0 -c:a flac -f flac -`. If a format isn't set up there, choose Original instead.
 
+## Mac app
+
+A native Mac app lives in `apps/mac` (SwiftUI, sharing the iPhone app's player engine): a sidebar, Up Next you reorder by dragging, a player bar, menus and keyboard shortcuts, media keys and AirPlay, in the traditional macOS look. It's early and not yet tried on a real Mac. Each release has `Tidepool-<version>-mac.zip`; see [apps/mac/README.md](apps/mac/README.md) for what works, installing and signing.
+
 ## Settings
 
 Everything is set in the app under **Admin, Settings**, from your home network: Navidrome and tidarr addresses, the public address, guardrails for family members, admin networks, preview quality, and the optional Spotify, Last.fm, TIDAL and Discogs keys.
