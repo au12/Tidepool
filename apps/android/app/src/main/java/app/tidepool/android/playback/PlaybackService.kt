@@ -18,7 +18,15 @@ import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
+import androidx.media3.cast.CastPlayer
+import androidx.media3.cast.SessionAvailabilityListener
 import app.tidepool.android.MainActivity
+import app.tidepool.android.cast.CastDevice
+import app.tidepool.android.cast.Casting
+import app.tidepool.android.cast.SpeakerPlayer
+import app.tidepool.android.cast.TidepoolCastConverter
+import com.google.android.gms.cast.framework.CastContext
+import java.util.concurrent.Executors
 import app.tidepool.android.TidepoolApp
 import app.tidepool.android.core.ReplayGainMode
 import app.tidepool.android.core.Song
@@ -47,6 +55,11 @@ class PlaybackService : MediaLibraryService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val app get() = TidepoolApp.instance
     private val playKeys = mutableMapOf<Int, String>()
+    private var castPlayer: CastPlayer? = null
+    private var castContext: CastContext? = null
+    /** The Cast queue as last seen, to bring it back if the Chromecast drops off. */
+    private var lastCast: Triple<List<MediaItem>, Int, Long>? = null
+    private var castEndedHere = false
 
     override fun onCreate() {
         super.onCreate()
@@ -63,7 +76,10 @@ class PlaybackService : MediaLibraryService() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         session = MediaLibrarySession.Builder(this, player, callback).setSessionActivity(open).build()
         restoreQueue()
+        instance = this
         scope.launch { tick() }
+        setUpCast()
+        scope.launch { rejoinSpeaker() }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession = session
@@ -73,6 +89,10 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
+        (session.player as? SpeakerPlayer)?.release()
+        castPlayer?.setSessionAvailabilityListener(null)
+        castPlayer?.release()
         saveQueue()
         scope.cancel()
         session.release()
@@ -120,14 +140,176 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun tick() {
         while (scope.isActive) {
             delay(5000)
-            val item = player.currentMediaItem ?: continue
+            val p = session.player
+            if (p === castPlayer && p.mediaItemCount > 0) {
+                val (items, cur) = playOrder(p)
+                lastCast = Triple(items, cur, p.currentPosition)
+            }
+            // A speaker scrobbles through Tidepool itself.
+            if (p is SpeakerPlayer) continue
+            val item = p.currentMediaItem ?: continue
             val s = item.song ?: continue
-            if (player.isPlaying) {
-                val key = playKeys.getOrPut(player.currentMediaItemIndex) { System.nanoTime().toString() }
-                val dur = if (player.duration > 0) player.duration / 1000.0 else (s.duration ?: 0).toDouble()
-                app.scrobbler.progress(s, key, player.currentPosition / 1000.0, dur)
+            if (p.isPlaying) {
+                val key = playKeys.getOrPut(p.currentMediaItemIndex) { System.nanoTime().toString() }
+                val dur = if (p.duration > 0) p.duration / 1000.0 else (s.duration ?: 0).toDouble()
+                app.scrobbler.progress(s, key, p.currentPosition / 1000.0, dur)
             }
         }
+    }
+
+    // MARK: Playing somewhere else (speakers through Tidepool, Google Cast)
+
+    /** The queue in play order (shuffle flattened) and where the current song sits in it. */
+    private fun playOrder(p: Player): Pair<List<MediaItem>, Int> {
+        val tl = p.currentTimeline
+        if (tl.isEmpty) return emptyList<MediaItem>() to 0
+        val out = mutableListOf<MediaItem>()
+        var cur = 0
+        var i = tl.getFirstWindowIndex(p.shuffleModeEnabled)
+        while (i != C.INDEX_UNSET && out.size < 5000) {
+            if (i == p.currentMediaItemIndex) cur = out.size
+            out += p.getMediaItemAt(i)
+            i = tl.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, p.shuffleModeEnabled)
+        }
+        return out to cur
+    }
+
+    private fun moveTo(target: Player, name: String): Boolean {
+        val from = session.player
+        if (from === target) return true
+        val (all, cur) = playOrder(from)
+        val pos = from.currentPosition
+        val keep = all.withIndex().filter { it.value.song?.isPreview == false }
+        if (keep.isEmpty()) {
+            Toasts.show("Play something from your library first, then pick $name.")
+            return false
+        }
+        val idx = keep.indexOfFirst { it.index >= cur }.let { if (it < 0) keep.size - 1 else it }
+        val startPos = if (keep[idx].index == cur) pos else 0L
+        leave(from)
+        target.setMediaItems(keep.map { it.value }, idx, startPos)
+        target.prepare()
+        target.playWhenReady = true
+        session.player = target
+        Casting.remoteName.value = name
+        return true
+    }
+
+    private fun leave(from: Player) {
+        when {
+            from === player -> player.pause()
+            from is SpeakerPlayer -> { from.end(); from.release() }
+            from === castPlayer -> {
+                castEndedHere = true
+                castContext?.sessionManager?.endCurrentSession(true)
+            }
+        }
+    }
+
+    fun playOnSpeaker(device: CastDevice) {
+        val cur = session.player
+        if (cur is SpeakerPlayer && cur.device.id == device.id) return
+        if (session.player.mediaItemCount == 0) {
+            Toasts.show("Play something first, then pick ${device.name}.")
+            return
+        }
+        lateinit var sp: SpeakerPlayer
+        sp = SpeakerPlayer(device) { msg -> speakerLost(sp, msg) }
+        if (!moveTo(sp, device.name)) sp.release()
+        Casting.remoteVolume.value = null
+    }
+
+    private fun speakerLost(sp: SpeakerPlayer, message: String?) {
+        if (session.player !== sp) return
+        message?.let { Toasts.show(it) }
+        backHere(sp, resume = false, stopThere = false)
+    }
+
+    /** Bring the music back to this phone. */
+    fun playHere(resume: Boolean) {
+        val from = session.player
+        if (from === player) return
+        backHere(from, resume, stopThere = true)
+    }
+
+    private fun backHere(from: Player, resume: Boolean, stopThere: Boolean, snapshot: Triple<List<MediaItem>, Int, Long>? = null) {
+        val (items, cur) = snapshot?.let { it.first to it.second } ?: playOrder(from)
+        val pos = snapshot?.third ?: from.currentPosition
+        session.player = player
+        Casting.remoteName.value = null
+        Casting.remoteVolume.value = null
+        if (from is SpeakerPlayer) {
+            if (stopThere) from.end()
+            from.release()
+        } else if (from === castPlayer && stopThere) {
+            castEndedHere = true
+            castContext?.sessionManager?.endCurrentSession(true)
+        }
+        if (items.isNotEmpty()) {
+            player.shuffleModeEnabled = false
+            player.setMediaItems(items.map { (it.song?.toMediaItem() ?: it).resolved() }, cur.coerceIn(0, items.size - 1), pos.coerceAtLeast(0))
+            player.prepare()
+            player.playWhenReady = resume
+        }
+    }
+
+    fun setRemoteVolume(v: Int) {
+        val p = session.player
+        if (p is SpeakerPlayer) p.setDeviceVolume(v, 0)
+        else if (p === castPlayer) castContext?.sessionManager?.currentCastSession?.let { runCatching { it.volume = v / 100.0 } }
+        Casting.remoteVolume.value = v
+    }
+
+    private fun setUpCast() {
+        runCatching {
+            CastContext.getSharedInstance(this, Executors.newSingleThreadExecutor())
+                .addOnSuccessListener { ctx ->
+                    castContext = ctx
+                    val cp = CastPlayer(ctx, TidepoolCastConverter())
+                    cp.addListener(listener)
+                    cp.setSessionAvailabilityListener(object : SessionAvailabilityListener {
+                        override fun onCastSessionAvailable() {
+                            scope.launch {
+                                Casting.castKey = null
+                                if (Casting.loadCastKey() == null) {
+                                    Toasts.show("Couldn't reach Tidepool to start casting.")
+                                    ctx.sessionManager.endCurrentSession(true)
+                                    return@launch
+                                }
+                                val name = ctx.sessionManager.currentCastSession?.castDevice?.friendlyName ?: "Chromecast"
+                                if (moveTo(cp, name)) {
+                                    Casting.remoteVolume.value = ctx.sessionManager.currentCastSession?.volume?.let { (it * 100).toInt() }
+                                }
+                            }
+                        }
+
+                        override fun onCastSessionUnavailable() {
+                            val byUser = castEndedHere
+                            castEndedHere = false
+                            if (session.player === cp) backHere(cp, resume = false, stopThere = false, snapshot = lastCast)
+                            lastCast = null
+                            if (!byUser) Toasts.show("The Chromecast disconnected.")
+                        }
+                    })
+                    castPlayer = cp
+                }
+        }
+    }
+
+    /** After a restart, follow a speaker this person is still playing on. */
+    private suspend fun rejoinSpeaker() {
+        if (app.prefs.server.value == null) return
+        Casting.refreshSpeakers()
+        val d = Casting.speakers.value.firstOrNull { it.busy?.mine == true } ?: return
+        if (session.player !== player) return
+        lateinit var sp: SpeakerPlayer
+        sp = SpeakerPlayer(d) { msg -> speakerLost(sp, msg) }
+        val (items, _) = playOrder(player)
+        if (sp.rejoin(items) && session.player === player) {
+            player.pause()
+            session.player = sp
+            Casting.remoteName.value = d.name
+        } else sp.release()
     }
 
     // MARK: Queue persistence (also used for system "resume playback")
@@ -232,6 +414,9 @@ class PlaybackService : MediaLibraryService() {
     }
 
     companion object {
+        /** The running service, for the "Play on" sheet (same process). */
+        @Volatile var instance: PlaybackService? = null
+            private set
         const val ROOT = "root"
         const val SHUFFLE = "shuffle"
         const val HOME = "home"

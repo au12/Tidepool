@@ -550,6 +550,7 @@ export interface AdminSettings {
   tidalClientId: AdminSettingField;
   tidalClientSecret: AdminSettingField;
   discogsUserAgent: AdminSettingField;
+  castBaseUrl: AdminSettingField;
 }
 
 export interface AdminUser {
@@ -624,7 +625,84 @@ export type ServerEvent =
   | { type: 'foryou'; ready: boolean }
   | { type: 'import'; import: ImportSummary }
   | { type: 'collection'; progress: Progress | null; syncing: boolean }
-  | { type: 'notice'; level: 'info' | 'success' | 'warning' | 'error'; message: string };
+  | { type: 'notice'; level: 'info' | 'success' | 'warning' | 'error'; message: string }
+  | { type: 'cast'; deviceId: string; state: CastState | null };
+
+/* ------------------------------------------------------------------ casting */
+
+/** A speaker Tidepool plays to itself (UPnP / DLNA), so every app and browser can use it. */
+export interface CastDevice {
+  id: string;
+  name: string;
+  kind: 'upnp';
+  manufacturer: string;
+  model: string;
+  host: string;
+  /** How songs are sent: auto (original when the speaker plays the format, else MP3 320), original, or mp3. */
+  format: 'auto' | 'original' | 'mp3';
+  canNext: boolean;
+  hasVolume: boolean;
+  /** Someone is playing to it right now. */
+  busy: { username: string; mine: boolean } | null;
+}
+
+export type CastPlayState = 'loading' | 'playing' | 'paused' | 'stopped' | 'ended' | 'error';
+
+export interface CastState {
+  deviceId: string;
+  deviceName: string;
+  state: CastPlayState;
+  /** Navidrome song ids, in play order. */
+  queue: string[];
+  index: number;
+  songId: string | null;
+  position: number;
+  duration: number;
+  /** 0–100, or null if the speaker has no volume control. */
+  volume: number | null;
+  error: string | null;
+  /** Server time of this snapshot (ms), so clients can run the clock between updates. */
+  at: number;
+}
+
+/* ------------------------------------------------------------------ smart playlists (Navidrome's rules) */
+
+/** One condition, e.g. { inTheLast: { lastplayed: 30 } } or a nested { any: [...] } group. */
+export type SmartRule = { [op: string]: Record<string, unknown> | SmartRule[] };
+
+export interface SmartRules {
+  all?: SmartRule[];
+  any?: SmartRule[];
+  /** Comma-separated fields; a leading "-" sorts that field descending. "random" shuffles. */
+  sort?: string;
+  order?: 'asc' | 'desc';
+  limit?: number;
+  limitPercent?: number;
+}
+
+export interface SmartPlaylist {
+  id: string;
+  name: string;
+  comment: string;
+  public: boolean;
+  rules: SmartRules;
+  songCount: number;
+  duration: number;
+  evaluatedAt: string | null;
+}
+
+export interface SmartPreview {
+  count: number;
+  duration: number;
+  /** The first 100 songs, as Navidrome's Subsonic API returns them. */
+  songs: { id: string; title: string; [k: string]: unknown }[];
+}
+
+export interface CastDiscovery {
+  found: { location: string; name: string; model: string; manufacturer: string; host: string; added: boolean }[];
+  /** Multicast discovery reached the network (false usually means Docker bridge networking). */
+  multicast: boolean;
+}
 
 export interface ApiErrorBody {
   error: string;

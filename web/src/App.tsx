@@ -14,6 +14,7 @@ import { Mix, Playlist } from './pages/Playlist';
 import { Browse } from './pages/Browse';
 import { Albums, Artists, Favorites, Genre, Genres, LibraryIndex, Playlists, Songs } from './pages/LibraryPages';
 import { NdAlbumPage, NdArtistPage, NdPlaylistPage } from './pages/LibraryDetail';
+import { SmartPlaylistEditor } from './pages/SmartPlaylist';
 import { Spinner } from './components/ui';
 import { NotFound, Share } from './pages/Share';
 import { queryClient, useMe } from './lib/hooks';
@@ -100,6 +101,7 @@ function Authed({ me }: { me: Me }) {
           <Route path="/library/favorites" element={<Favorites />} />
           <Route path="/library/playlists" element={<Playlists />} />
           <Route path="/library/playlist/:id" element={<NdPlaylistPage />} />
+          <Route path="/library/smart/:id" element={<SmartPlaylistEditor />} />
           <Route path="/downloads" element={<Downloads me={me} />} />
           <Route path="/library/import/:id" element={<ImportPage />} />
           <Route path="/downloads/import/:id" element={<ImportPage />} />

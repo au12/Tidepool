@@ -28,6 +28,7 @@ struct TidepoolApp: App {
             if p == .active, AppSession.shared.isSignedIn {
                 Scrobbler.shared.flush()
                 Downloads.shared.resumePending()
+                Task { await CastHub.shared.rejoinIfPlaying() }
             }
         }
     }
@@ -39,6 +40,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         MainActor.assumeIsolated {
             NowPlaying.shared.start()
             _ = Downloads.shared
+            GoogleCastHub.setUp()
         }
         return true
     }

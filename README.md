@@ -38,7 +38,9 @@ It's built for the people in your house who just want to find music, not manage 
 - A full Navidrome player: browse albums (sort by newest, most played, rating, year and more), artists, songs, genres, favorites and playlists, filtered to one library or all you can see.
 - A real queue: play next, add to queue, drag to reorder, shuffle, repeat, and it picks up where you left off on any device (saved to Navidrome).
 - Synced lyrics you can tap to jump, a sleep timer, star ratings, favorites, artist radio, artist bios and similar artists.
-- Make, edit, reorder and delete playlists. Plays count in Navidrome and on Last.fm or ListenBrainz if Navidrome sends them on.
+- Make, edit and delete playlists, and reorder them by dragging. Plays count in Navidrome and on Last.fm or ListenBrainz if Navidrome sends them on.
+- Smart playlists that fill themselves from rules (genre, year, plays, ratings, last played, other playlists...), with any/all groups, sorting, limits and a live preview. [More](docs/smart-playlists.md)
+- Play on your speakers, receivers (Denon and other UPnP/DLNA gear), Chromecasts and AirPlay, from the web and the apps. [More](docs/casting.md)
 - Gapless playback: the next song loads in the background and starts the moment the current one ends, so live albums and DJ mixes flow without a break.
 - Separate streaming quality for Wi-Fi and mobile data, and ReplayGain volume leveling.
 - Four themes: Samurai (cobalt), Midnight (true black), Steel (light) and Tidepool classic, or match your device.
@@ -126,6 +128,7 @@ Open your Tidepool address in Safari, tap **Share**, then **Add to Home Screen**
 Native apps for iPhone and Android live in `apps/ios` (SwiftUI) and `apps/android` (Jetpack Compose). They add a full music player on top of Tidepool:
 
 - Lossless and hi-res FLAC streaming from Navidrome, with gapless playback, lock screen and headphone controls, AirPlay or Bluetooth, CarPlay and Android Auto.
+- Play on your speakers and receivers through Tidepool, or on a Chromecast ([casting](docs/casting.md)).
 - Streaming quality for Wi-Fi and for mobile data, and a separate download quality: Original, FLAC, MP3 (320/256/192/128), AAC (256/192/128), plus Opus on Android.
 - Offline downloads for songs, albums and playlists, Wi-Fi only by default, with a storage limit, auto-download Favorites and an offline mode.
 - Synced lyrics, volume leveling (ReplayGain), sleep timer, play counts sent to Navidrome (queued while offline), and the queue picks up where you left off.

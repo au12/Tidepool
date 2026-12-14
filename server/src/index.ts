@@ -24,6 +24,8 @@ import { DiscoveryService } from './services/discovery.js';
 import { FollowService } from './services/follows.js';
 import { MirrorService } from './services/mirrors.js';
 import { AppendService } from './services/appends.js';
+import { CastService } from './cast/service.js';
+import { SmartPlaylistService } from './services/smartPlaylists.js';
 import { ImportService } from './services/imports.js';
 import { CollectionService } from './services/collection.js';
 import { LinkService } from './services/links.js';
@@ -78,11 +80,14 @@ async function main(): Promise<void> {
     imports: new ImportService(ctx),
     collection: new CollectionService(ctx),
     links: new LinkService(ctx),
+    cast: new CastService(ctx),
+    smart: new SmartPlaylistService(ctx),
   } satisfies Partial<Ctx>);
 
   ctx.push.init();
   ctx.sessions.purgeExpired();
   ctx.imports.recover();
+  setTimeout(() => void ctx.smart.sweep(), 15_000).unref();
   tidarrs.onChange(() => ctx.tidal.clear());
 
   const legacyNames = (keys: string[]) => keys.map((k) => LEGACY_SETTING_ENV[k]).filter(Boolean);
@@ -100,6 +105,7 @@ async function main(): Promise<void> {
     ctx.scheduler.stop();
     ctx.requests.stop();
     ctx.sse.close();
+    ctx.cast.close();
     try {
       await app.close();
     } finally {

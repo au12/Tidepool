@@ -17,6 +17,36 @@ let audio: HTMLAudioElement | null = null;
 let spare: HTMLAudioElement | null = null;
 let lastTick = 0;
 
+/* ------------------------------------------------------------------ casting */
+
+/**
+ * Something else is playing the queue: a speaker Tidepool drives (UPnP/DLNA) or a Chromecast.
+ * The queue still lives here; the remote plays it and reports back through `remoteUpdate`.
+ */
+export interface Remote {
+  kind: 'upnp' | 'chromecast';
+  id: string;
+  name: string;
+  /** Take over: play `queue` from `index` at `position`. */
+  load: (queue: Track[], index: number, position: number) => Promise<void>;
+  /** The queue changed around the current song (added, removed, reordered). */
+  syncQueue: (queue: Track[], index: number) => void;
+  playIndex: (index: number) => void;
+  resume: () => void;
+  pause: () => void;
+  seek: (sec: number) => void;
+  /** 0–1 */
+  setVolume: (v: number) => void;
+  /** Stop playing there and let go. */
+  disconnect: () => void;
+}
+
+let remote: Remote | null = null;
+export const currentRemote = () => remote;
+
+/** Songs a remote can play (they come from Navidrome; Tidal previews stay on this device). */
+export const castable = (t: Track) => !!navidromeSongId(t);
+
 type Quality = UserPrefs['streamQuality'];
 const playback = { quality: 'original' as Quality, cellular: '192' as Quality, replayGain: 'off' as UserPrefs['replayGain'], scrobble: true, gapless: true };
 
@@ -147,6 +177,17 @@ function makeElement(): HTMLAudioElement {
   const a = new Audio();
   a.preload = 'auto';
   a.setAttribute('playsinline', '');
+  a.setAttribute('x-webkit-airplay', 'allow');
+  a.addEventListener('webkitplaybacktargetavailabilitychanged', (ev) => {
+    const available = (ev as Event & { availability?: string }).availability === 'available';
+    if (usePlayer.getState().airplayAvailable !== available) usePlayer.setState({ airplayAvailable: available });
+  });
+  a.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
+    if (a !== audio) return;
+    airplayOn = !!(a as HTMLAudioElement & { webkitCurrentPlaybackTargetIsWireless?: boolean }).webkitCurrentPlaybackTargetIsWireless;
+    usePlayer.setState({ airplayOn });
+    if (airplayOn) clearSpare();
+  });
   // Every handler only listens to the element that is playing right now; the spare stays quiet.
   const on = (type: string, fn: () => void) => a.addEventListener(type, () => a === audio && fn());
   on('timeupdate', () => {
@@ -226,6 +267,14 @@ function makeElement(): HTMLAudioElement {
 
 /* ------------------------------------------------------------------ gapless */
 
+let airplayOn = false;
+
+/** Safari: open the AirPlay picker for the playing element. */
+export function showAirPlayPicker(): void {
+  const a = el() as HTMLAudioElement & { webkitShowPlaybackTargetPicker?: () => void };
+  a.webkitShowPlaybackTargetPicker?.();
+}
+
 /** Start loading the next song this many seconds before the current one ends. */
 const PRELOAD_AHEAD = 30;
 /** Hand over this early, to cover the time a started element takes to make sound. Learned as we go. */
@@ -281,7 +330,8 @@ function cancelHandoff(): void {
 
 /** Runs on every timeupdate: load the next song in the spare, then time the hand-over. */
 function gapless(position: number, duration: number): void {
-  if (!playback.gapless || !spare || !audio || !duration || audio.paused) return;
+  // AirPlay follows one media element, so while it's on, songs change in that element.
+  if (!playback.gapless || airplayOn || !spare || !audio || !duration || audio.paused) return;
   const remaining = duration - position;
   if (remaining > PRELOAD_AHEAD) return;
   const up = upcoming();
@@ -323,7 +373,7 @@ function gapless(position: number, duration: number): void {
  * Returns false when the spare isn't ready, so the caller falls back to loading the next song.
  */
 function handoff(afterEnd: boolean): boolean {
-  if (!playback.gapless || !audio || !spare || !spareKey) return false;
+  if (!playback.gapless || airplayOn || !audio || !spare || !spareKey) return false;
   const up = upcoming();
   if (!up || spareKey !== keyFor(up.track)) return false;
   if (spare.readyState < 3) return false;
@@ -423,6 +473,10 @@ interface PlayerState {
   panel: SidePanel | null;
   /** What the full-screen player opens on (art, or a panel). */
   fullView: SidePanel | null;
+  /** Where the music is playing when it isn't this device. */
+  castTarget: { kind: Remote['kind']; id: string; name: string } | null;
+  airplayAvailable: boolean;
+  airplayOn: boolean;
 
   play: (track: Track, opts?: PlayOpts) => void;
   /** Play a list from one song (or from the top), optionally shuffled. */
@@ -502,6 +556,9 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   sleepAfterTrack: false,
   panel: saved.panel === undefined ? 'queue' : saved.panel,
   fullView: null,
+  castTarget: null,
+  airplayAvailable: false,
+  airplayOn: false,
 
   play: (track, opts = {}) => {
     const a = el();
@@ -519,6 +576,12 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     }
     const t = queue[index]!;
     const startAt = opts.startAt ?? 0;
+    if (remote) {
+      set({ current: t, queue, index, context: opts.context ?? s.context ?? null, isLoading: true, position: startAt, duration: t.duration, error: null });
+      void remote.load(queue, index, startAt);
+      persistSoon(0);
+      return;
+    }
     cancelHandoff();
     unlockSpare();
     a.src = srcFor(t);
@@ -566,14 +629,24 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   },
 
   pause: () => {
+    if (remote) {
+      remote.pause();
+      set({ isPlaying: false });
+      return;
+    }
     el().pause();
     set({ isPlaying: false });
   },
 
   resume: () => {
-    const a = el();
     const s = get();
     if (!s.current) return;
+    if (remote) {
+      remote.resume();
+      set({ isPlaying: true, error: null });
+      return;
+    }
+    const a = el();
     // After a reload the element is empty: load the remembered song at the remembered spot.
     if (!a.getAttribute('src') || isSilent()) {
       a.src = srcFor(s.current);
@@ -608,6 +681,11 @@ export const usePlayer = create<PlayerState>((set, get) => ({
 
   prev: () => {
     const s = get();
+    if (remote) {
+      if (s.position > 4 || s.index === 0) remote.seek(0);
+      else s.play(s.queue[s.index - 1]!);
+      return;
+    }
     const a = el();
     if (a.currentTime > 4 || s.index === 0) {
       a.currentTime = 0;
@@ -618,6 +696,13 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   },
 
   seek: (sec) => {
+    if (remote) {
+      const d = get().duration;
+      const to = Math.max(0, d ? Math.min(sec, d - 0.5) : sec);
+      remote.seek(to);
+      set({ position: to });
+      return;
+    }
     const a = el();
     try {
       a.currentTime = Math.max(0, Math.min(sec, Number.isFinite(a.duration) ? a.duration - 0.25 : sec));
@@ -640,6 +725,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     const add = tracks.map(keyed);
     const queue = [...s.queue.slice(0, s.index + 1), ...add, ...s.queue.slice(s.index + 1)];
     set({ queue, unshuffled: s.unshuffled ? [...s.unshuffled, ...add] : null });
+    syncRemote();
     persistSoon(0);
   },
 
@@ -649,6 +735,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     if (!s.current) return s.playList(tracks);
     const add = tracks.map(keyed);
     set({ queue: [...s.queue, ...add], unshuffled: s.unshuffled ? [...s.unshuffled, ...add] : null });
+    syncRemote();
     persistSoon(0);
   },
 
@@ -662,6 +749,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
       index: index < s.index ? s.index - 1 : s.index,
       unshuffled: s.unshuffled ? s.unshuffled.filter((t) => queueKey(t) !== queueKey(gone)) : null,
     });
+    syncRemote();
     persistSoon(0);
   },
 
@@ -673,12 +761,14 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     queue.splice(to, 0, item!);
     const index = queue.findIndex((t) => s.current && queueKey(t) === queueKey(s.current));
     set({ queue, index: Math.max(0, index) });
+    syncRemote();
     persistSoon(0);
   },
 
   clearUpcoming: () => {
     const s = get();
     set({ queue: s.queue.slice(0, s.index + 1), unshuffled: null });
+    syncRemote();
     persistSoon(0);
   },
 
@@ -692,6 +782,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
       const rest = s.queue.filter((_, i) => i !== s.index);
       set({ unshuffled: s.queue, queue: [s.current, ...shuffled(rest)], index: 0 });
     }
+    syncRemote();
     persistSoon(0);
   },
 
@@ -703,6 +794,10 @@ export const usePlayer = create<PlayerState>((set, get) => ({
 
   setVolume: (v) => {
     set({ volume: Math.max(0, Math.min(1, v)), muted: false });
+    if (remote) {
+      remote.setVolume(Math.max(0, Math.min(1, v)));
+      return;
+    }
     applyVolume();
     persistSoon();
   },
@@ -719,6 +814,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   },
 
   stop: () => {
+    if (remote) endCast(true);
     const a = el();
     a.pause();
     a.removeAttribute('src');
@@ -734,6 +830,79 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     persistSoon(0);
   },
 }));
+
+function syncRemote(): void {
+  if (!remote) return;
+  const s = usePlayer.getState();
+  remote.syncQueue(s.queue, s.index);
+}
+
+/** Hand the queue to a remote. Local playback pauses where it is. */
+export async function startCast(r: Remote): Promise<void> {
+  const s = usePlayer.getState();
+  if (remote && remote !== r) endCast(true);
+  const position = audio && !isSilent() && audio.getAttribute('src') ? audio.currentTime : s.position;
+  if (audio && !audio.paused) audio.pause();
+  clearSpare();
+  remote = r;
+  usePlayer.setState({ castTarget: { kind: r.kind, id: r.id, name: r.name }, isLoading: !!s.current });
+  if (s.current) await r.load(s.queue, s.index, position);
+}
+
+/** Re-join a remote that is already playing (after a reload). */
+export function attachRemote(r: Remote): void {
+  if (remote) return;
+  if (audio && !audio.paused) audio.pause();
+  remote = r;
+  usePlayer.setState({ castTarget: { kind: r.kind, id: r.id, name: r.name } });
+}
+
+/** Stop casting. With `stopThere`, the speaker stops too; otherwise it was already gone. */
+export function endCast(stopThere: boolean): void {
+  const r = remote;
+  if (!r) return;
+  remote = null;
+  if (stopThere) r.disconnect();
+  // Pick up here, paused, from where the speaker was.
+  const s = usePlayer.getState();
+  const a = el();
+  if (s.current) {
+    a.src = srcFor(s.current);
+    const at = s.position;
+    const onMeta = () => {
+      try {
+        a.currentTime = at;
+      } catch {
+        /* ignore */
+      }
+      a.removeEventListener('loadedmetadata', onMeta);
+    };
+    a.addEventListener('loadedmetadata', onMeta);
+    a.load();
+  }
+  usePlayer.setState({ castTarget: null, isPlaying: false, isLoading: false });
+}
+
+/** A remote reports what it is doing. `index` is a position in the local queue. */
+export function remoteUpdate(p: { index?: number; position?: number; duration?: number; isPlaying?: boolean; isLoading?: boolean; volume?: number; error?: string | null }): void {
+  if (!remote) return;
+  const s = usePlayer.getState();
+  const next: Partial<PlayerState> = {};
+  if (p.index !== undefined && p.index !== s.index && s.queue[p.index]) {
+    next.index = p.index;
+    next.current = s.queue[p.index]!;
+    next.duration = s.queue[p.index]!.duration;
+    mediaSession(s.queue[p.index]!);
+  }
+  if (p.position !== undefined) next.position = p.position;
+  if (p.duration) next.duration = p.duration;
+  if (p.isPlaying !== undefined) next.isPlaying = p.isPlaying;
+  if (p.isLoading !== undefined) next.isLoading = p.isLoading;
+  if (p.volume !== undefined) next.volume = p.volume;
+  if (p.error !== undefined) next.error = p.error;
+  usePlayer.setState(next);
+  if (next.index !== undefined) persistSoon(0);
+}
 
 export function useIsCurrent(trackId: string): { current: boolean; playing: boolean } {
   const current = usePlayer((s) => s.current?.id === trackId);

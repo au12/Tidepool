@@ -12,7 +12,11 @@ struct MiniPlayer: View {
             ArtworkView(source: song.flatMap(artSource), size: style == .accessory ? 32 : 42, radius: style == .accessory ? 7 : 9)
             VStack(alignment: .leading, spacing: 1) {
                 Text(song?.title ?? "Not playing").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                Text(song?.artistLine ?? "").font(.caption).foregroundStyle(Theme.ink2).lineLimit(1)
+                if let r = player.remote {
+                    Text("On \(r.name)").font(.caption.weight(.semibold)).foregroundStyle(Theme.glass).lineLimit(1)
+                } else {
+                    Text(song?.artistLine ?? "").font(.caption).foregroundStyle(Theme.ink2).lineLimit(1)
+                }
             }
             Spacer(minLength: 4)
             Button { Haptics.tap(); player.togglePlayPause() } label: {

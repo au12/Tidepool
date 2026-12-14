@@ -27,6 +27,8 @@ import type { ImportService } from './services/imports.js';
 import type { CollectionService } from './services/collection.js';
 import type { LinkService } from './services/links.js';
 import type { Cidr } from './lib/ip.js';
+import type { CastService } from './cast/service.js';
+import type { SmartPlaylistService } from './services/smartPlaylists.js';
 
 export interface Ctx {
   cfg: StaticConfig;
@@ -58,5 +60,7 @@ export interface Ctx {
   imports: ImportService;
   collection: CollectionService;
   links: LinkService;
+  cast: CastService;
+  smart: SmartPlaylistService;
   adminCidrs(): Cidr[];
 }
