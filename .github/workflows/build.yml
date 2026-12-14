@@ -149,9 +149,20 @@ jobs:
       version: ${{ needs.version.outputs.version }}
     secrets: inherit
 
+  mac:
+    name: Mac release build
+    needs: [check, version]
+    if: needs.version.outputs.release == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mac.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+    secrets: inherit
+
   release:
     name: GitHub release
-    needs: [version, image, android, ios]
+    needs: [version, image, android, ios, mac]
     if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -170,11 +181,14 @@ jobs:
           V: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
-          apk="dist-release/Tidepool-$V.apk"; ipa="dist-release/Tidepool-$V-unsigned.ipa"
+          apk="dist-release/Tidepool-$V.apk"; ipa="dist-release/Tidepool-$V-unsigned.ipa"; mac="dist-release/Tidepool-$V-mac.zip"
           ls -la dist-release
-          for f in "$apk" "$ipa"; do [ -f "$f" ] || { echo "::error::Missing $f"; exit 1; }; done
+          for f in "$apk" "$ipa" "$mac"; do [ -f "$f" ] || { echo "::error::Missing $f"; exit 1; }; done
           # Notes: this version's section of CHANGELOG.md, without its heading.
           awk -v h="## v$V " 'index($0, h) == 1 { on = 1; next } on && /^## v/ { exit } on' CHANGELOG.md > notes.md
           [ -s notes.md ] || { echo "::error::Empty changelog section for v$V"; exit 1; }
-          gh release create "v$V" "$apk" "$ipa" --target "$GITHUB_SHA" --title "v$V" --notes-file notes.md
+          if [ "${{ needs.mac.outputs.notarized }}" != "true" ]; then
+            printf '\n> The Mac app (`-mac.zip`) is not notarized yet: the first time, open it from System Settings, Privacy & Security, Open Anyway. See [apps/mac/README.md](https://github.com/au12/Tidepool/blob/main/apps/mac/README.md).\n' >> notes.md
+          fi
+          gh release create "v$V" "$apk" "$ipa" "$mac" --target "$GITHUB_SHA" --title "v$V" --notes-file notes.md
           gh release view "v$V" --json tagName,assets --jq '.tagName, (.assets[].name)'

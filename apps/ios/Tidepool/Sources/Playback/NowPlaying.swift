@@ -1,5 +1,7 @@
 import MediaPlayer
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Lock screen, Control Center, Dynamic Island, headphones and CarPlay controls.
 @MainActor

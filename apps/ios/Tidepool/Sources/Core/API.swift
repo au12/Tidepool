@@ -22,7 +22,11 @@ struct API: Sendable {
 
     static let userAgent: String = {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        #if os(macOS)
+        return "Tidepool/\(v) (Macintosh; Mac OS X)"
+        #else
         return "Tidepool/\(v) (iPhone; iOS)"
+        #endif
     }()
 
     static let session: URLSession = {

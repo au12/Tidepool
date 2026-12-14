@@ -36,7 +36,7 @@ final class Downloads {
     private(set) var progress: [String: Double] = [:]
 
     nonisolated static let root: URL = {
-        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Downloads", isDirectory: true)
+        let d = AppPaths.support.appendingPathComponent("Downloads", isDirectory: true)
         try? FileManager.default.createDirectory(at: d.appendingPathComponent("files"), withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: d.appendingPathComponent("art"), withIntermediateDirectories: true)
         var url = d

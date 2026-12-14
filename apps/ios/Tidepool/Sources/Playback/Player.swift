@@ -1,7 +1,9 @@
 import AVFoundation
 import MediaPlayer
 import Observation
+#if canImport(UIKit)
 import UIKit
+#endif
 
 struct QueueEntry: Identifiable, Codable, Hashable, Sendable {
     var id = UUID()
@@ -42,6 +44,13 @@ final class Player {
     private(set) var sleepAtEndOfTrack = false
     /// Bumped when a new song starts, so views can play the ripple.
     private(set) var startCount = 0
+    /// The app's own volume, 0 to 1 (the Mac's volume slider). The iPhone uses its buttons and leaves this at 1.
+    var volume: Double = UserDefaults.standard.object(forKey: "player.volume") as? Double ?? 1 {
+        didSet {
+            UserDefaults.standard.set(volume, forKey: "player.volume")
+            applyReplayGain()
+        }
+    }
 
     @ObservationIgnored private let player = AVQueuePlayer()
     @ObservationIgnored private var unshuffled: [QueueEntry]?
@@ -56,6 +65,8 @@ final class Player {
     var currentEntry: QueueEntry? { queue.indices.contains(currentIndex) ? queue[currentIndex] : nil }
     var upNext: ArraySlice<QueueEntry> { queue.indices.contains(currentIndex + 1) ? queue[(currentIndex + 1)...] : [] }
     var hasQueue: Bool { !queue.isEmpty }
+    /// The AVPlayer itself, for the Mac's AirPlay picker.
+    var avPlayer: AVPlayer { player }
 
     private init() {
         player.automaticallyWaitsToMinimizeStalling = true
@@ -482,12 +493,13 @@ final class Player {
     func applyReplayGain() {
         guard let song = current else { return }
         let mode = AppSettings.shared.replayGain
-        guard mode != .off, let rg = song.replayGain else { player.volume = 1; return }
+        let level = Float(min(1, max(0, volume)))
+        guard mode != .off, let rg = song.replayGain else { player.volume = level; return }
         let gain = (mode == .album ? (rg.albumGain ?? rg.trackGain) : (rg.trackGain ?? rg.albumGain)) ?? 0
         let peak = (mode == .album ? (rg.albumPeak ?? rg.trackPeak) : (rg.trackPeak ?? rg.albumPeak)) ?? 0
         var linear = pow(10, gain / 20)
         if peak > 0 { linear = min(linear, 1 / peak) }
-        player.volume = Float(min(1, max(0.05, linear)))
+        player.volume = Float(min(1, max(0.05, linear))) * level
     }
 
     // MARK: Elapsed time for lock screen
@@ -506,9 +518,7 @@ final class Player {
     }
 
     private static var stateFile: URL {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("queue.json")
+        AppPaths.support.appendingPathComponent("queue.json")
     }
 
     func saveState() {
