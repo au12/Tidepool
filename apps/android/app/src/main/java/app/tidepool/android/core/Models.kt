@@ -132,7 +132,6 @@ data class Playlist(
 @Serializable data class Genre(val value: String = "", val songCount: Int? = null, val albumCount: Int? = null)
 @Serializable data class GenreList(val genre: List<Genre>? = null)
 @Serializable data class GenresBody(val genres: GenreList? = null)
-@Serializable data class SongList(val song: List<Song>? = null)
 @Serializable data class SongsByGenreBody(val songsByGenre: SongList? = null)
 @Serializable data class ArtistIndex(val name: String = "", val artist: List<Artist>? = null)
 @Serializable data class LyricLine(val start: Int? = null, val value: String = "")
