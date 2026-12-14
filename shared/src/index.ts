@@ -289,6 +289,8 @@ export interface UserPrefs {
   digestDay: number;
   digestHour: number;
   timezone: string | null;
+  /** Follow (for new-release alerts) every artist you star in your library. */
+  followStarred: boolean;
 }
 
 export const DEFAULT_PREFS: UserPrefs = {
@@ -308,6 +310,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   digestDay: 5,
   digestHour: 9,
   timezone: null,
+  followStarred: true,
 };
 
 export interface FeatureFlags {
@@ -411,6 +414,12 @@ export interface FollowInfo {
   name: string;
   picture?: ImageRef | null;
   autoGrab: boolean;
+  /** Which new releases auto-grab takes: albums only, albums and EPs, or everything (singles too). */
+  grabTypes: 'albums' | 'albums_eps' | 'all';
+  /** Also fetch older albums missing from the library, a few at a time. */
+  keepComplete: boolean;
+  /** Followed because you starred the artist in your library. */
+  fromStars: boolean;
   createdAt: string;
   lastCheckedAt?: string | null;
 }
@@ -556,6 +565,7 @@ export interface AdminSettings {
   autoGenreRules: AdminSettingField<boolean>;
   libraryTidarrs: AdminSettingField;
   fillLyrics: AdminSettingField<boolean>;
+  autoGrabMonthlyCap: AdminSettingField<number>;
 }
 
 export interface AdminUser {

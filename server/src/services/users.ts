@@ -40,6 +40,7 @@ const prefsPatch = z
       .partial(),
     digestDay: z.number().int().min(0).max(6),
     digestHour: z.number().int().min(0).max(23),
+    followStarred: z.boolean(),
     timezone: z
       .string()
       .max(64)

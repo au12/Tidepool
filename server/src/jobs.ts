@@ -52,6 +52,7 @@ export function registerJobs(ctx: Ctx): void {
 
   s.add('releases', '30 5 * * *', async () => {
     await ctx.discovery.refreshReleases();
+    await ctx.follows.followStarred().catch(() => {});
     await ctx.follows.check();
   }, { runOnStart: true, startDelayMs: 5 * 60_000 });
 

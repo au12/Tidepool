@@ -371,6 +371,9 @@ export const MIGRATIONS: string[] = [
     to_name TEXT NOT NULL,              -- '' = remove the genre
     created_at TEXT NOT NULL
   );
+  ALTER TABLE follows ADD COLUMN grab_types TEXT NOT NULL DEFAULT 'all';   -- albums | albums_eps | all
+  ALTER TABLE follows ADD COLUMN keep_complete INTEGER NOT NULL DEFAULT 0;  -- also fill gaps in the back catalog
+  ALTER TABLE follows ADD COLUMN source TEXT NOT NULL DEFAULT 'manual';     -- manual | starred
   CREATE TABLE lib_dismissed (
     key TEXT PRIMARY KEY,               -- a duplicate group or suggestion the admin said to ignore
     created_at TEXT NOT NULL
