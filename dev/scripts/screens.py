@@ -90,6 +90,11 @@ with sync_playwright() as p:
     page.locator("button[aria-label='Open the player']:visible").first.click()
     page.wait_for_timeout(1200)
     shoot(page, "phone-player")
+    page.get_by_role("button", name="Play on", exact=True).last.click()
+    page.wait_for_timeout(1000)
+    shoot(page, "phone-play-on")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(400)
     page.keyboard.press("Escape")
     page.wait_for_timeout(600)
 
@@ -145,6 +150,13 @@ with sync_playwright() as p:
     page.goto(BASE + "/search?q=marigold")
     settle(page, 1500)
     shoot(page, "desktop-search")
+    page.goto(BASE + "/library/smart/new")
+    settle(page, 800)
+    if page.get_by_role("button", name="Hide panel").count():
+        page.get_by_role("button", name="Hide panel").click()
+    page.get_by_text("Most played lately").click()
+    settle(page, 2500)
+    shoot(page, "desktop-smart")
     desk.close()
 
     # ---------- light theme phone

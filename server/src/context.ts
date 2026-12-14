@@ -32,6 +32,8 @@ import type { BackupService } from './services/backups.js';
 import type { HouseholdService } from './services/household.js';
 import type { RadioService } from './services/radio.js';
 import type { ConnectHub } from './services/connect.js';
+import type { CastService } from './cast/service.js';
+import type { SmartPlaylistService } from './services/smartPlaylists.js';
 
 export interface Ctx {
   cfg: StaticConfig;
@@ -70,5 +72,7 @@ export interface Ctx {
   connect: ConnectHub;
   /** Stops cleanly and asks the supervisor to start Tidepool again. */
   restart: () => void;
+  cast: CastService;
+  smart: SmartPlaylistService;
   adminCidrs(): Cidr[];
 }

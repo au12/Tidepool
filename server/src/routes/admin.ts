@@ -44,6 +44,7 @@ const settingsBody = z
     autoGrabMonthlyCap: z.number().int().min(0).max(1000),
     homeUrl: urlish,
     autoBackups: z.boolean(),
+    castBaseUrl: z.string().trim().max(300).refine((v) => !v || /^https?:\/\/[^\s/]+(\/.*)?$/i.test(v), 'Use a full address like http://10.0.10.14:8433'),
   })
   .partial()
   .strict();

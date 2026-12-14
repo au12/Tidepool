@@ -1,7 +1,9 @@
 import AVFoundation
 import MediaPlayer
 import Observation
+#if canImport(UIKit)
 import UIKit
+#endif
 
 struct QueueEntry: Identifiable, Codable, Hashable, Sendable {
     var id = UUID()
@@ -21,6 +23,23 @@ final class SongItem: AVPlayerItem {
 }
 
 enum RepeatMode: String, Codable { case off, all, one }
+
+/// Another device that plays the queue: a speaker through Tidepool (UPnP/DLNA) or a Chromecast.
+/// The Player keeps the queue and the controls; the remote does the playing and reports back
+/// through `Player.remoteUpdate`.
+@MainActor protocol RemotePlayback: AnyObject {
+    /// "Living Room".
+    var name: String { get }
+    /// Start (or jump to) `index` of this queue. Called for every new song or new queue.
+    func load(queue: [Song], index: Int, position: Double)
+    /// Songs were added, removed or moved; keep playing the current one.
+    func queueChanged(queue: [Song], index: Int)
+    func resume()
+    func pause()
+    func seek(to seconds: Double)
+    /// Stop on the device and let go of it.
+    func end()
+}
 
 /// Playback engine. AVQueuePlayer always holds the current song and the next one, so songs
 /// flow into each other without a gap, whether they stream or play from downloads.
@@ -42,6 +61,15 @@ final class Player {
     private(set) var sleepAtEndOfTrack = false
     /// Bumped when a new song starts, so views can play the ripple.
     private(set) var startCount = 0
+    /// Set while the queue plays somewhere else (see `RemotePlayback`).
+    private(set) var remote: (any RemotePlayback)?
+    /// The app's own volume, 0 to 1 (the Mac's volume slider). The iPhone uses its buttons and leaves this at 1.
+    var volume: Double = UserDefaults.standard.object(forKey: "player.volume") as? Double ?? 1 {
+        didSet {
+            UserDefaults.standard.set(volume, forKey: "player.volume")
+            applyReplayGain()
+        }
+    }
 
     @ObservationIgnored private let player = AVQueuePlayer()
     @ObservationIgnored private var unshuffled: [QueueEntry]?
@@ -56,6 +84,8 @@ final class Player {
     var currentEntry: QueueEntry? { queue.indices.contains(currentIndex) ? queue[currentIndex] : nil }
     var upNext: ArraySlice<QueueEntry> { queue.indices.contains(currentIndex + 1) ? queue[(currentIndex + 1)...] : [] }
     var hasQueue: Bool { !queue.isEmpty }
+    /// The AVPlayer itself, for the Mac's AirPlay picker.
+    var avPlayer: AVPlayer { player }
 
     private init() {
         player.automaticallyWaitsToMinimizeStalling = true
@@ -66,7 +96,7 @@ final class Player {
         observations.append(player.observe(\.timeControlStatus, options: [.new]) { [weak self] p, _ in
             let status = p.timeControlStatus
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.remote == nil else { return }
                 self.isBuffering = status == .waitingToPlayAtSpecifiedRate
                 self.isPlaying = status != .paused
                 NowPlaying.shared.update()
@@ -144,6 +174,7 @@ final class Player {
 
     func resume() {
         guard hasQueue else { return }
+        if let remote { remote.resume(); isPlaying = true; return }
         AudioSession.activate()
         if player.currentItem == nil {
             load(index: currentIndex, autoplay: true, startTime: pendingStart)
@@ -153,11 +184,17 @@ final class Player {
     }
 
     func pause() {
+        if let remote { remote.pause(); isPlaying = false; NowPlaying.shared.update(); saveState(); return }
         player.pause()
         saveState()
     }
 
     func stop(clearQueue: Bool) {
+        if let r = remote {
+            remote = nil
+            r.end()
+            isPlaying = false
+        }
         player.pause()
         player.removeAllItems()
         if clearQueue {
@@ -210,6 +247,11 @@ final class Player {
     func seek(to seconds: Double) {
         let t = max(0, min(seconds, duration > 0 ? duration - 0.5 : seconds))
         currentTime = t
+        if let remote {
+            remote.seek(to: t)
+            NowPlaying.shared.update()
+            return
+        }
         if player.currentItem == nil {
             pendingStart = t
             return
@@ -328,6 +370,7 @@ final class Player {
     }
 
     private func fadeOutAndPause() {
+        if remote != nil { pause(); return }
         let start = player.volume
         Task {
             for step in stride(from: 1.0, through: 0.0, by: -0.05) {
@@ -368,6 +411,16 @@ final class Player {
     /// Replace everything and start at `index`.
     private func load(index: Int, autoplay: Bool, startTime: Double? = nil) {
         guard queue.indices.contains(index) else { return }
+        if let remote {
+            currentIndex = index
+            currentTime = startTime ?? 0
+            duration = queue[index].song.durationSeconds
+            pendingStart = nil
+            remote.load(queue: queue.map(\.song), index: index, position: currentTime)
+            isPlaying = true
+            remoteSongStarted()
+            return
+        }
         player.removeAllItems()
         itemObservations.removeAll()
         var i = index
@@ -423,11 +476,16 @@ final class Player {
 
     /// Queue order changed: replace whatever was lined up after the current song.
     private func refreshNextItem() {
+        if let remote {
+            remote.queueChanged(queue: queue.map(\.song), index: currentIndex)
+            return
+        }
         for item in player.items().dropFirst() { player.remove(item) }
         appendNextItem()
     }
 
     private func currentItemChanged() {
+        guard remote == nil else { return }
         guard let item = player.currentItem as? SongItem else {
             // Ran off the end of the queue.
             if hasQueue && player.items().isEmpty {
@@ -445,6 +503,79 @@ final class Player {
         }
         appendNextItem()
         applyReplayGain()
+    }
+
+    // MARK: Playing somewhere else
+
+    /// Move playback to another device, carrying on from the same point.
+    func cast(to target: any RemotePlayback) {
+        if let old = remote, old !== target { old.end() }
+        let at = currentTime
+        hideLocal()
+        remote = target
+        guard hasQueue else { return }
+        target.load(queue: queue.map(\.song), index: currentIndex, position: at)
+        isPlaying = true
+        NowPlaying.shared.update()
+    }
+
+    /// Follow a device that is already playing this queue (the app restarted while it played).
+    func cast(attaching target: any RemotePlayback) {
+        if let old = remote, old !== target { old.end() }
+        hideLocal()
+        remote = target
+        NowPlaying.shared.update()
+    }
+
+    private func hideLocal() {
+        player.pause()
+        player.removeAllItems()
+        itemObservations.removeAll()
+        isBuffering = false
+    }
+
+    /// Bring playback back to this device. `resume` keeps the music going here.
+    func endCast(resume: Bool) {
+        guard let r = remote else { return }
+        remote = nil
+        r.end()
+        isPlaying = false
+        if hasQueue { load(index: currentIndex, autoplay: resume, startTime: currentTime) }
+    }
+
+    /// The remote stopped being ours (someone else took the speaker, or the session ended there).
+    func remoteLost(_ target: any RemotePlayback, message: String?) {
+        guard remote === target else { return }
+        remote = nil
+        isPlaying = false
+        if let message { Toast.show(message) }
+        NowPlaying.shared.update()
+        saveState()
+    }
+
+    /// The remote reports what it is doing. `songId` finds the song in the queue.
+    func remoteUpdate(_ target: any RemotePlayback, songId: String?, position: Double, duration: Double?, playing: Bool) {
+        guard remote === target else { return }
+        if let songId, current?.id != songId {
+            // Prefer the next copy of the song after the current one (queues can repeat songs).
+            let after = queue.indices.dropFirst(currentIndex).first { queue[$0].song.id == songId }
+            if let i = after ?? queue.firstIndex(where: { $0.song.id == songId }) {
+                currentIndex = i
+                self.duration = queue[i].song.durationSeconds
+                remoteSongStarted()
+            }
+        }
+        if !isScrubbing { currentTime = position }
+        if let duration, duration > 0 { self.duration = duration }
+        if isPlaying != playing { isPlaying = playing }
+        NowPlaying.shared.update()
+    }
+
+    /// A new song on the remote. Tidepool scrobbles speaker plays itself, so this skips the Scrobbler.
+    private func remoteSongStarted() {
+        startCount += 1
+        NowPlaying.shared.update(newSong: true)
+        saveState()
     }
 
     private func songStarted() {
@@ -482,12 +613,13 @@ final class Player {
     func applyReplayGain() {
         guard let song = current else { return }
         let mode = AppSettings.shared.replayGain
-        guard mode != .off, let rg = song.replayGain else { player.volume = 1; return }
+        let level = Float(min(1, max(0, volume)))
+        guard mode != .off, let rg = song.replayGain else { player.volume = level; return }
         let gain = (mode == .album ? (rg.albumGain ?? rg.trackGain) : (rg.trackGain ?? rg.albumGain)) ?? 0
         let peak = (mode == .album ? (rg.albumPeak ?? rg.trackPeak) : (rg.trackPeak ?? rg.albumPeak)) ?? 0
         var linear = pow(10, gain / 20)
         if peak > 0 { linear = min(linear, 1 / peak) }
-        player.volume = Float(min(1, max(0.05, linear)))
+        player.volume = Float(min(1, max(0.05, linear))) * level
     }
 
     // MARK: Elapsed time for lock screen
@@ -506,9 +638,7 @@ final class Player {
     }
 
     private static var stateFile: URL {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("queue.json")
+        AppPaths.support.appendingPathComponent("queue.json")
     }
 
     func saveState() {

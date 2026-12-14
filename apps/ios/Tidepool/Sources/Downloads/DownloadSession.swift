@@ -19,7 +19,9 @@ final class DownloadSession: NSObject, URLSessionDownloadDelegate, @unchecked Se
         let c = URLSessionConfiguration.background(withIdentifier: id)
         c.allowsCellularAccess = cellular
         c.allowsExpensiveNetworkAccess = cellular
+        #if os(iOS)
         c.sessionSendsLaunchEvents = true
+        #endif
         c.isDiscretionary = false
         c.httpMaximumConnectionsPerHost = 3
         c.timeoutIntervalForRequest = 60

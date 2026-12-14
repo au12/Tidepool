@@ -13,9 +13,10 @@ export async function registerSecurityHeaders(app: FastifyInstance, opts: { http
       directives: {
         defaultSrc: ["'self'"],
         baseUri: ["'self'"],
-        scriptSrc: ["'self'"],
+        // Google's Cast sender library (Chrome only, loaded on demand).
+        scriptSrc: ["'self'", 'https://www.gstatic.com'],
         styleSrc: ["'self'"],
-        imgSrc: ["'self'", 'data:', 'blob:'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https://www.gstatic.com'],
         mediaSrc: ["'self'", 'blob:'],
         fontSrc: ["'self'"],
         connectSrc: ["'self'"],

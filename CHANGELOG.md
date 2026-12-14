@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.2.0 — 2026-12-14
+
+Play your music on the speakers around the house, let playlists build themselves from rules, and drag to reorder anything you can reorder.
+
+### Added
+- **Play on speakers and receivers.** Tap **Play on** in the player (web, iPhone and Android) and pick a speaker. Works with UPnP/DLNA gear such as Denon and Marantz receivers, many TVs and streamers. Tidepool itself plays to the speaker, so the music keeps going when your phone is locked or leaves the house, songs flow into each other without a gap, and plays still count. An admin adds speakers once in **Admin → Speakers**, by IP address or with **Find**. A Denon waking from standby takes 10 to 20 seconds to start, and Tidepool waits for it.
+- **Google Cast.** Chromecasts, Nest speakers and TVs with Chromecast built in show up under **Play on** in Chrome and Edge, and in the iPhone and Android apps.
+- **AirPlay from the web.** In Safari, pick an AirPlay device under **Play on**. The iPhone app's Play on sheet also opens the AirPlay and Bluetooth picker.
+- **Smart playlists.** **New playlist → Smart playlist** makes a playlist that fills and updates itself from rules: genre, artist, year, length, plays, last played, rating, loved, date added, other playlists, library, file type and more. Mix "all" and "any" with groups, sort by several fields (drag to order them) or shuffle, keep the first N songs or a percentage, start from presets like Rediscover or Most played lately, and watch the matching songs update as you edit. They're Navidrome's own smart playlists, so they work in every app that uses your Navidrome.
+
+### Changed
+- **Drag to reorder everywhere.** Up next and your playlists reorder by dragging a grip, with a mouse, a finger, or the arrow keys on a focused grip. The Android queue drags too. There are no more Move up or Move down buttons anywhere.
+
+### Notes
+- AirPlay isn't available on Android: Android has no AirPlay sending, and the workarounds break with many speakers. Most AirPlay receivers (Denon included) also work as Speakers.
+- Smart playlists need the Navidrome service account in Admin → Settings to be a Navidrome admin.
+- Casting and smart playlists were tested against simulated devices and a simulated Navidrome, not yet a real Denon, Chromecast or Navidrome. The apps were built in CI, not tried on phones yet. See [docs/casting.md](docs/casting.md) and [docs/smart-playlists.md](docs/smart-playlists.md).
+
 ## v2.1.0 — 2026-12-14
 
 Songs now flow straight into each other in the web player, the way they already did in the iPhone and Android apps.

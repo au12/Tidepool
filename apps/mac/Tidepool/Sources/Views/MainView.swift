@@ -1,0 +1,113 @@
+import SwiftUI
+
+/// The main window: sidebar, the page, Up Next on the right, and the player bar along the bottom.
+struct MainView: View {
+    @Environment(Nav.self) private var nav
+    @State private var playlists = PlaylistStore.shared
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        @Bindable var nav = nav
+        VStack(spacing: 0) {
+            NavigationSplitView {
+                Sidebar()
+                    .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 300)
+            } detail: {
+                NavigationStack(path: $nav.path) {
+                    page(nav.selection ?? .home)
+                        .navigationDestination(for: Route.self) { destination($0) }
+                }
+            }
+            .searchable(text: $nav.searchText, placement: .sidebar, prompt: "Search")
+            .searchFocused($searchFocused)
+            .inspector(isPresented: $nav.showQueue) {
+                QueueInspector()
+                    .inspectorColumnWidth(min: 260, ideal: 300, max: 440)
+            }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { nav.showQueue.toggle() } label: {
+                        Label("Up Next", systemImage: "list.bullet")
+                    }
+                    .help(nav.showQueue ? "Hide Up Next (⌥⌘U)" : "Show Up Next (⌥⌘U)")
+                }
+            }
+            Divider()
+            PlayerBar()
+        }
+        .onChange(of: nav.searchText) { _, text in
+            if !text.isEmpty, nav.selection != .search { nav.selection = .search }
+        }
+        .onChange(of: nav.focusSearch) { _, _ in searchFocused = true }
+        .newPlaylistAlert(songs: $nav.newPlaylistSongs)
+        .task { await playlists.refresh() }
+    }
+
+    @ViewBuilder
+    private func page(_ item: SidebarItem) -> some View {
+        switch item {
+        case .home: HomeView()
+        case .search: SearchView()
+        case .albums: AlbumsView()
+        case .artists: ArtistsView()
+        case .songs: SongsView()
+        case .favorites: FavoritesView()
+        case .playlists: PlaylistsView()
+        case .playlist(let id): PlaylistDetailView(id: id).id(id)
+        }
+    }
+
+    @ViewBuilder
+    private func destination(_ route: Route) -> some View {
+        switch route {
+        case .album(let id): AlbumDetailView(id: id).id(id)
+        case .artist(let id): ArtistDetailView(id: id).id(id)
+        case .playlist(let id): PlaylistDetailView(id: id).id(id)
+        }
+    }
+}
+
+struct Sidebar: View {
+    @Environment(Nav.self) private var nav
+    @State private var playlists = PlaylistStore.shared
+
+    var body: some View {
+        @Bindable var nav = nav
+        List(selection: $nav.selection) {
+            Section {
+                row(.home)
+                row(.search)
+            }
+            Section("Library") {
+                row(.albums)
+                row(.artists)
+                row(.songs)
+                row(.favorites)
+                row(.playlists)
+            }
+            Section {
+                ForEach(playlists.items) { p in
+                    Label(p.name, systemImage: "music.note.list")
+                        .tag(Optional(SidebarItem.playlist(p.id)))
+                        .contextMenu {
+                            Button("Play") { Task { await PlaylistStore.play(p.id) } }
+                            Button("Shuffle") { Task { await PlaylistStore.play(p.id, shuffle: true) } }
+                        }
+                }
+            } header: {
+                HStack {
+                    Text("Playlists")
+                    Spacer()
+                    Button { nav.newPlaylistSongs = [] } label: { Image(systemName: "plus") }
+                        .buttonStyle(.borderless)
+                        .help("New Playlist")
+                }
+            }
+        }
+        .listStyle(.sidebar)
+    }
+
+    private func row(_ item: SidebarItem) -> some View {
+        Label(item.title, systemImage: item.symbol).tag(Optional(item))
+    }
+}

@@ -340,7 +340,23 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE users ADD COLUMN admin_override INTEGER;               -- NULL = follow Navidrome, 1 = admin, 0 = member
   UPDATE users SET nd_admin = is_admin;
   `,
-  /* 6: library tools: a journal of every file change (for undo) and genre clean-up rules */ `
+  /* 6: speakers Tidepool can play to (UPnP / DLNA renderers such as a Denon receiver) */ `
+  CREATE TABLE cast_devices (
+    id TEXT PRIMARY KEY,
+    udn TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    location TEXT NOT NULL,
+    manufacturer TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    av_transport TEXT NOT NULL,
+    rendering_control TEXT,
+    can_next INTEGER NOT NULL DEFAULT 0,
+    sinks TEXT NOT NULL DEFAULT '[]',     -- JSON: protocolInfo entries the speaker accepts
+    format TEXT NOT NULL DEFAULT 'auto',  -- auto | original | mp3
+    created_at TEXT NOT NULL
+  );
+  `,
+  /* 7: Tidepool 3.0: library tools journal (undo), genre rules, smarter auto-grab, family playlists */ `
   CREATE TABLE lib_ops (
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL,                 -- merge | genre | retag | upgrade

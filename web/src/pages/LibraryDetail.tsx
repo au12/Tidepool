@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { Download, Globe, Heart, ListEnd, ListMusic, ListPlus, Lock, Pencil, Radio, Trash2 } from 'lucide-react';
+import { Download, Globe, Heart, ListEnd, ListMusic, ListPlus, Lock, Pencil, Radio, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import type { SmartPlaylist } from '@tidepool/shared';
+import { summary } from '../lib/smartRules';
 import { DetailHero } from '../components/DetailHero';
+import { moved } from '../components/Reorder';
 import { AlbumCard, ArtistCard, CardGrid, PlayShuffle } from '../components/LibraryCards';
-import { moveExtras, PlaylistPicker, SongList, Stars } from '../components/Songs';
+import { removeExtra, PlaylistPicker, SongList, Stars } from '../components/Songs';
 import { Button, Chip, Empty, ErrorNote, IconButton, Section, Sheet, Spinner, Switch, TextField } from '../components/ui';
 import {
   albumArtist,
@@ -20,9 +24,11 @@ import {
   useRate,
   useStar,
   useTopSongs,
+  useMusicFolders,
+  useNdPlaylists,
 } from '../lib/subsonic';
 import { longDuration, plural } from '../lib/format';
-import { errorMessage } from '../lib/api';
+import { errorMessage, get } from '../lib/api';
 import { useMe } from '../lib/hooks';
 import { playFrom, usePlayer } from '../state/player';
 import { toast } from '../state/toast';
@@ -236,12 +242,30 @@ export function NdPlaylistPage() {
   const [comment, setComment] = useState('');
   const [pub, setPub] = useState(false);
   const [busy, setBusy] = useState(false);
-  const tracks = useMemo(() => songsToTracks(q.data?.entry), [q.data]);
+  const all = useMemo(() => songsToTracks(q.data?.entry).map((t, i) => ({ ...t, rk: `${t.id}#${i}` })), [q.data]);
+  // The order shown while a drag is being saved (positions in Navidrome's list).
+  const [order, setOrder] = useState<number[] | null>(null);
+  useEffect(() => setOrder(null), [q.data]);
+  const shown = useMemo(() => (order ? order.map((i) => all[i]!).filter(Boolean) : all), [order, all]);
+  const isSmart = !!q.data?.validUntil;
+  const ownSmart = isSmart && (!q.data?.owner || q.data.owner === me?.username);
+  const rulesQ = useQuery({ queryKey: ['smart', id], queryFn: () => get<SmartPlaylist>(`/api/smart-playlists/${id}`), enabled: ownSmart, staleTime: 60_000, retry: false });
+  const allPlaylists = useNdPlaylists();
+  const folders = useMusicFolders();
+  const rulesLine = useMemo(() => {
+    if (!rulesQ.data) return '';
+    return summary(rulesQ.data.rules, {
+      playlists: new Map((allPlaylists.data ?? []).map((p) => [p.id, p.name])),
+      folders: new Map((folders.data ?? []).map((f) => [f.id, f.name])),
+    });
+  }, [rulesQ.data, allPlaylists.data, folders.data]);
   if (q.isLoading) return <HeroSkeleton />;
   if (q.isError || !q.data) return <ErrorNote error={q.error} retry={() => void q.refetch()} />;
   const pl = q.data;
+  const tracks = shown;
   const mine = !pl.owner || pl.owner === me?.username;
-  const ids = tracks.map((t) => t.nd!.songId);
+  const smart = !!pl.validUntil;
+  const editable = mine && !smart && !pl.readonly;
 
   const run = async (fn: () => Promise<void>, ok?: string) => {
     try {
@@ -252,10 +276,12 @@ export function NdPlaylistPage() {
     }
   };
   const move = (from: number, to: number) => {
-    const next = [...ids];
-    const [x] = next.splice(from, 1);
-    next.splice(to, 0, x!);
-    void run(() => actions.setSongs(pl.id, next));
+    const next = moved(order ?? all.map((_, i) => i), from, to);
+    setOrder(next);
+    void actions.setSongs(pl.id, next.map((i) => all[i]!.nd!.songId)).catch((err) => {
+      setOrder(null);
+      toast.error(errorMessage(err));
+    });
   };
   const openEdit = () => {
     setName(pl.name);
@@ -276,7 +302,12 @@ export function NdPlaylistPage() {
         image={pl.coverArt ? `nd:${pl.coverArt}` : null}
         kicker={
           <span className="inline-flex items-center gap-2">
-            Playlist
+            {smart ? 'Smart playlist' : 'Playlist'}
+            {smart && (
+              <Chip>
+                <Sparkles className="h-3 w-3" /> Updates itself
+              </Chip>
+            )}
             <Chip>{pl.public ? <><Globe className="h-3 w-3" /> Shared</> : <><Lock className="h-3 w-3" /> Private</>}</Chip>
           </span>
         }
@@ -286,6 +317,11 @@ export function NdPlaylistPage() {
         actions={
           <>
             <PlayShuffle context={pl.name} load={async () => tracks} />
+            {mine && smart && rulesQ.data && (
+              <Button variant="secondary" onClick={() => navigate(`/library/smart/${pl.id}`)}>
+                <SlidersHorizontal className="h-4 w-4" /> Edit rules
+              </Button>
+            )}
             {mine && (
               <>
                 <IconButton label="Edit details" onClick={openEdit} className="h-11 w-11 bg-surface-2/70">
@@ -300,14 +336,23 @@ export function NdPlaylistPage() {
         }
       >
         {pl.comment && <p className="mt-3 max-w-2xl text-sm text-ink-2">{pl.comment}</p>}
+        {rulesLine && <p className="mt-2 max-w-2xl text-sm text-ink-3">{rulesLine}</p>}
       </DetailHero>
       <div className="mt-4">
         <SongList
           tracks={tracks}
           context={pl.name}
           showAlbum
-          extra={mine ? (_t, i) => moveExtras(i, tracks.length, move, () => void run(() => actions.removeAt(pl.id, [i]), 'Removed')) : undefined}
-          empty={<Empty title="This playlist is empty">Add songs from any song’s menu, or from an album page.</Empty>}
+          onReorder={editable && tracks.length > 1 ? move : undefined}
+          rowKey={(t, i) => (t as typeof t & { rk?: string }).rk ?? `${t.id}-${i}`}
+          extra={editable ? (_t, i) => removeExtra(() => void run(() => actions.removeAt(pl.id, [order ? order[i]! : i]), 'Removed')) : undefined}
+          empty={
+            smart ? (
+              <Empty title="No songs match right now">Navidrome refills it as your library and listening change{mine ? ', or you can change the rules' : ''}.</Empty>
+            ) : (
+              <Empty title="This playlist is empty">Add songs from any song’s menu, or from an album page.</Empty>
+            )
+          }
         />
       </div>
       <Sheet open={edit} onClose={() => setEdit(false)} title="Edit playlist">

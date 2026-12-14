@@ -1,6 +1,6 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ChevronRight, Disc3, Download, Heart, ListMusic, Mic2, Music2, Plus, Search, Shuffle, Tags } from 'lucide-react';
+import { ChevronRight, Disc3, Download, Heart, ListMusic, Mic2, Music2, Plus, Search, Shuffle, Sparkles, Tags } from 'lucide-react';
 import { PageTitle } from '../components/Shell';
 import { AlbumCard, ArtistCard, CardGrid, GridSkeleton, LoadMore, PlaylistCard, PlayShuffle } from '../components/LibraryCards';
 import { SongList } from '../components/Songs';
@@ -430,6 +430,23 @@ export function NewPlaylistButton({ variant = 'primary', compact = false }: { va
             Make it
           </Button>
         </form>
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(false);
+            navigate('/library/smart/new');
+          }}
+          className="mt-5 flex w-full items-center gap-3 rounded-2xl border border-line-strong p-3.5 text-left transition hover:bg-surface"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-glass/15 text-glass">
+            <Sparkles className="h-5 w-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold">Smart playlist</span>
+            <span className="block text-sm text-ink-2">Fills and updates itself from rules, like “loved rock from the 90s”.</span>
+          </span>
+          <ChevronRight className="h-4 w-4 text-ink-3" />
+        </button>
       </Sheet>
     </>
   );

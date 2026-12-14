@@ -2,6 +2,7 @@ import type { Me, ServerEvent } from '@tidepool/shared';
 import { queryClient, refreshLibraryViews } from './hooks';
 import { useLive } from '../state/live';
 import { toast } from '../state/toast';
+import { onCastEvent, reattachCast } from './cast';
 
 let source: EventSource | null = null;
 let refreshTimer: number | null = null;
@@ -18,6 +19,7 @@ function scheduleLibraryRefresh(): void {
 export function connectEvents(): () => void {
   if (source) return () => {};
   source = new EventSource('/api/events', { withCredentials: true });
+  void reattachCast();
   const seenReady = new Set<string>();
   source.onmessage = (ev) => {
     let e: ServerEvent;
@@ -62,6 +64,10 @@ export function connectEvents(): () => void {
         break;
       case 'collection':
         void queryClient.invalidateQueries({ queryKey: ['collection'] });
+        break;
+      case 'cast':
+        onCastEvent(e.deviceId, e.state);
+        if (!e.state) void queryClient.invalidateQueries({ queryKey: ['cast', 'devices'] });
         break;
       case 'notice':
         // Notices often follow background work (e.g. songs added to a playlist); refresh those views.

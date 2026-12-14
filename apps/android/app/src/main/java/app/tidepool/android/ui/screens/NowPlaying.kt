@@ -38,7 +38,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
@@ -57,6 +57,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -82,6 +86,7 @@ import app.tidepool.android.core.Song
 import app.tidepool.android.core.StructuredLyrics
 import app.tidepool.android.downloads.DownloadRecord
 import app.tidepool.android.playback.PlayerConnection
+import app.tidepool.android.playback.QueueRow
 import app.tidepool.android.ui.Nav
 import app.tidepool.android.ui.components.Artwork
 import app.tidepool.android.ui.components.Badge
@@ -124,7 +129,8 @@ fun MiniPlayer(onOpen: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(song?.title ?: "", color = Pool.ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(song?.artistLine ?: "", color = Pool.ink2, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val remote by app.tidepool.android.cast.Casting.remoteName.collectAsState()
+                    if (remote != null) CastLine() else Text(song?.artistLine ?: "", color = Pool.ink2, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton(onClick = { PlayerConnection.toggle() }) {
                     Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", tint = Pool.ink, modifier = Modifier.size(30.dp))
@@ -214,6 +220,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 PanelButton(Icons.Rounded.Lyrics, "Lyrics", panel == Panel.LYRICS) { panel = if (panel == Panel.LYRICS) Panel.NONE else Panel.LYRICS }
                 SleepButton()
+                PlayOnButton()
                 val s = song
                 if (s != null && !s.isPreview) {
                     val r = records[s.id]
@@ -235,6 +242,7 @@ private fun SongInfo(song: Song?, fav: Boolean, records: Map<String, DownloadRec
             Text(song?.title ?: "Not playing", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Pool.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(song?.artistLine ?: "", fontSize = 18.sp, color = Pool.ink.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.clickable(enabled = song?.artistId != null) { song?.artistId?.let { Nav.go("artist/$it") } })
+            CastLine(14)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (song?.isPreview == true) Badge("PREVIEW", Pool.sand)
@@ -285,10 +293,23 @@ private fun SleepButton() {
 private fun QueuePanel() {
     val current by PlayerConnection.current.collectAsState()
     val upNext by PlayerConnection.upNext.collectAsState()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 12.dp)) {
+    val haptics = LocalHapticFeedback.current
+    // While a row is being dragged the list is reordered locally; letting go makes one move in the player.
+    var rows by remember(upNext) { mutableStateOf(upNext) }
+    var dragFrom by remember { mutableStateOf<Int?>(null) }
+    val listState = rememberLazyListState()
+    val reorder = rememberReorderableLazyListState(listState) { from, to ->
+        val a = rows.indexOfFirst { rowKey(it) == from.key }
+        val b = rows.indexOfFirst { rowKey(it) == to.key }
+        if (a >= 0 && b >= 0) {
+            rows = rows.toMutableList().apply { add(b, removeAt(a)) }
+            haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(vertical = 12.dp)) {
         current?.let { c ->
-            item { Text("Now playing", color = Pool.ink2, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-            item {
+            item(key = "now-label") { Text("Now playing", color = Pool.ink2, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+            item(key = "now") {
                 Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Artwork(c.artRef(), 44.dp, shape = RoundedCornerShape(7.dp))
                     Spacer(Modifier.width(12.dp))
@@ -296,29 +317,62 @@ private fun QueuePanel() {
                 }
             }
         }
-        item {
+        item(key = "up-next-label") {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
                 Text("Up next", color = Pool.ink2, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 if (upNext.isNotEmpty()) TextButton(onClick = { PlayerConnection.clearUpNext() }) { Text("Clear", color = Pool.glass) }
             }
         }
-        itemsIndexed(upNext, key = { _, r -> "${r.index}-${r.song.id}" }) { pos, row ->
-            Row(Modifier.fillMaxWidth().clickable { PlayerConnection.jumpTo(row.index) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Artwork(row.song.artRef(), 44.dp, shape = RoundedCornerShape(7.dp))
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(row.song.title, color = Pool.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        DownloadDot(row.song.id)
-                        Text(row.song.artistLine, color = Pool.ink2, fontSize = 13.sp, maxLines = 1)
+        items(rows, key = { rowKey(it) }) { row ->
+            ReorderableItem(reorder, key = rowKey(row)) { dragging ->
+                val lift by animateFloatAsState(if (dragging) 1f else 0f, label = "lift")
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Pool.ink.copy(alpha = 0.08f * lift), RoundedCornerShape(10.dp))
+                        .clickable { PlayerConnection.jumpTo(row.index) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Rounded.DragHandle, "Drag to reorder", tint = Pool.ink3,
+                        modifier = Modifier
+                            .draggableHandle(
+                                onDragStarted = {
+                                    dragFrom = upNext.indexOfFirst { rowKey(it) == rowKey(row) }
+                                    haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                },
+                                onDragStopped = {
+                                    val from = dragFrom
+                                    val to = rows.indexOfFirst { rowKey(it) == rowKey(row) }
+                                    dragFrom = null
+                                    if (from != null && from >= 0 && to >= 0 && from != to) {
+                                        PlayerConnection.move(upNext[from].index, upNext[to].index)
+                                    }
+                                    haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                                },
+                            )
+                            .padding(horizontal = 6.dp, vertical = 10.dp)
+                            .size(22.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Artwork(row.song.artRef(), 44.dp, shape = RoundedCornerShape(7.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(row.song.title, color = Pool.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            DownloadDot(row.song.id)
+                            Text(row.song.artistLine, color = Pool.ink2, fontSize = 13.sp, maxLines = 1)
+                        }
                     }
+                    IconButton(onClick = { PlayerConnection.remove(row.index) }) { Icon(Icons.Rounded.Close, "Remove", tint = Pool.ink3) }
                 }
-                if (pos > 0) IconButton(onClick = { PlayerConnection.move(row.index, upNext[pos - 1].index) }) { Icon(Icons.Rounded.KeyboardArrowUp, "Move up", tint = Pool.ink3) }
-                IconButton(onClick = { PlayerConnection.remove(row.index) }) { Icon(Icons.Rounded.Close, "Remove", tint = Pool.ink3) }
             }
         }
     }
 }
+
+private fun rowKey(r: QueueRow) = "${r.index}-${r.song.id}"
 
 @Composable
 private fun LyricsPanel(song: Song?, positionMs: Long) {

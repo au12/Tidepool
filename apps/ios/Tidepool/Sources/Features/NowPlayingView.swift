@@ -113,6 +113,7 @@ struct NowPlayingView: View {
                         Badge(text: "STREAMING \(settings.streamingQuality.label.uppercased())", color: Theme.ink2)
                     }
                 }
+                CastLine()
             }
             Spacer()
             if let s = song, !s.isPreview {
@@ -133,6 +134,7 @@ struct NowPlayingView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(song?.title ?? "").font(.headline).foregroundStyle(Theme.ink).lineLimit(1)
                 Text(song?.artistLine ?? "").font(.subheadline).foregroundStyle(Theme.ink.opacity(0.7)).lineLimit(1)
+                CastLine()
             }
             Spacer()
         }
@@ -175,7 +177,7 @@ struct NowPlayingView: View {
             Spacer()
             SleepMenu()
             Spacer()
-            RoutePicker().frame(width: 44, height: 44)
+            PlayOnButton()
             Spacer()
             if let s = song, !s.isPreview {
                 let p: Double? = downloads.state(of: s.id) == .done ? 1 : downloads.state(of: s.id) != nil ? (downloads.progress[s.id] ?? 0.05) : nil

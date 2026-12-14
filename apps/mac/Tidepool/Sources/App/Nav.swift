@@ -1,0 +1,80 @@
+import Observation
+import SwiftUI
+
+/// The sidebar's places.
+enum SidebarItem: Hashable {
+    case home
+    case search
+    case albums
+    case artists
+    case songs
+    case favorites
+    case playlists
+    case playlist(String)
+
+    var title: String {
+        switch self {
+        case .home: return "Home"
+        case .search: return "Search"
+        case .albums: return "Albums"
+        case .artists: return "Artists"
+        case .songs: return "Songs"
+        case .favorites: return "Favorites"
+        case .playlists: return "Playlists"
+        case .playlist: return "Playlist"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .home: return "house"
+        case .search: return "magnifyingglass"
+        case .albums: return "square.stack"
+        case .artists: return "music.mic"
+        case .songs: return "music.note"
+        case .favorites: return "heart"
+        case .playlists: return "music.note.list"
+        case .playlist: return "music.note.list"
+        }
+    }
+}
+
+/// Pages that open on top of a sidebar place (Back goes to where you were).
+enum Route: Hashable {
+    case album(String)
+    case artist(String)
+    case playlist(String)
+}
+
+/// Where the main window is. One per window.
+@Observable @MainActor
+final class Nav {
+    static let shared = Nav()
+
+    var selection: SidebarItem? = .home {
+        didSet { if selection != oldValue { path = [] } }
+    }
+    var path: [Route] = []
+    var searchText = ""
+    var showQueue = UserDefaults.standard.object(forKey: "mac.showQueue") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showQueue, forKey: "mac.showQueue") }
+    }
+    /// Set to ask for a new playlist's name (with these songs in it).
+    var newPlaylistSongs: [Song]?
+    /// Bumped by Find (⌘F) to put the cursor in the search field.
+    var focusSearch = 0
+
+    func open(_ route: Route) {
+        if path.last != route { path.append(route) }
+    }
+
+    func goToAlbum(of song: Song) {
+        guard let id = song.albumId, !song.isPreview else { return }
+        open(.album(id))
+    }
+
+    func goToArtist(of song: Song) {
+        guard let id = song.artistId, !song.isPreview else { return }
+        open(.artist(id))
+    }
+}

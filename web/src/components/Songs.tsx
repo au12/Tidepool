@@ -1,11 +1,12 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { ArrowDown, ArrowUp, Disc3, Download, Heart, ListEnd, ListMusic, ListPlus, MoreHorizontal, Plus, Radio, Star, Trash2, UserRound } from 'lucide-react';
+import { Disc3, Download, Heart, ListEnd, ListMusic, ListPlus, MoreHorizontal, Plus, Radio, Star, Trash2, UserRound } from 'lucide-react';
 import type { Track } from '@tidepool/shared';
 import { Artwork } from './Artwork';
 import { Equalizer } from './PlayButton';
 import { Button, IconButton, Sheet, Spinner, TextField } from './ui';
 import { TrackMenu } from './TrackRow';
+import { Grip, useReorder, type ReorderState } from './Reorder';
 import { navidromeSongId, useIsCurrent, usePlayer } from '../state/player';
 import { duration } from '../lib/format';
 import { albumHref, artistHref, downloadUrl, similarSongs, useNdPlaylists, usePlaylistActions, useRate, useStar } from '../lib/subsonic';
@@ -25,8 +26,8 @@ export function PlaylistPicker({ songIds, open, onClose }: { songIds: string[]; 
     if (open) setName('');
   }, [open]);
   const me = useMe().data;
-  // Navidrome only lets the owner change a playlist.
-  const mine = (q.data ?? []).filter((p) => !p.owner || p.owner === me?.username);
+  // Navidrome only lets the owner change a playlist, and smart playlists fill themselves.
+  const mine = (q.data ?? []).filter((p) => (!p.owner || p.owner === me?.username) && !p.readonly && !p.validUntil);
   const add = async (id: string, label: string) => {
     setBusy(id);
     try {
@@ -220,20 +221,36 @@ interface ListProps {
   /** Extra menu entries per row (e.g. remove from playlist). */
   extra?: (t: Track, i: number) => SongMenuExtra[];
   empty?: ReactNode;
+  /** Drag to reorder: each row gets a grip, and letting go reports one move. */
+  onReorder?: (from: number, to: number) => void;
+  /** Stable row keys (needed with onReorder so rows keep their identity while moving). */
+  rowKey?: (t: Track, i: number) => string;
 }
 
-export function SongList({ tracks, context, numbered = false, showAlbum = false, discs = false, extra, empty }: ListProps) {
+export function SongList({ tracks, context, numbered = false, showAlbum = false, discs = false, extra, empty, onReorder, rowKey }: ListProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const reorder = useReorder(ref, tracks.length, (from, to) => onReorder?.(from, to));
   if (!tracks.length) return <>{empty ?? null}</>;
   const multiDisc = discs && new Set(tracks.map((t) => t.volumeNumber ?? 1)).size > 1;
   return (
-    <div role="list" className="-mx-2">
+    <div role="list" className="-mx-2" ref={ref}>
       {tracks.map((t, i) => {
         const disc = t.volumeNumber ?? 1;
         const header = multiDisc && (i === 0 || (tracks[i - 1]!.volumeNumber ?? 1) !== disc);
         return (
-          <div key={`${t.id}-${i}`} role="listitem">
+          <div key={rowKey ? rowKey(t, i) : `${t.id}-${i}`} role="listitem" data-reorder-row="" style={onReorder ? reorder.rowStyle(i) : undefined}>
             {header && <p className="mt-4 mb-1 px-2 text-sm font-bold tracking-wide text-ink-3 uppercase">Disc {disc}</p>}
-            <SongRow track={t} index={i} tracks={tracks} context={context} numbered={numbered} showAlbum={showAlbum} extra={extra?.(t, i)} />
+            <SongRow
+              track={t}
+              index={i}
+              tracks={tracks}
+              context={context}
+              numbered={numbered}
+              showAlbum={showAlbum}
+              extra={extra?.(t, i)}
+              grip={onReorder ? reorder : undefined}
+              lifted={reorder.dragging === i}
+            />
           </div>
         );
       })}
@@ -249,6 +266,8 @@ export function SongRow({
   numbered,
   showAlbum,
   extra,
+  grip,
+  lifted,
 }: {
   track: Track;
   index: number;
@@ -257,6 +276,8 @@ export function SongRow({
   numbered?: boolean;
   showAlbum?: boolean;
   extra?: SongMenuExtra[];
+  grip?: ReorderState;
+  lifted?: boolean;
 }) {
   const { current, playing } = useIsCurrent(track.id);
   const [menu, setMenu] = useState(false);
@@ -277,8 +298,9 @@ export function SongRow({
     <div
       onContextMenu={onContext}
       onDoubleClick={start}
-      className={`group flex h-14 items-center gap-3 rounded-xl px-2 transition ${current ? 'bg-surface/80' : 'hover:bg-surface/50'}`}
+      className={`group flex h-14 items-center gap-3 rounded-xl px-2 transition ${lifted ? 'bg-surface-2 shadow-lg ring-1 ring-glass/40' : current ? 'bg-surface/80' : 'hover:bg-surface/50'}`}
     >
+      {grip && <Grip props={grip.handleProps(index, `Reorder ${track.title}`)} className="-mr-2 -ml-1" />}
       <button type="button" onClick={start} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={`${playing ? 'Pause' : 'Play'} ${track.title}`}>
         {numbered ? (
           <span className="flex w-7 shrink-0 justify-center text-sm text-ink-3 numeric">{current && playing ? <Equalizer /> : (track.trackNumber ?? index + 1)}</span>
@@ -331,8 +353,5 @@ export function SongRow({
   );
 }
 
-export const moveExtras = (i: number, count: number, move: (from: number, to: number) => void, remove: () => void): SongMenuExtra[] => [
-  ...(i > 0 ? [{ label: 'Move up', icon: <ArrowUp className="h-5 w-5" />, onClick: () => move(i, i - 1) }] : []),
-  ...(i < count - 1 ? [{ label: 'Move down', icon: <ArrowDown className="h-5 w-5" />, onClick: () => move(i, i + 1) }] : []),
-  { label: 'Remove from this playlist', icon: <Trash2 className="h-5 w-5" />, onClick: remove, danger: true },
-];
+/** Menu entry for a song in a playlist you own. Order is changed by dragging the row's grip. */
+export const removeExtra = (remove: () => void): SongMenuExtra[] => [{ label: 'Remove from this playlist', icon: <Trash2 className="h-5 w-5" />, onClick: remove, danger: true }];

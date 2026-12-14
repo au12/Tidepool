@@ -39,6 +39,7 @@ export const SETTING_DEFS = {
   autoGrabMonthlyCap: { kind: 'int', default: 30, min: 0, max: 1000 },
   homeUrl: { kind: 'string', default: '' },
   autoBackups: { kind: 'bool', default: true },
+  castBaseUrl: { kind: 'string', default: '' },
 } as const satisfies Record<keyof AdminSettings, Def>;
 
 export type SettingKey = keyof typeof SETTING_DEFS;
