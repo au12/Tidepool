@@ -29,16 +29,7 @@ struct HomeView: View {
                 if net.offline {
                     if !downloads.albums.isEmpty { downloadedRail }
                 } else {
-                    ForEach(settings.homeOrder.compactMap(HomeSection.init(rawValue:)).filter { !settings.homeHidden.contains($0.rawValue) }) { section in
-                        switch section {
-                        case .recent: rail(section.title, recent, type: "recent")
-                        case .newest: rail(section.title, newest, type: "newest")
-                        case .playlists: if !playlists.isEmpty { playlistRail }
-                        case .frequent: rail(section.title, frequent, type: "frequent")
-                        case .random: rail(section.title, rediscover, type: "random")
-                        case .downloaded: if !downloads.albums.isEmpty { downloadedRail }
-                        }
-                    }
+                    ForEach(visibleSections) { section in sectionView(section) }
                 }
             }
             .padding(.vertical, 12)
@@ -57,6 +48,23 @@ struct HomeView: View {
         .refreshable { await load() }
         .task { if recent.isEmpty { await load() } }
         .onChange(of: net.offline) { _, off in if !off { Task { await load() } } }
+    }
+
+    private var visibleSections: [HomeSection] {
+        let all: [HomeSection] = settings.homeOrder.compactMap { HomeSection(rawValue: $0) }
+        return all.filter { !settings.homeHidden.contains($0.rawValue) }
+    }
+
+    @ViewBuilder
+    private func sectionView(_ section: HomeSection) -> some View {
+        switch section {
+        case .recent: rail(section.title, recent, type: "recent")
+        case .newest: rail(section.title, newest, type: "newest")
+        case .playlists: if !playlists.isEmpty { playlistRail }
+        case .frequent: rail(section.title, frequent, type: "frequent")
+        case .random: rail(section.title, rediscover, type: "random")
+        case .downloaded: if !downloads.albums.isEmpty { downloadedRail }
+        }
     }
 
     private var header: some View {

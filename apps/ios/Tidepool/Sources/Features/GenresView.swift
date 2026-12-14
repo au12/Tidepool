@@ -6,9 +6,15 @@ struct GenresView: View {
     @State private var error: String?
     @State private var filter = ""
 
+    private var shown: [Genre] {
+        let all: [Genre] = genres ?? []
+        return filter.isEmpty ? all : all.filter { $0.value.localizedCaseInsensitiveContains(filter) }
+    }
+    private var showState: Bool { genres?.isEmpty ?? true }
+
     var body: some View {
         List {
-            ForEach((genres ?? []).filter { filter.isEmpty || $0.value.localizedCaseInsensitiveContains(filter) }) { g in
+            ForEach(shown) { g in
                 NavigationLink(value: Route.genre(g.value)) {
                     HStack {
                         Text(g.value).foregroundStyle(Theme.ink)
@@ -21,7 +27,7 @@ struct GenresView: View {
         }
         .scrollContentBackground(.hidden)
         .background(PoolBackground(tint: Theme.glass, strength: 0.1))
-        .overlay { if genres == nil || genres?.isEmpty == true { StateView(loading: genres == nil && error == nil, error: error, emptyTitle: genres == nil ? nil : "No genres yet.") } }
+        .overlay { if showState { StateView(loading: genres == nil && error == nil, error: error, emptyTitle: genres == nil ? nil : "No genres yet.") } }
         .searchable(text: $filter, prompt: "Filter genres")
         .navigationTitle("Genres")
         .task {
@@ -87,11 +93,13 @@ final class Ratings {
     static let shared = Ratings()
     private var local: [String: Int] = [:]
     func rating(_ song: Song) -> Int { local[song.id] ?? song.userRating ?? 0 }
+    nonisolated static func stars(_ n: Int) -> String { String(repeating: "★", count: n) }
     func set(_ song: Song, _ stars: Int) {
         local[song.id] = stars
         Task {
             if await Library.action("setRating", ["id": song.id, "rating": String(stars)]) {
-                Toast.show(stars == 0 ? "Rating cleared" : "Rated " + String(repeating: "★", count: stars))
+                let msg: String = stars == 0 ? "Rating cleared" : "Rated \(Ratings.stars(stars))"
+                Toast.show(msg)
             } else {
                 Toast.show("Couldn't save the rating.")
             }
@@ -104,16 +112,18 @@ struct RatingMenu: View {
     let song: Song
     @State private var ratings = Ratings.shared
     var body: some View {
-        let r = ratings.rating(song)
+        let r: Int = ratings.rating(song)
+        let title: String = r > 0 ? "Rating: \(Ratings.stars(r))" : "Rate"
         Menu {
-            ForEach((1...5).reversed(), id: \.self) { n in
+            ForEach([5, 4, 3, 2, 1], id: \.self) { (n: Int) in
+                let label: String = Ratings.stars(n)
                 Button { ratings.set(song, n) } label: {
-                    if r == n { Label(String(repeating: "★", count: n), systemImage: "checkmark") } else { Text(String(repeating: "★", count: n)) }
+                    if r == n { Label(label, systemImage: "checkmark") } else { Text(label) }
                 }
             }
             if r > 0 { Button("Clear Rating") { ratings.set(song, 0) } }
         } label: {
-            Label(r > 0 ? "Rating: " + String(repeating: "★", count: r) : "Rate", systemImage: "star")
+            Label(title, systemImage: "star")
         }
     }
 }
