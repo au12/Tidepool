@@ -18,6 +18,32 @@ env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/tidepool
 
 jobs:
+  # A push to main whose package.json version has no tag yet is a release:
+  # the image gets version tags, the apps are built, then the tag and GitHub release are made.
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(jq -r .version package.json)"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          release=false
+          if [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$v" >/dev/null 2>&1; then release=true; fi
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "Version $v, release: $release"
+          if [ "$release" = true ] && ! grep -q "^## v$v " CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## v$v' section."; exit 1
+          fi
+
   check:
     name: Typecheck, test, build
     runs-on: ubuntu-latest
@@ -34,7 +60,7 @@ jobs:
 
   image:
     name: Docker image
-    needs: check
+    needs: [check, version]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -64,6 +90,9 @@ jobs:
           images: ${{ env.IMAGE }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}},value=v${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.release == 'true' }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.release == 'true' }}
+            type=semver,pattern={{major}},value=v${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.release == 'true' }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha,format=short
@@ -71,7 +100,9 @@ jobs:
       - name: Version string
         id: version
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; else v="$(jq -r .version package.json)-${GITHUB_SHA::7}"; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"
+          elif [ "${{ needs.version.outputs.release }}" = true ]; then v="${{ needs.version.outputs.version }}"
+          else v="$(jq -r .version package.json)-${GITHUB_SHA::7}"; fi
           echo "value=$v" >> "$GITHUB_OUTPUT"
 
       - id: build
@@ -95,3 +126,53 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+
+  android:
+    name: Android release build
+    needs: [check, version]
+    if: needs.version.outputs.release == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/android.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+    secrets: inherit
+
+  ios:
+    name: iOS release build
+    needs: [check, version]
+    if: needs.version.outputs.release == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/ios.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+    secrets: inherit
+
+  release:
+    name: GitHub release
+    needs: [version, image, android, ios]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+          merge-multiple: true
+      - name: Create tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          apk="dist-release/Tidepool-$V.apk"; ipa="dist-release/Tidepool-$V-unsigned.ipa"
+          ls -la dist-release
+          for f in "$apk" "$ipa"; do [ -f "$f" ] || { echo "::error::Missing $f"; exit 1; }; done
+          # Notes: this version's section of CHANGELOG.md, without its heading.
+          awk -v h="## v$V " 'index($0, h) == 1 { on = 1; next } on && /^## v/ { exit } on' CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "::error::Empty changelog section for v$V"; exit 1; }
+          gh release create "v$V" "$apk" "$ipa" --target "$GITHUB_SHA" --title "v$V" --notes-file notes.md
+          gh release view "v$V" --json tagName,assets --jq '.tagName, (.assets[].name)'

@@ -1,0 +1,20 @@
+# Tidepool: notes for agents
+
+**Goal:** a calm, mobile-first Navidrome player that also finds and fetches new music from Tidal through tidarr, for a non-technical family.
+
+## Settled
+- Everyone signs in with their own Navidrome account; Subsonic calls run as that person, so Navidrome enforces library access. "In your library" only counts libraries the person can see.
+- Container variables are for bootstrap only (TZ, PUID/PGID, LOG_LEVEL, TRUST_PROXY, SECRET_KEY, ADMIN_CIDRS). Everything else is a setting in Admin.
+- More than one tidarr is supported; each person is assigned one.
+- Web layout: sidebar + right Up next/Lyrics panel + bottom player bar (desktop); mini player + tabs (phone). Themes: Samurai (default), Midnight, Steel (light), Tidepool classic.
+- Gapless isn't offered on the web: it can't be done reliably on iOS Safari.
+- Native apps: SwiftUI (apps/ios) and Compose (apps/android), stream through Tidepool with a bearer token.
+- Web writes to Navidrome go through `POST /api/subsonic/:method` (CSRF); apps may use GET with a bearer token.
+
+## Releases
+The version lives in the root `package.json` (workspace versions follow it via `npm version X.Y.Z --no-git-tag-version --workspaces --include-workspace-root`).
+A release is one commit on `main` titled `vX.Y.Z: summary` that bumps the version and adds a `## vX.Y.Z — YYYY-MM-DD` section to `CHANGELOG.md`, with README and screenshots updated for UI changes.
+`build.yml` sees the untagged version, publishes `ghcr.io/au12/tidepool` as `latest`, `X.Y.Z`, `X.Y` and `X`, builds the APK and unsigned IPA, then creates the tag and GitHub release with both attached and the changelog section as notes. A chat can't push tags, so never plan a release around one.
+
+## Dev
+`npm run dev:mock` (fake tidarr/Navidrome on :9400), `npm run dev`. `python3 dev/scripts/screens.py` retakes screenshots against the mock (copy the ones the README uses into docs/screenshots at 600 px / 1600 px wide).
