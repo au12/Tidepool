@@ -4,6 +4,8 @@ A smart playlist fills itself from rules, like "loved rock from the 90s" or "son
 
 They are Navidrome's own smart playlists, so they show up and update in every app that uses your Navidrome (Tidepool, the iPhone and Android apps, Feishin, Symfonium...), and they use your plays, ratings, loves and the libraries you can see.
 
+![The smart playlist editor with a live preview](screenshots/desktop-smart.png)
+
 ## Making one
 
 **New playlist → Smart playlist** on the web. Start from a preset (Recently added, Most played lately, Rediscover, Never played, Top rated, Deep cuts) or from scratch.

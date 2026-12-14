@@ -2,6 +2,8 @@
 
 Tidepool can send the music to another device from the web player and from the iPhone and Android apps. Open the player and tap **Play on** (the speaker icon) to pick where it plays. The queue, the controls, the lock screen and Up next all keep working; they just steer the other device.
 
+<img src="screenshots/phone-play-on.png" width="300" alt="The Play on sheet with a Denon receiver">
+
 | | Web | iPhone | Android |
 |---|---|---|---|
 | Speakers (UPnP/DLNA: Denon, Marantz, Yamaha, many TVs and streamers) | ✓ | ✓ | ✓ |

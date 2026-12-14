@@ -208,8 +208,8 @@ function RuleRow({ rule, onChange, onRemove, selfId }: { rule: Rule; onChange: (
     onChange({ ...rule, op, value: shape(op) !== shape(rule.op) ? defaultValue(f.kind, op) : rule.value });
   };
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-2xl bg-surface/60 p-2 sm:grid-cols-[10rem_10rem_minmax(0,1fr)_auto] sm:bg-transparent sm:p-0">
-      <div className="col-span-1 grid grid-cols-2 gap-2 sm:contents">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-2xl bg-surface/60 p-2 @lg:grid-cols-[10rem_10rem_minmax(0,1fr)_auto] @lg:bg-transparent @lg:p-0">
+      <div className="col-span-1 grid grid-cols-2 gap-2 @lg:contents">
         <FieldSelect value={rule.field} onChange={setField} label="Field" />
         {ops.length > 1 ? (
           <select className={inputCls} value={rule.op} onChange={(e) => setOp(e.target.value)} aria-label="Condition">
@@ -224,10 +224,10 @@ function RuleRow({ rule, onChange, onRemove, selfId }: { rule: Rule; onChange: (
           <span className="flex h-10 items-center px-1 text-ink-2">{ops[0]!.label}</span>
         )}
       </div>
-      <IconButton label="Remove rule" onClick={onRemove} className="h-10 w-10 sm:order-last">
+      <IconButton label="Remove rule" onClick={onRemove} className="h-10 w-10 @lg:order-last">
         <X className="h-4 w-4" />
       </IconButton>
-      <div className="col-span-2 min-w-0 sm:col-span-1">
+      <div className="col-span-2 min-w-0 @lg:col-span-1">
         <ValueInput rule={rule} onChange={(value) => onChange({ ...rule, value })} selfId={selfId} />
       </div>
     </div>
@@ -251,7 +251,7 @@ function GroupBox({ group, depth, onChange, onRemove, selfId }: { group: Group; 
   const top = depth === 0;
   const edit = (key: string, fn: (n: Node) => Node | null) => onChange(mapTree(group, key, fn));
   return (
-    <div className={top ? '' : 'rounded-2xl border border-line-strong p-3 sm:p-4'}>
+    <div className={top ? '' : '@container rounded-2xl border border-line-strong p-3 sm:p-4'}>
       <div className="mb-3 flex items-center justify-between gap-2">
         <MatchSelect value={group.match} onChange={(match) => onChange({ ...group, match })} top={top} />
         {onRemove && (
@@ -307,9 +307,9 @@ function SortList({ draft, set }: { draft: Draft; set: (d: Draft) => void }) {
             {draft.sort.map((s, i) => (
               <div key={s.key} data-reorder-row="" style={reorder.rowStyle(i)} className={`flex items-center gap-2 rounded-2xl ${reorder.dragging === i ? 'bg-surface shadow-lg' : ''}`}>
                 {draft.sort.length > 1 && <Grip props={reorder.handleProps(i, `Drag to change the order of ${field(s.field).label}`)} />}
-                <span className="hidden w-16 shrink-0 text-sm text-ink-3 sm:block">{i === 0 ? 'Sort by' : 'then by'}</span>
-                <FieldSelect sortOnly className="min-w-0 flex-1 sm:flex-none" value={s.field} label="Sort by" onChange={(f) => set({ ...draft, sort: draft.sort.map((x) => (x.key === s.key ? { ...x, field: f } : x)) })} />
-                <select className={`${inputCls} min-w-0 flex-1 sm:flex-none`} value={s.desc ? 'desc' : 'asc'} aria-label="Direction" onChange={(e) => set({ ...draft, sort: draft.sort.map((x) => (x.key === s.key ? { ...x, desc: e.target.value === 'desc' } : x)) })}>
+                <span className="hidden w-16 shrink-0 text-sm text-ink-3 @lg:block">{i === 0 ? 'Sort by' : 'then by'}</span>
+                <FieldSelect sortOnly className="min-w-0 flex-1 @lg:flex-none" value={s.field} label="Sort by" onChange={(f) => set({ ...draft, sort: draft.sort.map((x) => (x.key === s.key ? { ...x, field: f } : x)) })} />
+                <select className={`${inputCls} min-w-0 flex-1 @lg:flex-none`} value={s.desc ? 'desc' : 'asc'} aria-label="Direction" onChange={(e) => set({ ...draft, sort: draft.sort.map((x) => (x.key === s.key ? { ...x, desc: e.target.value === 'desc' } : x)) })}>
                   <option value="asc">{dirLabel(s.field, false)}</option>
                   <option value="desc">{dirLabel(s.field, true)}</option>
                 </select>
@@ -340,7 +340,7 @@ function dirLabel(fieldKey: string, desc: boolean): string {
 
 function Card({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <section className="rounded-3xl bg-surface-2/60 p-4 ring-1 ring-inset ring-line sm:p-5">
+    <section className="@container rounded-3xl bg-surface-2/60 p-4 ring-1 ring-inset ring-line sm:p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-lg font-bold">{title}</h2>
         {action}
@@ -389,7 +389,7 @@ function Preview({ q, rulesReady, name }: { q: ReturnType<typeof usePreview>; ru
             <span className="text-2xl font-bold text-ink">{q.data.count.toLocaleString()}</span> {q.data.count === 1 ? 'song' : 'songs'}
             {q.data.duration > 0 && ` · ${longDuration(q.data.duration)}`}
           </p>
-          <div className="mt-3 max-h-[60vh] overflow-y-auto lg:max-h-[calc(100vh-22rem)]">
+          <div className="mt-3 max-h-[60vh] overflow-y-auto @4xl:max-h-[calc(100vh-22rem)]">
             <SongList tracks={tracks} context={name || 'Smart playlist'} empty={<p className="py-6 text-center text-sm text-ink-3">No songs match yet.</p>} />
             {q.data.count > tracks.length && <p className="py-3 text-center text-xs text-ink-3">Showing the first {tracks.length} of {plural(q.data.count, 'song')}.</p>}
           </div>
@@ -470,7 +470,8 @@ function Editor({ existing }: { existing: Smart | null }) {
         {existing ? 'Edit smart playlist' : 'New smart playlist'}
       </PageTitle>
 
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_28rem]">
+      <div className="@container">
+      <div className="grid grid-cols-1 items-start gap-5 @4xl:grid-cols-[minmax(0,1fr)_22rem] @6xl:grid-cols-[minmax(0,1fr)_30rem]">
         <div className="flex min-w-0 flex-col gap-5">
           {!existing && (
             <div>
@@ -503,7 +504,7 @@ function Editor({ existing }: { existing: Smart | null }) {
             title="Rules"
             action={
               rules && preview.data ? (
-                <span className="numeric text-sm text-ink-2 lg:hidden">{plural(preview.data.count, 'song')} match</span>
+                <span className="numeric text-sm text-ink-2 @4xl:hidden">{plural(preview.data.count, 'song')} match</span>
               ) : undefined
             }
           >
@@ -539,9 +540,10 @@ function Editor({ existing }: { existing: Smart | null }) {
           <p className="text-sm text-ink-3">Navidrome keeps the playlist up to date by itself, so it works in every app that uses your Navidrome, not just Tidepool.</p>
         </div>
 
-        <div className="min-w-0 lg:sticky lg:top-4">
+        <div className="min-w-0 @4xl:sticky @4xl:top-4">
           <Preview q={preview} rulesReady={!!rules} name={name} />
         </div>
+      </div>
       </div>
     </div>
   );
