@@ -74,9 +74,9 @@ function RequestRow({ r }: { r: DownloadRequest }) {
         )}
       </div>
       {r.status === 'available' && r.listenUrl && (
-        <a href={r.listenUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 items-center gap-1.5 rounded-full bg-glass px-4 text-sm font-bold text-glass-ink">
-          Listen <ExternalLink className="h-3.5 w-3.5" />
-        </a>
+        <Link to={r.listenUrl} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-glass px-4 text-sm font-bold text-glass-ink">
+          Play
+        </Link>
       )}
       {(r.status === 'pending_approval' || r.status === 'queued') && (
         <Button size="sm" variant="ghost" onClick={() => void act('cancel')}>
@@ -476,7 +476,7 @@ export function ImportPage() {
   };
   return (
     <div className="pt-4 lg:pt-0">
-      <Link to="/library?tab=imports" className="-ml-1 inline-flex h-10 items-center gap-1.5 text-sm font-semibold text-ink-2 hover:text-ink">
+      <Link to="/downloads?tab=imports" className="-ml-1 inline-flex h-10 items-center gap-1.5 text-sm font-semibold text-ink-2 hover:text-ink">
         <ArrowLeft className="h-4 w-4" /> Imports
       </Link>
       <h1 className="mt-2 text-[2.25rem] font-[760] leading-tight">{d.title}</h1>
@@ -748,7 +748,7 @@ export function Library({ me }: { me: Me }) {
   const set = (t: Tab) => setParams(t === 'requests' ? {} : { tab: t }, { replace: true });
   return (
     <div className="pt-2 lg:pt-0">
-      <PageTitle>Library</PageTitle>
+      <PageTitle>Downloads</PageTitle>
       <Pills
         value={tab}
         onChange={set}
@@ -756,7 +756,7 @@ export function Library({ me }: { me: Me }) {
           { value: 'requests', label: 'On its way', badge: activeCount },
           { value: 'saved', label: 'Loves' },
           { value: 'following', label: 'Following' },
-          { value: 'playlists', label: 'Playlists' },
+          { value: 'playlists', label: 'Synced playlists' },
           { value: 'imports', label: 'Imports' },
           { value: 'shelf', label: 'My shelf' },
         ]}

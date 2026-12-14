@@ -154,7 +154,7 @@ struct NowPlayingView: View {
                 }
                 .buttonStyle(SquishStyle())
                 Spacer()
-                StarfishPlayButton(isPlaying: player.isPlaying, isBuffering: player.isBuffering, size: 88) { player.togglePlayPause() }
+                BigPlayButton(isPlaying: player.isPlaying, isBuffering: player.isBuffering, size: 88) { player.togglePlayPause() }
                 Spacer()
                 Button { Haptics.tap(); player.next() } label: {
                     Image(systemName: "forward.fill").font(.system(size: 30)).foregroundStyle(Theme.ink).frame(width: 56, height: 56)

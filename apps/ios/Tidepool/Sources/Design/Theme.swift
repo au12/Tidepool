@@ -18,6 +18,9 @@ enum Theme {
     static let coralLight = Color(hex: 0xFF9A86)
     static let coralDeep = Color(hex: 0xFF6458)
     static let sand = Color(hex: 0xF3D9A6)
+    /// Lume white and the navy ink on it, from the app icon.
+    static let lume = Color(hex: 0xEEF8F1)
+    static let lumeInk = Color(hex: 0x081466)
     static let art = Color(hex: 0x2C6E7A)
 
     static func display(_ size: CGFloat, _ weight: Font.Weight = .bold) -> Font {

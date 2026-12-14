@@ -41,7 +41,7 @@ export function Share() {
 
 export function NotFound() {
   return (
-    <Empty title="That page washed away" action={<Link to="/"><Button variant="primary">Back to Today</Button></Link>}>
+    <Empty title="That page washed away" action={<Link to="/"><Button variant="primary">Back home</Button></Link>}>
       The link might be old, or the page moved.
     </Empty>
   );

@@ -5,27 +5,43 @@
 <h1 align="center">Tidepool</h1>
 <p align="center"><em>Little discoveries, washed up daily.</em></p>
 
-Tidepool is a calm, mobile-first front end for [tidarr](https://github.com/cstaelen/tidarr) and [Navidrome](https://www.navidrome.org/). Search everything on Tidal, preview whole songs, and grab a track, album or playlist into your library with one tap. Everyone signs in with their own Navidrome account, and Tidepool always shows what's already on your shelf.
+Tidepool is a calm, mobile-first music player for [Navidrome](https://www.navidrome.org/) that can also find and fetch new music through [tidarr](https://github.com/cstaelen/tidarr). Play your whole library with a proper queue, lyrics and playlists, search everything on Tidal, preview whole songs, and grab a track, album or playlist into your library with one tap. Everyone signs in with their own Navidrome account, and Tidepool always shows what's already on your shelf.
 
 It's built for the people in your house who just want to find music, not manage a downloader.
 
 <p align="center">
-  <img src="docs/screenshots/phone-today.png" width="24%" alt="Today: daily finds on a phone">
-  <img src="docs/screenshots/phone-discover.png" width="24%" alt="Discover: swipe deck">
-  <img src="docs/screenshots/phone-album.png" width="24%" alt="Album page">
-  <img src="docs/screenshots/phone-library.png" width="24%" alt="Library: what's on its way">
+  <img src="docs/screenshots/phone-home.png" width="24%" alt="Home: your library on a phone">
+  <img src="docs/screenshots/phone-album.png" width="24%" alt="Album page with the mini player">
+  <img src="docs/screenshots/phone-player.png" width="24%" alt="Full-screen player">
+  <img src="docs/screenshots/phone-today.png" width="24%" alt="Today: daily finds">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/desktop-today.png" width="100%" alt="Today on desktop">
+  <img src="docs/screenshots/desktop-home.png" width="100%" alt="Home on desktop with the queue panel and player bar">
 </p>
 
 <p align="center">
   <img src="docs/screenshots/desktop-album.png" width="49%" alt="Album page on desktop">
-  <img src="docs/screenshots/desktop-discover.png" width="49%" alt="Discover on desktop">
+  <img src="docs/screenshots/desktop-today.png" width="49%" alt="Today on desktop">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/phone-library.png" width="24%" alt="Library sections">
+  <img src="docs/screenshots/phone-search.png" width="24%" alt="Search: your library first, then Tidal">
+  <img src="docs/screenshots/phone-discover.png" width="24%" alt="Discover: swipe deck">
+  <img src="docs/screenshots/phone-home-light.png" width="24%" alt="Steel, the light theme">
 </p>
 
 ## What it does
+
+**Listen**
+- A full Navidrome player: browse albums (sort by newest, most played, rating, year and more), artists, songs, genres, favorites and playlists, filtered to one library or all you can see.
+- A real queue: play next, add to queue, drag to reorder, shuffle, repeat, and it picks up where you left off on any device (saved to Navidrome).
+- Synced lyrics you can tap to jump, a sleep timer, star ratings, favorites, artist radio, artist bios and similar artists.
+- Make, edit, reorder and delete playlists. Plays count in Navidrome and on Last.fm or ListenBrainz if Navidrome sends them on.
+- Separate streaming quality for Wi-Fi and mobile data, and ReplayGain volume leveling.
+- Four themes: Samurai (cobalt), Midnight (true black), Steel (light) and Tidepool classic, or match your device.
+- Keyboard shortcuts on desktop: space to play or pause, arrow keys to seek, Shift with arrows for previous and next, M to mute.
 
 **Find**
 - Search Tidal for songs, albums, artists and playlists. Every result shows whether you already have it, have part of it, or it's on its way. "Have it" only counts the Navidrome libraries you can see, so separate libraries stay separate.
@@ -39,12 +55,12 @@ It's built for the people in your house who just want to find music, not manage 
 - **Push notifications** for your daily finds and when something you asked for is ready.
 
 **Get**
-- One tap to get a song, album or playlist. Downloads go to tidarr, Tidepool watches them through to Navidrome and gives you a Listen button when they land.
+- One tap to get a song, album or playlist. Downloads go to tidarr, Tidepool watches them through to Navidrome and gives you a Play button when they land.
 - More than one tidarr: give someone their own tidarr (and music folder) so their downloads stay out of your library.
 - Guardrails for family members: very large requests and whole discographies wait for an admin to approve (approve from your phone, anywhere).
 - Duplicate-safe: asking for something already in the library or already on its way just joins it.
 
-**Library**
+**Downloads and playlists**
 - Import Spotify and Apple Music playlists, review the matches, and get the missing songs.
 - Mirror a Tidal playlist into Navidrome and keep it in sync.
 - Add a Tidal playlist's songs to one of your existing Navidrome playlists: missing songs are downloaded first, songs already in it are skipped.
@@ -125,7 +141,7 @@ The apps sign in to Tidepool (two-step sign-in rules still apply) and stream thr
 
 ## Settings
 
-Everything is set in the app under **Admin, Settings**, from your home network: Navidrome and tidarr addresses, the public address, Listen links, guardrails for family members, admin networks, preview quality, and the optional Spotify, Last.fm, TIDAL and Discogs keys.
+Everything is set in the app under **Admin, Settings**, from your home network: Navidrome and tidarr addresses, the public address, guardrails for family members, admin networks, preview quality, and the optional Spotify, Last.fm, TIDAL and Discogs keys.
 
 ### More than one tidarr
 

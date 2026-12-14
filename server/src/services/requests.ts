@@ -177,19 +177,15 @@ export class RequestService {
     };
   }
 
+  /** Where to listen once it's in: Tidepool's own album page (Tidepool is the player now). */
   listenUrl(r: Pick<RequestRow, 'kind' | 'navidrome_id'>): string | null {
     if (!r.navidrome_id) return null;
-    const s = this.ctx.settings;
-    let template = s.get('listenUrlTemplate');
-    const pub = s.get('navidromePublicUrl') || '';
-    if (!template && pub) template = `${pub}/app/#/album/{albumId}/show`;
-    if (!template) return null;
-    const albumId = r.kind === 'track' ? this.ctx.library.albumIdForSong(r.navidrome_id) : r.navidrome_id;
-    if (!albumId && template.includes('{albumId}')) return null;
-    const out = template
-      .replaceAll('{albumId}', encodeURIComponent(albumId ?? ''))
-      .replaceAll('{songId}', encodeURIComponent(r.kind === 'track' ? r.navidrome_id : ''));
-    return /^https?:\/\//.test(out) ? out : null;
+    if (r.kind === 'album') return `/library/album/${encodeURIComponent(r.navidrome_id)}`;
+    if (r.kind === 'track') {
+      const albumId = this.ctx.library.albumIdForSong(r.navidrome_id);
+      return albumId ? `/library/album/${encodeURIComponent(albumId)}` : null;
+    }
+    return null;
   }
 
   list(opts: { userId?: string; status?: RequestStatus[]; limit?: number }): DownloadRequest[] {
@@ -505,7 +501,7 @@ export class RequestService {
       if (status === 'failed') {
         const stage = item.errorStage === 'post_processing' ? 'Post-processing failed' : 'Download failed';
         this.update(row.id, { status, error: `${stage} in tidarr.`, progress_current: progress?.current ?? null, progress_total: progress?.total ?? null });
-        this.notify(row.user_id, 'ready', { title: 'Download didn’t finish', body: `${row.title} hit a snag in tidarr.`, url: '/library?tab=requests', tag: `req-${row.id}` });
+        this.notify(row.user_id, 'ready', { title: 'Download didn’t finish', body: `${row.title} hit a snag in tidarr.`, url: '/downloads?tab=requests', tag: `req-${row.id}` });
       } else if (status === 'importing') {
         this.update(row.id, { status, finished_at: nowIso(), progress_current: progress?.total ?? row.track_count, progress_total: progress?.total ?? row.track_count });
         this.watchImport(this.get(row.id)!, 4_000);
@@ -604,7 +600,7 @@ export class RequestService {
         this.notify(s.user_id, 'ready', {
           title: 'Ready to play',
           body: `${s.title}${s.subtitle && s.kind !== 'playlist' ? ` · ${s.subtitle}` : ''} is in your library.`,
-          url: this.listenUrl({ kind: s.kind, navidrome_id: navidromeId }) ?? `/library?tab=requests`,
+          url: this.listenUrl({ kind: s.kind, navidrome_id: navidromeId }) ?? `/downloads?tab=requests`,
           tag: `req-${s.id}`,
           image: s.image,
         });
@@ -643,10 +639,10 @@ export class RequestService {
     if (approve) {
       const r = this.update(id, { status: 'queued', decided_by: admin.id, reason: null })!;
       await this.dispatch(r);
-      this.notify(row.user_id, 'ready', { title: 'Approved', body: `${row.title} is on its way.`, url: '/library?tab=requests', tag: `req-${id}` });
+      this.notify(row.user_id, 'ready', { title: 'Approved', body: `${row.title} is on its way.`, url: '/downloads?tab=requests', tag: `req-${id}` });
     } else {
       this.update(id, { status: 'denied', decided_by: admin.id, reason: note?.slice(0, 200) || 'Not this time.' });
-      this.notify(row.user_id, 'ready', { title: 'Request declined', body: `${row.title}${note ? ` — ${note}` : ''}`, url: '/library?tab=requests', tag: `req-${id}` });
+      this.notify(row.user_id, 'ready', { title: 'Request declined', body: `${row.title}${note ? ` — ${note}` : ''}`, url: '/downloads?tab=requests', tag: `req-${id}` });
     }
     this.ctx.sse.toAdmins({ type: 'approvals', pending: this.ctx.users.pendingApprovals() });
     return this.dto(this.get(id)!);

@@ -269,6 +269,7 @@ const USERS = {
   adam: { id: 'u-adam', name: 'Adam', password: 'tidepool', isAdmin: true, libs: [1, 2] },
   sarah: { id: 'u-sarah', name: 'Sarah', password: 'tidepool', isAdmin: false, libs: [1] },
 };
+const MOCK_GENRES = ['Indie', 'Electronic', 'Folk', 'Jazz', 'Hip-Hop', 'Ambient'];
 const library = new Map(); // "<lib>:<tidal track id>" -> nd song
 function ndSong(t, lib = 1) {
   const al = albumById.get(t.albumId);
@@ -292,7 +293,9 @@ function ndSong(t, lib = 1) {
     year: Number(al.releaseDate.slice(0, 4)),
     isrc: [t.isrc],
     playCount: 0,
-    created: new Date().toISOString(),
+    genre: MOCK_GENRES[al.id % MOCK_GENRES.length],
+    replayGain: { trackGain: -6.5, albumGain: -7.1, trackPeak: 0.98, albumPeak: 0.99 },
+    created: new Date(Date.now() - (al.id % 40) * 86400000).toISOString(),
     _tidal: t.id,
     _lib: lib,
   };
@@ -323,6 +326,8 @@ const plays = { sarah: new Map(), adam: new Map() };
   if (i % 5 === 0) plays.adam.set(s.albumId, (plays.adam.get(s.albumId) ?? 0) + 2 + (i % 5));
 });
 const starred = { sarah: [...library.values()].filter((_, i) => i % 9 === 0).slice(0, 8).map((s) => s.id), adam: [] };
+const ratings = { sarah: new Map(), adam: new Map() };
+const playQueues = {};
 
 function ndAuth(params) {
   const u = USERS[params.get('u')];
@@ -342,7 +347,7 @@ function ndFail(res, code, message) {
 function albumsFrom(songs) {
   const map = new Map();
   for (const s of songs) {
-    const a = map.get(s.albumId) ?? { id: s.albumId, name: s.album, artist: s.displayAlbumArtist, artistId: s.artistId, coverArt: s.coverArt, songCount: 0, duration: 0, year: s.year };
+    const a = map.get(s.albumId) ?? { id: s.albumId, name: s.album, artist: s.displayAlbumArtist, artistId: s.artistId, coverArt: s.coverArt, songCount: 0, duration: 0, year: s.year, genre: s.genre, created: s.created };
     a.songCount++;
     a.duration += s.duration;
     map.set(s.albumId, a);
@@ -375,21 +380,67 @@ function navidromeRest(method, params, res, req) {
     case 'getAlbumList2': {
       const type = params.get('type');
       const counts = plays[user] ?? new Map();
-      let albums = albumsFrom(songs);
-      if (type === 'frequent') albums = albums.filter((a) => counts.has(a.id)).map((a) => ({ ...a, playCount: counts.get(a.id) })).sort((a, b) => b.playCount - a.playCount);
-      else if (type === 'recent') albums = albums.filter((a) => counts.has(a.id)).slice(0, 12);
-      return ndOk(res, { albumList2: { album: albums.slice(0, Number(params.get('size') || 20)) } });
+      const stars = new Set(starred[user] ?? []);
+      let albums = albumsFrom(songs).map((a) => ({ ...a, playCount: counts.get(a.id) ?? 0, starred: stars.has(a.id) ? new Date().toISOString() : undefined, userRating: ratings[user]?.get(a.id) }));
+      if (type === 'frequent') albums = albums.filter((a) => a.playCount).sort((a, b) => b.playCount - a.playCount);
+      else if (type === 'recent') albums = albums.filter((a) => a.playCount).slice(0, 12);
+      else if (type === 'newest') albums.sort((a, b) => b.created.localeCompare(a.created));
+      else if (type === 'alphabeticalByName') albums.sort((a, b) => a.name.localeCompare(b.name));
+      else if (type === 'alphabeticalByArtist') albums.sort((a, b) => a.artist.localeCompare(b.artist));
+      else if (type === 'byYear') albums.sort((a, b) => b.year - a.year);
+      else if (type === 'byGenre') albums = albums.filter((a) => a.genre === params.get('genre'));
+      else if (type === 'starred') albums = albums.filter((a) => a.starred);
+      else if (type === 'highest') albums = albums.filter((a) => a.userRating).sort((a, b) => b.userRating - a.userRating);
+      else if (type === 'random') albums.sort(() => Math.random() - 0.5);
+      const off = Number(params.get('offset') || 0);
+      return ndOk(res, { albumList2: { album: albums.slice(off, off + Number(params.get('size') || 20)) } });
     }
+    case 'getGenres': {
+      const genres = MOCK_GENRES.map((g) => ({ value: g, songCount: songs.filter((s) => s.genre === g).length, albumCount: albumsFrom(songs.filter((s) => s.genre === g)).length })).filter((g) => g.songCount);
+      return ndOk(res, { genres: { genre: genres } });
+    }
+    case 'getSongsByGenre':
+      return ndOk(res, { songsByGenre: { song: songs.filter((s) => s.genre === params.get('genre')).slice(0, Number(params.get('count') || 10)).map(strip) } });
+    case 'setRating': {
+      (ratings[user] ??= new Map()).set(params.get('id'), Number(params.get('rating')));
+      return ndOk(res, {});
+    }
+    case 'deletePlaylist':
+      playlistsNd.delete(params.get('id'));
+      return ndOk(res, {});
+    case 'getPlayQueue': {
+      const q = playQueues[user];
+      if (!q) return ndOk(res, {});
+      return ndOk(res, { playQueue: { current: q.current, position: q.position, entry: q.ids.map((id) => songs.find((s) => s.id === id)).filter(Boolean).map(strip) } });
+    }
+    case 'savePlayQueue':
+      playQueues[user] = { ids: params.getAll('id'), current: params.get('current'), position: Number(params.get('position') || 0) };
+      return ndOk(res, {});
     case 'getStarred2': {
       const ids = new Set(starred[user] ?? []);
-      return ndOk(res, { starred2: { song: songs.filter((s) => ids.has(s.id)).map(({ _tidal, _lib, ...s }) => ({ ...s, starred: new Date().toISOString() })), album: [], artist: [] } });
+      const now = new Date().toISOString();
+      const artists = new Map();
+      for (const s of songs) if (ids.has(s.artistId)) artists.set(s.artistId, { id: s.artistId, name: s.displayAlbumArtist, starred: now });
+      return ndOk(res, {
+        starred2: {
+          song: songs.filter((s) => ids.has(s.id)).map(({ _tidal, _lib, ...s }) => ({ ...s, starred: now })),
+          album: albumsFrom(songs).filter((a) => ids.has(a.id)).map((a) => ({ ...a, starred: now })),
+          artist: [...artists.values()],
+        },
+      });
     }
     case 'startScan':
       return ndOk(res, { scanStatus: { scanning: false, count: library.size } });
     case 'getScanStatus':
       return ndOk(res, { scanStatus: { scanning: false, count: library.size } });
     case 'getPlaylists':
-      return ndOk(res, { playlists: { playlist: [...playlistsNd.values()].filter((p) => p.owner === user).map(({ entry, ...p }) => p) } });
+      return ndOk(res, {
+        playlists: {
+          playlist: [...playlistsNd.values()]
+            .filter((p) => p.owner === user || p.public)
+            .map(({ entry, ...p }) => ({ ...p, songCount: entry.length, coverArt: songs.find((x) => x.id === entry[0])?.coverArt })),
+        },
+      });
     case 'getPlaylist': {
       const p = playlistsNd.get(params.get('id'));
       return p ? ndOk(res, { playlist: { ...p, entry: p.entry.map((id) => songs.find((s) => s.id === id)).filter(Boolean) } }) : ndFail(res, 70, 'Not found');
@@ -405,8 +456,12 @@ function navidromeRest(method, params, res, req) {
     case 'updatePlaylist': {
       const p = playlistsNd.get(params.get('playlistId'));
       if (!p) return ndFail(res, 70, 'Not found');
+      const drop = new Set(params.getAll('songIndexToRemove').map(Number));
+      if (drop.size) p.entry = p.entry.filter((_, i) => !drop.has(i));
       for (const sid of params.getAll('songIdToAdd')) p.entry.push(sid);
       if (params.get('name')) p.name = params.get('name');
+      if (params.has('comment')) p.comment = params.get('comment');
+      if (params.has('public')) p.public = params.get('public') === 'true';
       p.songCount = p.entry.length;
       return ndOk(res, {});
     }
@@ -459,7 +514,7 @@ function navidromeRest(method, params, res, req) {
     case 'star':
     case 'unstar': {
       const list = (starred[user] ??= []);
-      for (const id of params.getAll('id')) {
+      for (const id of [...params.getAll('id'), ...params.getAll('albumId'), ...params.getAll('artistId')]) {
         const at = list.indexOf(id);
         if (method === 'star' && at < 0) list.push(id);
         if (method === 'unstar' && at >= 0) list.splice(at, 1);
@@ -468,8 +523,10 @@ function navidromeRest(method, params, res, req) {
     }
     case 'scrobble':
       return ndOk(res, {});
-    case 'getLyricsBySongId':
-      return ndOk(res, { lyricsList: { structuredLyrics: [] } });
+    case 'getLyricsBySongId': {
+      const words = ['Salt on the window, light on the bay', 'We left the harbor at the end of the day', 'Hold the line, hold the line', 'The tide comes in on time', 'Lanterns on the water, one by one', 'Counting all the ferries till the night is done', 'Hold the line, hold the line', 'The tide comes in on time'];
+      return ndOk(res, { lyricsList: { structuredLyrics: [{ synced: true, lang: 'eng', line: words.map((value, i) => ({ start: 4000 + i * 6000, value })) }] } });
+    }
     case 'stream':
     case 'download': {
       const s = songs.find((x) => x.id === params.get('id'));

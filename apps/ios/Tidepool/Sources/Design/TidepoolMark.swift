@@ -1,31 +1,28 @@
 import SwiftUI
 
-/// The coral starfish from the Tidepool mark.
-struct StarfishShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        // Points from the icon's 64-unit design, normalised to the star's own bounds.
-        let minX = 21.04, minY = 20.98, w = 50.36 - 21.04, h = 49.82 - 20.98
-        let scale = min(rect.width / w, rect.height / h)
-        let ox = rect.midX - w * scale / 2, oy = rect.midY - h * scale / 2
-        func p(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: ox + (x - minX) * scale, y: oy + (y - minY) * scale) }
-        var path = Path()
-        path.move(to: p(36.82, 20.98))
-        path.addQuadCurve(to: p(45.26, 32.04), control: p(40.15, 30.90))
-        path.addLine(to: p(50.36, 33.18))
-        path.addQuadCurve(to: p(42.46, 44.62), control: p(41.96, 39.41))
-        path.addLine(to: p(42.95, 49.82))
-        path.addQuadCurve(to: p(29.63, 45.84), control: p(34.43, 43.76))
-        path.addLine(to: p(24.83, 47.92))
-        path.addQuadCurve(to: p(24.50, 34.02), control: p(27.96, 37.94))
-        path.addLine(to: p(21.04, 30.10))
-        path.addQuadCurve(to: p(34.16, 25.49), control: p(31.50, 29.99))
-        path.closeSubpath()
-        return path
+/// The Tidepool mark from the app icon: ocean blues deepening to navy, with a lume-white play mark.
+struct TidepoolMark: View {
+    var size: CGFloat = 70
+    /// Surface to abyss, the same stops as dev/scripts/icon-ocean.mjs.
+    static let depths: [Color] = [
+        Color(hex: 0x6FA8FF), Color(hex: 0x3A6CF0), Color(hex: 0x1C3FD8),
+        Color(hex: 0x1026A8), Color(hex: 0x081466), Color(hex: 0x050A3A),
+    ]
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
+            .fill(LinearGradient(colors: Self.depths, startPoint: .top, endPoint: .bottom))
+            .overlay(
+                Image(systemName: "play.fill")
+                    .font(.system(size: size * 0.4, weight: .heavy))
+                    .foregroundStyle(Theme.lume)
+                    .offset(x: size * 0.03)
+            )
+            .frame(width: size, height: size)
     }
 }
 
-/// The signature play button: a coral starfish that ripples when music starts.
-struct StarfishPlayButton: View {
+/// The big play button: a lume-white disc that sends out ripples when music starts.
+struct BigPlayButton: View {
     var isPlaying: Bool
     var isBuffering: Bool = false
     var size: CGFloat = 84
@@ -42,22 +39,20 @@ struct StarfishPlayButton: View {
         } label: {
             ZStack {
                 ForEach(rings, id: \.self) { id in RippleRing(size: size).id(id) }
-                StarfishShape()
-                    .fill(LinearGradient(colors: [Theme.coralLight, Theme.coralDeep], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .overlay(StarfishShape().stroke(Theme.coral, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round)))
-                    .shadow(color: Theme.coral.opacity(0.35), radius: 14, y: 6)
-                    .frame(width: size, height: size)
-                    .rotationEffect(.degrees(isPlaying ? 0 : -8))
+                Circle()
+                    .fill(Theme.lume)
+                    .shadow(color: Color.black.opacity(0.3), radius: 14, y: 6)
+                    .frame(width: size * 0.86, height: size * 0.86)
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: size * 0.26, weight: .heavy))
-                    .foregroundStyle(Color(hex: 0x0B3A46))
-                    .offset(x: isPlaying ? -size * 0.01 : size * 0.035, y: size * 0.06)
+                    .font(.system(size: size * 0.3, weight: .heavy))
+                    .foregroundStyle(Theme.lumeInk)
+                    .offset(x: isPlaying ? 0 : size * 0.025)
                     .contentTransition(.symbolEffect(.replace))
                 if isBuffering {
                     Circle()
                         .trim(from: 0, to: 0.28)
-                        .stroke(Theme.coral.opacity(0.8), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .frame(width: size * 1.12, height: size * 1.12)
+                        .stroke(Theme.lume.opacity(0.8), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .frame(width: size * 1.02, height: size * 1.02)
                         .rotationEffect(.degrees(pressed ? 360 : 0))
                         .animation(.linear(duration: 1).repeatForever(autoreverses: false), value: pressed)
                         .onAppear { pressed = true }
@@ -101,7 +96,7 @@ struct SquishStyle: ButtonStyle {
     }
 }
 
-/// A small round play button for headers and cards (glass, not the starfish).
+/// A small round play button for headers and cards (glass).
 struct GlassPlayButton: View {
     var systemImage = "play.fill"
     var size: CGFloat = 48

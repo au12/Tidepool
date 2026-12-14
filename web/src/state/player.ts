@@ -1,14 +1,135 @@
 import { create } from 'zustand';
-import type { Track } from '@tidepool/shared';
+import type { Track, UserPrefs } from '@tidepool/shared';
 import { artistNames, imageUrl } from '@tidepool/shared';
+import { load, save } from '../lib/storage';
+import { nd, ndWrite, songsToTracks, streamUrl, type NdSong } from '../lib/subsonic';
 
 /**
  * One audio element for the whole app. On iOS a media element only plays from a tap, so
  * play() is always called synchronously inside the click handler; the stream URL is our own
  * same-origin endpoint, which needs no extra round-trip.
+ *
+ * Songs from the Navidrome library (track.nd) stream in full through /api/subsonic/stream.
+ * Tidal songs that are already in the library do too; everything else plays Tidal's preview.
  */
 let audio: HTMLAudioElement | null = null;
 let lastTick = 0;
+
+type Quality = UserPrefs['streamQuality'];
+const playback = { quality: 'original' as Quality, cellular: '192' as Quality, replayGain: 'off' as UserPrefs['replayGain'], scrobble: true };
+
+/** Called when the signed-in person's preferences load or change. */
+export function setPlaybackPrefs(p: Pick<UserPrefs, 'streamQuality' | 'streamQualityCellular' | 'replayGain' | 'scrobble'>): void {
+  playback.quality = p.streamQuality;
+  playback.cellular = p.streamQualityCellular;
+  playback.replayGain = p.replayGain;
+  playback.scrobble = p.scrobble;
+  applyVolume();
+}
+
+function onCellular(): boolean {
+  const c = (navigator as Navigator & { connection?: { type?: string } }).connection;
+  return c?.type === 'cellular';
+}
+
+/** The Navidrome song behind a track, if there is one. */
+export function navidromeSongId(t: Track): string | null {
+  if (t.nd) return t.nd.songId;
+  if (t.lib?.state === 'full' && t.lib.navidromeId) return t.lib.navidromeId;
+  return null;
+}
+
+function srcFor(t: Track): string {
+  const songId = navidromeSongId(t);
+  if (songId) return streamUrl(songId, onCellular() ? playback.cellular : playback.quality);
+  return `/api/preview/play/${encodeURIComponent(t.id)}`;
+}
+
+/* ------------------------------------------------------------------ scrobbling */
+
+let scrobbled = false;
+let nowPlayingSent = false;
+
+function scrobbleNow(t: Track, submission: boolean): void {
+  const id = navidromeSongId(t);
+  if (!id || !playback.scrobble) return;
+  void ndWrite('scrobble', { id, submission, time: submission ? Date.now() : undefined }).catch(() => {});
+}
+
+/* ------------------------------------------------------------------ volume + ReplayGain */
+
+function gainFactor(t: Track | null): number {
+  const m = t?.nd;
+  if (!m || playback.replayGain === 'off') return 1;
+  const gain = playback.replayGain === 'album' ? (m.albumGain ?? m.trackGain) : (m.trackGain ?? m.albumGain);
+  if (gain === undefined) return 1;
+  const peak = playback.replayGain === 'album' ? (m.albumPeak ?? m.trackPeak) : (m.trackPeak ?? m.albumPeak);
+  let f = Math.pow(10, gain / 20);
+  if (peak && peak > 0) f = Math.min(f, 1 / peak);
+  return f;
+}
+
+function applyVolume(): void {
+  if (!audio) return;
+  const s = usePlayer.getState();
+  // iOS ignores element volume (the hardware buttons own it), so this only matters on desktop and Android.
+  audio.volume = s.muted ? 0 : Math.max(0, Math.min(1, s.volume * gainFactor(s.current)));
+}
+
+/* ------------------------------------------------------------------ the element */
+
+/*
+ * iOS only lets a media element start from a tap. When a tap has to fetch songs first (an album's
+ * play button on a grid), the element is "primed" with a moment of silence inside the tap, and the
+ * real song starts once the fetch returns.
+ */
+let primed = false;
+let silentUrl: string | null = null;
+
+function silence(): string {
+  if (silentUrl) return silentUrl;
+  const rate = 8000;
+  const samples = 800;
+  const buf = new ArrayBuffer(44 + samples);
+  const v = new DataView(buf);
+  const w = (o: number, str: string) => [...str].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
+  w(0, 'RIFF');
+  v.setUint32(4, 36 + samples, true);
+  w(8, 'WAVE');
+  w(12, 'fmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate, true);
+  v.setUint16(32, 1, true);
+  v.setUint16(34, 8, true);
+  w(36, 'data');
+  v.setUint32(40, samples, true);
+  for (let i = 0; i < samples; i++) v.setUint8(44 + i, 128);
+  silentUrl = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  return silentUrl;
+}
+
+const isSilent = () => !!audio && !!silentUrl && audio.src === silentUrl;
+
+/** Call synchronously inside a tap that will start playback after an await. */
+export function primeAudio(): void {
+  if (primed) return;
+  const a = el();
+  if (a.getAttribute('src') && !isSilent()) return;
+  a.src = silence();
+  void a.play().catch(() => {});
+  primed = true;
+}
+
+/** Fetch songs, then play them. Prime first so iOS still counts it as the tap's playback. */
+export async function playFrom(load: () => Promise<Track[]>, opts: { context?: string; shuffle?: boolean; start?: number } = {}): Promise<void> {
+  primeAudio();
+  const tracks = await load();
+  if (!tracks.length) return;
+  usePlayer.getState().playList(tracks, opts);
+}
 
 function el(): HTMLAudioElement {
   if (audio) return audio;
@@ -16,19 +137,66 @@ function el(): HTMLAudioElement {
   audio.preload = 'auto';
   audio.setAttribute('playsinline', '');
   audio.addEventListener('timeupdate', () => {
+    if (isSilent()) return;
     const now = performance.now();
     if (now - lastTick < 250) return;
     lastTick = now;
-    usePlayer.setState({ position: audio!.currentTime, duration: Number.isFinite(audio!.duration) ? audio!.duration : usePlayer.getState().duration });
+    const s = usePlayer.getState();
+    const position = audio!.currentTime;
+    const duration = Number.isFinite(audio!.duration) && audio!.duration > 0 ? audio!.duration : s.duration;
+    usePlayer.setState({ position, duration });
+    if (s.current && !scrobbled && duration > 30 && (position >= duration / 2 || position >= 240)) {
+      scrobbled = true;
+      scrobbleNow(s.current, true);
+    }
+    if (s.sleepAt && Date.now() >= s.sleepAt) {
+      usePlayer.setState({ sleepAt: null });
+      s.pause();
+    }
+    if ('mediaSession' in navigator && duration) {
+      try {
+        navigator.mediaSession.setPositionState({ duration, position: Math.min(position, duration), playbackRate: 1 });
+      } catch {
+        /* not supported */
+      }
+    }
+    persistSoon();
   });
-  audio.addEventListener('playing', () => usePlayer.setState({ isPlaying: true, isLoading: false }));
-  audio.addEventListener('pause', () => usePlayer.setState({ isPlaying: false }));
-  audio.addEventListener('waiting', () => usePlayer.setState({ isLoading: true }));
+  audio.addEventListener('playing', () => {
+    if (isSilent()) return;
+    usePlayer.setState({ isPlaying: true, isLoading: false });
+    const t = usePlayer.getState().current;
+    if (t && !nowPlayingSent) {
+      nowPlayingSent = true;
+      scrobbleNow(t, false);
+    }
+  });
+  audio.addEventListener('pause', () => {
+    if (isSilent()) return;
+    usePlayer.setState({ isPlaying: false });
+    persistSoon(0);
+  });
+  audio.addEventListener('waiting', () => !isSilent() && usePlayer.setState({ isLoading: true }));
   audio.addEventListener('canplay', () => usePlayer.setState({ isLoading: false }));
-  audio.addEventListener('ended', () => usePlayer.getState().next(true));
+  audio.addEventListener('ended', () => {
+    if (isSilent()) return;
+    const s = usePlayer.getState();
+    if (s.sleepAfterTrack) {
+      usePlayer.setState({ sleepAfterTrack: false, isPlaying: false });
+      return;
+    }
+    if (s.repeat === 'one') {
+      audio!.currentTime = 0;
+      scrobbled = false;
+      nowPlayingSent = false;
+      void audio!.play().catch(() => {});
+      return;
+    }
+    s.next(true);
+  });
   audio.addEventListener('error', () => {
     const s = usePlayer.getState();
-    if (s.current) usePlayer.setState({ isPlaying: false, isLoading: false, error: 'This song won’t play right now.' });
+    if (s.current && audio!.getAttribute('src') && !isSilent()) usePlayer.setState({ isPlaying: false, isLoading: false, error: 'This song won’t play right now.' });
   });
   return audio;
 }
@@ -42,24 +210,39 @@ function mediaSession(t: Track): void {
     album: t.album?.title ?? '',
     artwork: art ? [{ src: art, sizes: '640x640', type: 'image/jpeg' }] : [],
   });
-  const p = usePlayer.getState();
-  navigator.mediaSession.setActionHandler('play', () => p.resume());
-  navigator.mediaSession.setActionHandler('pause', () => p.pause());
-  navigator.mediaSession.setActionHandler('nexttrack', () => usePlayer.getState().next());
-  navigator.mediaSession.setActionHandler('previoustrack', () => usePlayer.getState().prev());
+  const p = () => usePlayer.getState();
+  navigator.mediaSession.setActionHandler('play', () => p().resume());
+  navigator.mediaSession.setActionHandler('pause', () => p().pause());
+  navigator.mediaSession.setActionHandler('nexttrack', () => p().next());
+  navigator.mediaSession.setActionHandler('previoustrack', () => p().prev());
   try {
     navigator.mediaSession.setActionHandler('seekto', (d) => {
-      if (d.seekTime !== undefined) usePlayer.getState().seek(d.seekTime);
+      if (d.seekTime !== undefined) p().seek(d.seekTime);
     });
+    navigator.mediaSession.setActionHandler('seekbackward', (d) => p().seek(p().position - (d.seekOffset ?? 10)));
+    navigator.mediaSession.setActionHandler('seekforward', (d) => p().seek(p().position + (d.seekOffset ?? 10)));
   } catch {
     /* not supported */
   }
+}
+
+/* ------------------------------------------------------------------ state */
+
+export type Repeat = 'off' | 'all' | 'one';
+export type SidePanel = 'queue' | 'lyrics' | 'about';
+
+interface PlayOpts {
+  queue?: Track[];
+  context?: string;
+  startAt?: number;
 }
 
 interface PlayerState {
   current: Track | null;
   queue: Track[];
   index: number;
+  /** The queue in its original order while shuffle is on. */
+  unshuffled: Track[] | null;
   context: string | null;
   isPlaying: boolean;
   isLoading: boolean;
@@ -67,15 +250,38 @@ interface PlayerState {
   duration: number;
   error: string | null;
   expanded: boolean;
-  play: (track: Track, opts?: { queue?: Track[]; context?: string; startAt?: number }) => void;
-  toggle: (track?: Track, opts?: { queue?: Track[]; context?: string; startAt?: number }) => void;
+  repeat: Repeat;
+  volume: number;
+  muted: boolean;
+  sleepAt: number | null;
+  sleepAfterTrack: boolean;
+  panel: SidePanel | null;
+  /** What the full-screen player opens on (art, or a panel). */
+  fullView: SidePanel | null;
+
+  play: (track: Track, opts?: PlayOpts) => void;
+  /** Play a list from one song (or from the top), optionally shuffled. */
+  playList: (tracks: Track[], opts?: { start?: number; context?: string; shuffle?: boolean }) => void;
+  toggle: (track?: Track, opts?: PlayOpts) => void;
   pause: () => void;
   resume: () => void;
   next: (auto?: boolean) => void;
   prev: () => void;
   seek: (sec: number) => void;
+  jump: (index: number) => void;
+  playNext: (tracks: Track[]) => void;
+  addToQueue: (tracks: Track[]) => void;
+  removeAt: (index: number) => void;
+  move: (from: number, to: number) => void;
+  clearUpcoming: () => void;
+  toggleShuffle: () => void;
+  cycleRepeat: () => void;
+  setVolume: (v: number) => void;
+  toggleMute: () => void;
+  setSleep: (minutes: number | 'track' | null) => void;
   stop: () => void;
-  setExpanded: (v: boolean) => void;
+  setExpanded: (v: boolean, view?: SidePanel | null) => void;
+  setPanel: (p: SidePanel | null) => void;
 }
 
 /** "Start at the good part": skip into the song a bit when previewing. */
@@ -84,25 +290,72 @@ export function goodPart(t: Track): number {
   return Math.min(60, Math.max(20, Math.round(t.duration * 0.3)));
 }
 
+function shuffled<T>(list: T[]): T[] {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j]!, a[i]!];
+  }
+  return a;
+}
+
+/** Each queue entry gets its own key so the same song can be queued twice. */
+let seq = 0;
+const keyed = (t: Track): Track => ({ ...t, qk: `${t.id}#${++seq}` }) as Track;
+export const queueKey = (t: Track) => (t as Track & { qk?: string }).qk ?? t.id;
+
+interface Saved {
+  queue: Track[];
+  index: number;
+  position: number;
+  context: string | null;
+  repeat: Repeat;
+  volume: number;
+  panel: SidePanel | null;
+}
+
+const saved = load<Partial<Saved>>('player', {});
+const restoredQueue = (saved.queue ?? []).slice(0, 1000).map(keyed);
+const restoredIndex = Math.min(Math.max(0, saved.index ?? 0), Math.max(0, restoredQueue.length - 1));
+
 export const usePlayer = create<PlayerState>((set, get) => ({
-  current: null,
-  queue: [],
-  index: 0,
-  context: null,
+  current: restoredQueue[restoredIndex] ?? null,
+  queue: restoredQueue,
+  index: restoredIndex,
+  unshuffled: null,
+  context: saved.context ?? null,
   isPlaying: false,
   isLoading: false,
-  position: 0,
-  duration: 0,
+  position: saved.position ?? 0,
+  duration: restoredQueue[restoredIndex]?.duration ?? 0,
   error: null,
   expanded: false,
+  repeat: saved.repeat ?? 'off',
+  volume: saved.volume ?? 1,
+  muted: false,
+  sleepAt: null,
+  sleepAfterTrack: false,
+  panel: saved.panel === undefined ? 'queue' : saved.panel,
+  fullView: null,
 
   play: (track, opts = {}) => {
     const a = el();
-    const queue = opts.queue && opts.queue.length ? opts.queue : [track];
-    const index = Math.max(0, queue.findIndex((t) => t.id === track.id));
-    a.src = `/api/preview/play/${encodeURIComponent(track.id)}`;
-    if (opts.startAt) {
-      const startAt = opts.startAt;
+    const s = get();
+    let queue = s.queue;
+    let index = s.queue.findIndex((t) => queueKey(t) === queueKey(track));
+    if (opts.queue && opts.queue.length) {
+      queue = opts.queue.map(keyed);
+      index = Math.max(0, opts.queue.findIndex((t) => t.id === track.id));
+      set({ unshuffled: null });
+    } else if (index < 0) {
+      queue = [keyed(track)];
+      index = 0;
+      set({ unshuffled: null });
+    }
+    const t = queue[index]!;
+    const startAt = opts.startAt ?? 0;
+    a.src = srcFor(t);
+    if (startAt) {
       const onMeta = () => {
         try {
           a.currentTime = startAt;
@@ -113,9 +366,28 @@ export const usePlayer = create<PlayerState>((set, get) => ({
       };
       a.addEventListener('loadedmetadata', onMeta);
     }
-    set({ current: track, queue, index, context: opts.context ?? null, isLoading: true, position: opts.startAt ?? 0, duration: track.duration, error: null });
-    void a.play().catch(() => set({ isPlaying: false, isLoading: false }));
-    mediaSession(track);
+    scrobbled = false;
+    nowPlayingSent = false;
+    set({ current: t, queue, index, context: opts.context ?? s.context ?? null, isLoading: true, position: startAt, duration: t.duration, error: null });
+    applyVolume();
+    void a.play().then(() => (primed = true)).catch(() => set({ isPlaying: false, isLoading: false }));
+    mediaSession(t);
+    persistSoon(0);
+  },
+
+  playList: (tracks, opts = {}) => {
+    if (!tracks.length) return;
+    let list = tracks.map(keyed);
+    let start = Math.max(0, Math.min(opts.start ?? 0, list.length - 1));
+    let unshuffled: Track[] | null = null;
+    if (opts.shuffle) {
+      unshuffled = list;
+      list = shuffled(list);
+      start = 0;
+    }
+    set({ queue: list, unshuffled });
+    get().play(list[start]!, { context: opts.context });
+    set({ context: opts.context ?? null });
   },
 
   toggle: (track, opts) => {
@@ -133,14 +405,37 @@ export const usePlayer = create<PlayerState>((set, get) => ({
 
   resume: () => {
     const a = el();
-    if (!get().current) return;
+    const s = get();
+    if (!s.current) return;
+    // After a reload the element is empty: load the remembered song at the remembered spot.
+    if (!a.getAttribute('src') || isSilent()) {
+      a.src = srcFor(s.current);
+      const at = s.position;
+      if (at > 1) {
+        const onMeta = () => {
+          try {
+            a.currentTime = at;
+          } catch {
+            /* ignore */
+          }
+          a.removeEventListener('loadedmetadata', onMeta);
+        };
+        a.addEventListener('loadedmetadata', onMeta);
+      }
+      scrobbled = false;
+      nowPlayingSent = false;
+      mediaSession(s.current);
+      applyVolume();
+    }
+    set({ error: null });
     void a.play().catch(() => set({ isPlaying: false }));
   },
 
   next: (auto = false) => {
     const s = get();
     const n = s.index + 1;
-    if (n < s.queue.length) s.play(s.queue[n]!, { queue: s.queue, context: s.context ?? undefined });
+    if (n < s.queue.length) s.play(s.queue[n]!);
+    else if (s.repeat === 'all' && s.queue.length) s.play(s.queue[0]!);
     else if (auto) set({ isPlaying: false, position: 0 });
   },
 
@@ -149,19 +444,111 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     const a = el();
     if (a.currentTime > 4 || s.index === 0) {
       a.currentTime = 0;
+      set({ position: 0 });
       return;
     }
-    s.play(s.queue[s.index - 1]!, { queue: s.queue, context: s.context ?? undefined });
+    s.play(s.queue[s.index - 1]!);
   },
 
   seek: (sec) => {
     const a = el();
     try {
-      a.currentTime = Math.max(0, sec);
+      a.currentTime = Math.max(0, Math.min(sec, Number.isFinite(a.duration) ? a.duration - 0.25 : sec));
       set({ position: a.currentTime });
     } catch {
       /* not seekable yet */
     }
+  },
+
+  jump: (index) => {
+    const s = get();
+    const t = s.queue[index];
+    if (t) s.play(t);
+  },
+
+  playNext: (tracks) => {
+    const s = get();
+    if (!tracks.length) return;
+    if (!s.current) return s.playList(tracks);
+    const add = tracks.map(keyed);
+    const queue = [...s.queue.slice(0, s.index + 1), ...add, ...s.queue.slice(s.index + 1)];
+    set({ queue, unshuffled: s.unshuffled ? [...s.unshuffled, ...add] : null });
+    persistSoon(0);
+  },
+
+  addToQueue: (tracks) => {
+    const s = get();
+    if (!tracks.length) return;
+    if (!s.current) return s.playList(tracks);
+    const add = tracks.map(keyed);
+    set({ queue: [...s.queue, ...add], unshuffled: s.unshuffled ? [...s.unshuffled, ...add] : null });
+    persistSoon(0);
+  },
+
+  removeAt: (index) => {
+    const s = get();
+    if (index === s.index || index < 0 || index >= s.queue.length) return;
+    const gone = s.queue[index]!;
+    const queue = s.queue.filter((_, i) => i !== index);
+    set({
+      queue,
+      index: index < s.index ? s.index - 1 : s.index,
+      unshuffled: s.unshuffled ? s.unshuffled.filter((t) => queueKey(t) !== queueKey(gone)) : null,
+    });
+    persistSoon(0);
+  },
+
+  move: (from, to) => {
+    const s = get();
+    if (from === to || from < 0 || to < 0 || from >= s.queue.length || to >= s.queue.length) return;
+    const queue = [...s.queue];
+    const [item] = queue.splice(from, 1);
+    queue.splice(to, 0, item!);
+    const index = queue.findIndex((t) => s.current && queueKey(t) === queueKey(s.current));
+    set({ queue, index: Math.max(0, index) });
+    persistSoon(0);
+  },
+
+  clearUpcoming: () => {
+    const s = get();
+    set({ queue: s.queue.slice(0, s.index + 1), unshuffled: null });
+    persistSoon(0);
+  },
+
+  toggleShuffle: () => {
+    const s = get();
+    if (!s.current) return;
+    if (s.unshuffled) {
+      const index = Math.max(0, s.unshuffled.findIndex((t) => queueKey(t) === queueKey(s.current!)));
+      set({ queue: s.unshuffled, index, unshuffled: null });
+    } else {
+      const rest = s.queue.filter((_, i) => i !== s.index);
+      set({ unshuffled: s.queue, queue: [s.current, ...shuffled(rest)], index: 0 });
+    }
+    persistSoon(0);
+  },
+
+  cycleRepeat: () => {
+    const order: Repeat[] = ['off', 'all', 'one'];
+    set({ repeat: order[(order.indexOf(get().repeat) + 1) % 3]! });
+    persistSoon(0);
+  },
+
+  setVolume: (v) => {
+    set({ volume: Math.max(0, Math.min(1, v)), muted: false });
+    applyVolume();
+    persistSoon();
+  },
+
+  toggleMute: () => {
+    set({ muted: !get().muted });
+    applyVolume();
+  },
+
+  setSleep: (minutes) => {
+    if (minutes === null) set({ sleepAt: null, sleepAfterTrack: false });
+    else if (minutes === 'track') set({ sleepAt: null, sleepAfterTrack: true });
+    else set({ sleepAt: Date.now() + minutes * 60_000, sleepAfterTrack: false });
   },
 
   stop: () => {
@@ -169,14 +556,75 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     a.pause();
     a.removeAttribute('src');
     a.load();
-    set({ current: null, isPlaying: false, position: 0, queue: [], expanded: false });
+    set({ current: null, isPlaying: false, position: 0, queue: [], unshuffled: null, expanded: false });
+    save('player', {});
   },
 
-  setExpanded: (v) => set({ expanded: v }),
+  setExpanded: (v, view = null) => set({ expanded: v, fullView: v ? view : null }),
+  setPanel: (p) => {
+    set({ panel: p });
+    persistSoon(0);
+  },
 }));
 
 export function useIsCurrent(trackId: string): { current: boolean; playing: boolean } {
   const current = usePlayer((s) => s.current?.id === trackId);
   const playing = usePlayer((s) => s.current?.id === trackId && s.isPlaying);
   return { current, playing };
+}
+
+/* ------------------------------------------------------------------ remembering the queue */
+
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let serverTimer: ReturnType<typeof setTimeout> | null = null;
+let lastServerSave = '';
+
+function persistSoon(delay = 2000): void {
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    const s = usePlayer.getState();
+    const strip = (t: Track) => {
+      const { qk: _qk, ...rest } = t as Track & { qk?: string };
+      return rest;
+    };
+    save('player', {
+      queue: s.queue.slice(0, 1000).map(strip),
+      index: s.index,
+      position: s.position,
+      context: s.context,
+      repeat: s.repeat,
+      volume: s.volume,
+      panel: s.panel,
+    } satisfies Saved);
+  }, delay);
+  // Navidrome's saved play queue lets another device (or the phone app) pick up where this left off.
+  if (serverTimer) clearTimeout(serverTimer);
+  serverTimer = setTimeout(saveToServer, Math.max(delay, 8000));
+}
+
+function saveToServer(): void {
+  const s = usePlayer.getState();
+  const ids = s.queue.map(navidromeSongId).filter((x): x is string => !!x);
+  const current = s.current ? navidromeSongId(s.current) : null;
+  if (!ids.length || !current) return;
+  const body = { id: ids.slice(0, 1000), current, position: Math.round(s.position * 1000) };
+  const sig = JSON.stringify(body);
+  if (sig === lastServerSave) return;
+  lastServerSave = sig;
+  void ndWrite('savePlayQueue', body).catch(() => {});
+}
+
+/** On a fresh device, pick up the queue saved by another one. Never starts playback by itself. */
+export async function restoreQueueFromServer(): Promise<void> {
+  if (usePlayer.getState().queue.length) return;
+  try {
+    const r = await nd<{ playQueue?: { entry?: NdSong[]; current?: string; position?: number } }>('getPlayQueue');
+    const entries = r.playQueue?.entry ?? [];
+    if (!entries.length || usePlayer.getState().queue.length) return;
+    const queue = songsToTracks(entries).map(keyed);
+    const index = Math.max(0, entries.findIndex((e) => e.id === r.playQueue?.current));
+    usePlayer.setState({ queue, index, current: queue[index] ?? null, position: (r.playQueue?.position ?? 0) / 1000, duration: queue[index]?.duration ?? 0, context: 'Picked up from your last session' });
+  } catch {
+    /* nothing saved, or Navidrome is down */
+  }
 }

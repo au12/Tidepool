@@ -3,10 +3,8 @@ package app.tidepool.android.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.getValue
@@ -28,8 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -42,43 +39,34 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.tidepool.android.ui.theme.Pool
 
-/** The coral starfish from the Tidepool mark, fitted to [size]. */
-fun starfishPath(size: Size): Path {
-    val minX = 21.04f; val minY = 20.98f; val w = 50.36f - 21.04f; val h = 49.82f - 20.98f
-    val s = minOf(size.width / w, size.height / h)
-    val ox = (size.width - w * s) / 2; val oy = (size.height - h * s) / 2
-    fun x(v: Float) = ox + (v - minX) * s
-    fun y(v: Float) = oy + (v - minY) * s
-    return Path().apply {
-        moveTo(x(36.82f), y(20.98f))
-        quadraticTo(x(40.15f), y(30.90f), x(45.26f), y(32.04f))
-        lineTo(x(50.36f), y(33.18f))
-        quadraticTo(x(41.96f), y(39.41f), x(42.46f), y(44.62f))
-        lineTo(x(42.95f), y(49.82f))
-        quadraticTo(x(34.43f), y(43.76f), x(29.63f), y(45.84f))
-        lineTo(x(24.83f), y(47.92f))
-        quadraticTo(x(27.96f), y(37.94f), x(24.50f), y(34.02f))
-        lineTo(x(21.04f), y(30.10f))
-        quadraticTo(x(31.50f), y(29.99f), x(34.16f), y(25.49f))
-        close()
-    }
-}
+/** Surface to abyss, the same stops as dev/scripts/icon-ocean.mjs. */
+private val depths = listOf(
+    Color(0xFF6FA8FF), Color(0xFF3A6CF0), Color(0xFF1C3FD8),
+    Color(0xFF1026A8), Color(0xFF081466), Color(0xFF050A3A),
+)
 
+/** The Tidepool mark from the app icon: ocean blues deepening to navy, with a lume-white play mark. */
 @Composable
-fun Starfish(modifier: Modifier = Modifier) {
+fun TidepoolMark(modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val p = starfishPath(size)
-        drawPath(p, Brush.linearGradient(listOf(Pool.coralLight, Pool.coralDeep), Offset.Zero, Offset(size.width, size.height)))
-        drawPath(p, Pool.coral, style = Stroke(width = 1.5.dp.toPx()))
+        val r = size.minDimension * 0.22f
+        drawRoundRect(Brush.verticalGradient(depths), cornerRadius = CornerRadius(r, r))
+        val w = size.width; val h = size.height
+        val play = Path().apply {
+            moveTo(w * 0.39f, h * 0.29f)
+            lineTo(w * 0.73f, h * 0.5f)
+            lineTo(w * 0.39f, h * 0.71f)
+            close()
+        }
+        drawPath(play, Pool.lume)
     }
 }
 
-/** The signature play button: a coral starfish that sends out ripples when music starts. */
+/** The big play button: a lume-white disc that sends out ripples when music starts. */
 @Composable
-fun StarfishPlayButton(isPlaying: Boolean, size: Dp = 84.dp, isBuffering: Boolean = false, onClick: () -> Unit) {
+fun BigPlayButton(isPlaying: Boolean, size: Dp = 84.dp, isBuffering: Boolean = false, onClick: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val ripples = remember { mutableStateListOf<Long>() }
-    val tilt by animateFloatAsState(if (isPlaying) 0f else -8f, spring(dampingRatio = 0.5f), label = "tilt")
     val press = remember { MutableInteractionSource() }
     Box(
         Modifier
@@ -95,16 +83,16 @@ fun StarfishPlayButton(isPlaying: Boolean, size: Dp = 84.dp, isBuffering: Boolea
         if (isBuffering) {
             val spin = rememberInfiniteTransition(label = "spin")
             val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(1000, easing = LinearEasing), RepeatMode.Restart), label = "a")
-            Canvas(Modifier.size(size * 1.15f).rotate(angle)) {
-                drawArc(Pool.coral.copy(alpha = 0.8f), 0f, 100f, false, style = Stroke(2.5.dp.toPx()))
+            Canvas(Modifier.size(size * 1.02f).rotate(angle)) {
+                drawArc(Pool.lume.copy(alpha = 0.8f), 0f, 100f, false, style = Stroke(2.5.dp.toPx()))
             }
         }
-        Starfish(Modifier.size(size).rotate(tilt))
+        Canvas(Modifier.size(size * 0.86f)) { drawCircle(Pool.lume) }
         Icon(
             if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
             contentDescription = null,
-            tint = Color(0xFF0B3A46),
-            modifier = Modifier.size(size * 0.34f).offset(x = if (isPlaying) 0.dp else size * 0.02f, y = size * 0.06f),
+            tint = Pool.lumeInk,
+            modifier = Modifier.size(size * 0.42f).offset(x = if (isPlaying) 0.dp else size * 0.02f),
         )
     }
 }

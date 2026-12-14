@@ -76,6 +76,27 @@ export interface Track {
   streamable: boolean;
   lib?: LibraryStatus;
   req?: RequestRef | null;
+  /** Set for songs from the Navidrome library (ids then start with "nd:"). */
+  nd?: NdTrackMeta;
+}
+
+export interface NdTrackMeta {
+  songId: string;
+  albumId?: string;
+  artistId?: string;
+  starred?: boolean;
+  rating?: number;
+  playCount?: number;
+  year?: number;
+  genre?: string;
+  suffix?: string;
+  bitRate?: number;
+  bitDepth?: number;
+  samplingRate?: number;
+  trackGain?: number;
+  albumGain?: number;
+  trackPeak?: number;
+  albumPeak?: number;
 }
 
 export interface Album {
@@ -236,12 +257,24 @@ export interface CreateRequestResult {
   deduped: boolean;
 }
 
+export const THEMES = ['samurai', 'midnight', 'steel', 'classic'] as const;
+export type ThemeName = (typeof THEMES)[number];
+export type ThemeId = 'system' | ThemeName;
+
 export interface UserPrefs {
   downloadOnLove: boolean;
   previewQuality: 'auto' | 'data-saver' | 'high' | 'lossless';
   skipIntro: boolean;
-  theme: 'system' | 'dark' | 'light';
+  /** 'system' follows the device: Samurai when dark, Steel when light. */
+  theme: ThemeId;
   reduceMotion: boolean;
+  /** Navidrome playback: original file, or transcode to MP3 at this bitrate. */
+  streamQuality: 'original' | '320' | '192' | '128';
+  /** Separate setting for mobile data (used when the browser says the connection is cellular). */
+  streamQualityCellular: 'original' | '320' | '192' | '128';
+  replayGain: 'off' | 'track' | 'album';
+  /** Tell Navidrome (and its Last.fm/ListenBrainz links) what was played. */
+  scrobble: boolean;
   listenbrainzUser: string | null;
   lastfmUser: string | null;
   notify: {
@@ -261,6 +294,10 @@ export const DEFAULT_PREFS: UserPrefs = {
   skipIntro: true,
   theme: 'system',
   reduceMotion: false,
+  streamQuality: 'original',
+  streamQualityCellular: '192',
+  replayGain: 'off',
+  scrobble: true,
   listenbrainzUser: null,
   lastfmUser: null,
   notify: { digest: true, ready: true, releases: true, approvals: true },
@@ -594,6 +631,8 @@ export interface ApiErrorBody {
 
 export function imageUrl(ref: ImageRef | null | undefined, size: number): string | null {
   if (!ref) return null;
+  // Navidrome art ("nd:<coverArt id>") comes straight from Navidrome through the Subsonic route.
+  if (ref.startsWith('nd:')) return `/api/subsonic/getCoverArt?id=${encodeURIComponent(ref.slice(3))}&size=${size}`;
   return `/img/${encodeURIComponent(ref)}/${size}`;
 }
 

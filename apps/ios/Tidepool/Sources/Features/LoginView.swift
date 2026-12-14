@@ -19,10 +19,8 @@ struct LoginView: View {
                 VStack(spacing: 28) {
                     Spacer(minLength: 40)
                     VStack(spacing: 14) {
-                        StarfishShape()
-                            .fill(LinearGradient(colors: [Theme.coralLight, Theme.coralDeep], startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .frame(width: 70, height: 70)
-                            .shadow(color: Theme.coral.opacity(0.4), radius: 20, y: 8)
+                        TidepoolMark(size: 70)
+                            .shadow(color: Color.black.opacity(0.35), radius: 20, y: 8)
                         Text("Tidepool").font(Theme.display(40, .heavy)).foregroundStyle(Theme.ink)
                         Text(mfaToken == nil ? "Sign in with your music account" : "Enter the 6-digit code from your authenticator app, or a recovery code.")
                             .font(.callout).foregroundStyle(Theme.ink2).multilineTextAlignment(.center)

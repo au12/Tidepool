@@ -14,6 +14,9 @@ import { useBrowse, useSearch } from '../lib/hooks';
 import { load, save } from '../lib/storage';
 import { toast } from '../state/toast';
 import { year } from '../lib/format';
+import { useLibrarySearch } from '../lib/subsonic';
+import { AlbumCard, ArtistCard, Shelf } from '../components/LibraryCards';
+import { SongList } from '../components/Songs';
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -27,7 +30,7 @@ function useDebounced<T>(value: T, ms: number): T {
 export function routeFor(r: ResolveResult): string {
   switch (r.kind) {
     case 'import':
-      return `/library?tab=imports&url=${encodeURIComponent(r.url)}`;
+      return `/downloads?tab=imports&url=${encodeURIComponent(r.url)}`;
     case 'search':
       return `/search?q=${encodeURIComponent(r.query)}`;
     default:
@@ -90,6 +93,8 @@ export function Search() {
   const [text, setText] = useState(params.get('q') ?? '');
   const q = useDebounced(text.trim(), 280);
   const results = useSearch(q);
+  const qIsLink = /^https?:\/\//i.test(q);
+  const lib = useLibrarySearch(qIsLink ? '' : q);
   const explore = useBrowse('explore');
   const [recent, setRecent] = useState<string[]>(() => load<string[]>('recent-searches', []));
   const [resolving, setResolving] = useState(false);
@@ -209,6 +214,32 @@ export function Search() {
       )}
 
       {q && results.isError && <ErrorNote error={results.error} retry={() => void results.refetch()} />}
+
+      {q && !qIsLink && lib.data && (lib.data.songs.length > 0 || lib.data.albums.length > 0 || lib.data.artists.length > 0) && (
+        <div>
+          <h2 className="mt-8 text-sm font-bold tracking-[0.08em] text-ink-3 uppercase">In your library</h2>
+          {lib.data.songs.length > 0 && (
+            <Section title="Songs" className="mt-3">
+              <SongList tracks={lib.data.songs.slice(0, 8)} context={`Search: ${q}`} showAlbum />
+            </Section>
+          )}
+          {lib.data.artists.length > 0 && (
+            <Shelf title="Artists">
+              {lib.data.artists.map((a) => (
+                <ArtistCard key={a.id} artist={a} />
+              ))}
+            </Shelf>
+          )}
+          {lib.data.albums.length > 0 && (
+            <Shelf title="Albums">
+              {lib.data.albums.map((a) => (
+                <AlbumCard key={a.id} album={a} />
+              ))}
+            </Shelf>
+          )}
+          <h2 className="mt-12 text-sm font-bold tracking-[0.08em] text-ink-3 uppercase">On Tidal</h2>
+        </div>
+      )}
 
       {q && r && (
         <div>

@@ -87,7 +87,7 @@ import app.tidepool.android.ui.components.Artwork
 import app.tidepool.android.ui.components.Badge
 import app.tidepool.android.ui.components.DownloadDot
 import app.tidepool.android.ui.components.SongMenu
-import app.tidepool.android.ui.components.StarfishPlayButton
+import app.tidepool.android.ui.components.BigPlayButton
 import app.tidepool.android.ui.components.TideDownloadButton
 import app.tidepool.android.ui.components.TideScrubber
 import app.tidepool.android.ui.components.artRef
@@ -205,7 +205,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 IconButton(onClick = { PlayerConnection.toggleShuffle() }) { Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (shuffle) Pool.glass else Pool.ink.copy(alpha = 0.6f)) }
                 IconButton(onClick = { PlayerConnection.previous() }, modifier = Modifier.size(60.dp)) { Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Pool.ink, modifier = Modifier.size(42.dp)) }
-                StarfishPlayButton(playing, 88.dp, buffering) { PlayerConnection.toggle() }
+                BigPlayButton(playing, 88.dp, buffering) { PlayerConnection.toggle() }
                 IconButton(onClick = { PlayerConnection.next() }, modifier = Modifier.size(60.dp)) { Icon(Icons.Rounded.SkipNext, "Next", tint = Pool.ink, modifier = Modifier.size(42.dp)) }
                 IconButton(onClick = { PlayerConnection.cycleRepeat() }) {
                     Icon(if (repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, "Repeat", tint = if (repeat == Player.REPEAT_MODE_OFF) Pool.ink.copy(alpha = 0.6f) else Pool.glass)
