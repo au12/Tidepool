@@ -14,6 +14,9 @@ enum Route: Hashable {
     case downloadedPlaylist(String)
     case settings
     case discoverAlbum(String)
+    case discoverBrowse
+    case genres
+    case genre(String)
     case requests
     case radio
     case family
@@ -33,6 +36,17 @@ final class Router {
     var discover: [Route] = []
     var showPlayer = false
     var showQueue = false
+
+    /// Swaps the page on top for another (the album's Library / Full album switch), so Back still goes where it did.
+    func replaceTop(_ route: Route) {
+        func swap(_ path: inout [Route]) { if !path.isEmpty { path.removeLast() }; path.append(route) }
+        switch tab {
+        case .home: swap(&home)
+        case .search: swap(&search)
+        case .library: swap(&library)
+        case .discover: swap(&discover)
+        }
+    }
 
     func go(_ route: Route) {
         showPlayer = false
@@ -61,6 +75,9 @@ extension View {
             case .downloadedPlaylist(let id): PlaylistView(playlistID: id)
             case .settings: SettingsView()
             case .discoverAlbum(let id): DiscoverAlbumView(albumID: id)
+            case .discoverBrowse: DiscoverBrowseView()
+            case .genres: GenresView()
+            case .genre(let name): GenreView(name: name)
             case .requests: RequestsView()
             case .radio: RadioView()
             case .family: FamilyView()

@@ -4,6 +4,7 @@ struct AlbumDetailView: View {
     let id: String
     @Environment(Nav.self) private var nav
     @Environment(Player.self) private var player
+    @State private var tidal: AlbumLink?
 
     var body: some View {
         Loader(load: { try await Library.album(id) }) { album in
@@ -28,10 +29,18 @@ struct AlbumDetailView: View {
                     .fixedSize()
                 }
                 .padding(24)
+                if let t = tidal, t.tidalId != nil, t.total > songs.count {
+                    Text("You have \(songs.count) of \(t.total) songs. Switch to Full album to get the rest.")
+                        .font(.callout).foregroundStyle(.secondary).padding(.horizontal, 24).padding(.bottom, 10)
+                }
                 SongTable(songs: songs, context: "Album · \(album.name)", numbered: true, showAlbum: false, showArtist: hasGuests(album, songs))
             }
             .navigationTitle(album.name)
         }
+        .toolbar {
+            ToolbarItem(placement: .principal) { AlbumSourceSwitch(current: .library, libraryID: id, tidalID: tidal?.tidalId) }
+        }
+        .task { tidal = try? await Playlists.tidalAlbum(id) }
     }
 
     private func artistAction(_ a: Album) -> (() -> Void)? {
@@ -126,24 +135,54 @@ struct ArtistDetailView: View {
 struct PlaylistDetailView: View {
     let id: String
     @Environment(Player.self) private var player
+    @Environment(AppSession.self) private var session
+    @State private var reload = 0
 
     var body: some View {
         Loader(load: { try await Library.playlist(id) }) { p in
             let songs = p.entry ?? []
+            let editable = p.editable(by: session.me?.username)
+            let dupes = songs.count - Set(songs.map(\.id)).count
             VStack(alignment: .leading, spacing: 0) {
                 DetailHeader(
                     art: p.coverArt.map { .navidrome($0) },
-                    kind: "Playlist",
+                    kind: p.isSmart ? "Smart playlist" : "Playlist",
                     title: p.name,
                     subtitle: p.comment.flatMap { $0.isEmpty ? nil : $0 },
                     detail: detail(p, songs)
                 ) {
                     PlayShuffleButtons { shuffle in player.play(songs, shuffle: shuffle, context: "Playlist · \(p.name)") }
+                    if editable {
+                        Button("Check for Duplicates") { Task { await removeDuplicates() } }
+                            .controlSize(.large)
+                    }
                 }
                 .padding(24)
+                if session.me?.prefs?.carPlaylistId == id {
+                    Label("Songs you add from the car land here. Add one to another playlist and it leaves this one.", systemImage: "car")
+                        .font(.callout).foregroundStyle(.secondary).padding(.horizontal, 24).padding(.bottom, 10)
+                }
+                if editable && dupes > 0 {
+                    HStack {
+                        Text("\(dupes == 1 ? "1 song is" : "\(dupes) songs are") in here more than once.")
+                        Button("Remove the Extra Copies") { Task { await removeDuplicates() } }
+                    }
+                    .font(.callout).padding(.horizontal, 24).padding(.bottom, 10)
+                }
                 SongTable(songs: songs, context: "Playlist · \(p.name)")
             }
             .navigationTitle(p.name)
+        }
+        .id(reload)
+    }
+
+    private func removeDuplicates() async {
+        do {
+            let n = try await Playlists.removeDuplicates(id)
+            Toast.show(n == 0 ? "No duplicates here" : "Removed \(n) extra cop\(n == 1 ? "y" : "ies")")
+            if n > 0 { reload += 1 }
+        } catch {
+            Toast.show(error.localizedDescription)
         }
     }
 

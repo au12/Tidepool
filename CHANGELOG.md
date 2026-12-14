@@ -1,5 +1,34 @@
 # Changelog
 
+## v3.1.0 — 2026-12-14
+
+The phone apps catch up with the web: the same themes, the swipe deck, playlist tools and a much better Android Auto. Playlists also never hold the same song twice anymore, on any device.
+
+### Added
+- **Themes on the phones.** Samurai, Midnight, Steel and Tidepool classic (or Match phone) on iPhone and Android, picked from rendered previews in Settings. Your choice is shared with the web, so changing it anywhere changes it everywhere.
+- **Discover swipe deck on the phones.** Discover opens on the deck: each song plays as its card comes up, from the catchy part if **Start at the catchy part** is on (now in the apps' Settings too). Swipe right to love, left to skip, up to get it. Search and Fresh finds are one tap away.
+- **In my library / Full album.** Flip between your copy of an album and the whole album on Tidal, with the songs you're missing ready to get, on the web, iPhone, Android and Mac. Albums you only have part of say how many songs you're missing.
+- **See where a song already is.** Add to playlist shows which playlists already have the song (or how many of the selected songs), so you can see what's where before adding.
+- **Check for duplicates** in any playlist you own: one tap removes the extra copies.
+- **Car playlist.** Add to playlist in Android Auto drops the song into a car playlist ("From the car", or one you pick in Settings). Later, add it from there to a real playlist and it leaves the car playlist by itself.
+- **Android Auto, rebuilt.** Home, Library, Playlists and Discover tabs; a Shuffle item at the top of every artist, album, playlist, genre and favorites list; Favorite, Shuffle, Repeat and Add to car playlist right on the Now Playing screen; and search.
+- **Android home-screen widget** with the album art, play/pause and skip.
+- **Playlist editing on the phones.** Rename, drag songs into a new order, take songs out, and delete a playlist. Smart playlists play on the phones (their rules are edited on the web).
+- **Genres** in the phones' Library: shuffle a genre or pick an album from it.
+- **Star ratings** from any song's menu on the phones.
+- **Home sections.** Drag Home's rails into your own order and hide the ones you don't use (Settings → Home sections).
+- **Swipe a song** on Android: right to play next, left to add to the queue.
+- **Add to Playlist on Mac** opens a picker that shows where the songs already are.
+
+### Changed
+- Adding to a playlist never adds a song that's already there, whichever app or device does it (the server drops repeats). Adding several songs at once is a single request.
+
+### Fixed
+- **Album art on Android's lock screen, notification, home-screen widget and Android Auto.** The art needed Tidepool's sign-in, which Android and the car can't send; the app now hands it over itself.
+
+### Notes
+- Built and checked in CI, and the server and web against the simulated Navidrome. The apps, Android Auto and the widget haven't been tried on a real phone or car yet.
+
 ## v3.0.0 — 2026-12-14
 
 Fix the library itself (albums that show up twice, messy genres, half-finished albums), move music between your devices, ask Siri or Google for anything in your library, and share playlists with the family.

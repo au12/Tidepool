@@ -295,6 +295,11 @@ export interface UserPrefs {
   shareListening: boolean;
   /** When the queue runs out, keep going with similar songs. */
   autoplay: boolean;
+  /**
+   * The car playlist: Android Auto's Add to playlist button puts songs here. Adding one of its
+   * songs to any other playlist takes it out of this one, so it works like an inbox.
+   */
+  carPlaylistId: string | null;
 }
 
 export const DEFAULT_PREFS: UserPrefs = {
@@ -317,6 +322,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   followStarred: true,
   shareListening: false,
   autoplay: true,
+  carPlaylistId: null,
 };
 
 export interface FeatureFlags {
@@ -490,6 +496,23 @@ export interface NavidromePlaylistOption {
   id: string;
   name: string;
   songCount: number;
+}
+
+/** One of your playlists, and which of the asked-about songs it already holds. */
+export interface PlaylistMembership {
+  id: string;
+  name: string;
+  songCount: number;
+  coverArt: string | null;
+  changed: string | null;
+  /** The asked-about song ids this playlist already has. Tidepool never adds these twice. */
+  contains: string[];
+}
+
+/** The Tidal release that matches a library album (for the "In my library / Full album" switch). */
+export interface AlbumLink {
+  tidalId: string | null;
+  total: number;
 }
 
 /**

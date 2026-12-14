@@ -5,6 +5,7 @@ struct HomeView: View {
     @Environment(Player.self) private var player
     @Environment(Downloads.self) private var downloads
     @Environment(NetworkMonitor.self) private var net
+    @Environment(AppSettings.self) private var settings
 
     @State private var recent: [Album] = []
     @State private var newest: [Album] = []
@@ -28,12 +29,7 @@ struct HomeView: View {
                 if net.offline {
                     if !downloads.albums.isEmpty { downloadedRail }
                 } else {
-                    rail("Jump back in", recent, type: "recent")
-                    rail("Recently added", newest, type: "newest")
-                    if !playlists.isEmpty { playlistRail }
-                    rail("Most played", frequent, type: "frequent")
-                    rail("Rediscover", rediscover, type: "random")
-                    if !downloads.albums.isEmpty { downloadedRail }
+                    ForEach(visibleSections) { section in sectionView(section) }
                 }
             }
             .padding(.vertical, 12)
@@ -52,6 +48,23 @@ struct HomeView: View {
         .refreshable { await load() }
         .task { if recent.isEmpty { await load() } }
         .onChange(of: net.offline) { _, off in if !off { Task { await load() } } }
+    }
+
+    private var visibleSections: [HomeSection] {
+        let all: [HomeSection] = settings.homeOrder.compactMap { HomeSection(rawValue: $0) }
+        return all.filter { !settings.homeHidden.contains($0.rawValue) }
+    }
+
+    @ViewBuilder
+    private func sectionView(_ section: HomeSection) -> some View {
+        switch section {
+        case .recent: rail(section.title, recent, type: "recent")
+        case .newest: rail(section.title, newest, type: "newest")
+        case .playlists: if !playlists.isEmpty { playlistRail }
+        case .frequent: rail(section.title, frequent, type: "frequent")
+        case .random: rail(section.title, rediscover, type: "random")
+        case .downloaded: if !downloads.albums.isEmpty { downloadedRail }
+        }
     }
 
     private var header: some View {

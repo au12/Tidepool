@@ -19,6 +19,13 @@ final class AppSettings {
     /// Fetch the next few songs in the queue on Wi-Fi, so they keep playing without a signal.
     var precacheQueue: Bool { didSet { d.set(precacheQueue, forKey: "dl.precache"); if !precacheQueue { Downloads.shared.clearCached() } } }
 
+    /// Home's sections in the person's order, and the ones they've hidden.
+    var homeOrder: [String] { didSet { d.set(homeOrder, forKey: "home.order") } }
+    var homeHidden: Set<String> { didSet { d.set(Array(homeHidden), forKey: "home.hidden") } }
+
+    /// Discover plays each card's song as it comes up.
+    var discoverAutoplay: Bool { didSet { d.set(discoverAutoplay, forKey: "discover.autoplay") } }
+
     private init() {
         wifiQuality = AudioQuality(rawValue: d.string(forKey: "q.wifi") ?? "") ?? .original
         cellularQuality = AudioQuality(rawValue: d.string(forKey: "q.cell") ?? "") ?? .mp3_320
@@ -30,9 +37,33 @@ final class AppSettings {
         offlineOnly = d.bool(forKey: "offlineOnly")
         scrobble = d.object(forKey: "scrobble") as? Bool ?? true
         precacheQueue = d.object(forKey: "dl.precache") as? Bool ?? true
+        discoverAutoplay = d.object(forKey: "discover.autoplay") as? Bool ?? true
+        homeOrder = HomeSection.normalize(d.stringArray(forKey: "home.order") ?? [])
+        homeHidden = Set(d.stringArray(forKey: "home.hidden") ?? [])
     }
 
     var streamingQuality: AudioQuality {
         NetworkMonitor.shared.isExpensive ? cellularQuality : wifiQuality
+    }
+}
+
+/// The rails on Home, which people can reorder (by dragging) and hide.
+enum HomeSection: String, CaseIterable, Identifiable {
+    case recent, newest, playlists, frequent, random, downloaded
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .recent: return "Jump back in"
+        case .newest: return "Recently added"
+        case .playlists: return "Your playlists"
+        case .frequent: return "Most played"
+        case .random: return "Rediscover"
+        case .downloaded: return "Downloaded"
+        }
+    }
+    /// Saved order, with any section it doesn't know about added at the end.
+    static func normalize(_ saved: [String]) -> [String] {
+        let known = saved.filter { HomeSection(rawValue: $0) != nil }
+        return known + allCases.map(\.rawValue).filter { !known.contains($0) }
     }
 }

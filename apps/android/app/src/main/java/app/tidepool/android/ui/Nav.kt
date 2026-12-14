@@ -15,4 +15,11 @@ object Nav {
 
     fun albumList(type: String, title: String) = go("albums/$type/${Uri.encode(title)}")
     fun back() { controller?.popBackStack() }
+
+    /** Swaps the page on top for another (the album's Library / Full album switch), so Back still goes where it did. */
+    fun replace(route: String) {
+        val c = controller ?: return
+        c.popBackStack()
+        c.navigate(route) { launchSingleTop = true }
+    }
 }

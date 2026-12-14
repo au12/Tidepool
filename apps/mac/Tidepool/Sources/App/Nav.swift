@@ -44,6 +44,8 @@ enum Route: Hashable {
     case album(String)
     case artist(String)
     case playlist(String)
+    /// A whole album as Tidal has it (the album's Full album side).
+    case tidalAlbum(String)
 }
 
 /// Where the main window is. One per window.
@@ -61,11 +63,19 @@ final class Nav {
     }
     /// Set to ask for a new playlist's name (with these songs in it).
     var newPlaylistSongs: [Song]?
+    /// Set to open Add to Playlist for these songs.
+    var addToPlaylistSongs: [Song]?
     /// Bumped by Find (⌘F) to put the cursor in the search field.
     var focusSearch = 0
 
     func open(_ route: Route) {
         if path.last != route { path.append(route) }
+    }
+
+    /// Swaps the page on top for another (the album's Library / Full album switch), so Back still goes where it did.
+    func replaceTop(_ route: Route) {
+        if !path.isEmpty { path.removeLast() }
+        path.append(route)
     }
 
     func goToAlbum(of song: Song) {

@@ -48,6 +48,11 @@ import app.tidepool.android.ui.screens.AlbumScreen
 import app.tidepool.android.ui.screens.ArtistScreen
 import app.tidepool.android.ui.screens.ArtistsScreen
 import app.tidepool.android.ui.screens.DiscoverAlbumScreen
+import app.tidepool.android.ui.screens.DiscoverBrowseScreen
+import app.tidepool.android.ui.screens.PlaylistEditScreen
+import app.tidepool.android.ui.screens.GenreScreen
+import app.tidepool.android.ui.screens.GenresScreen
+import app.tidepool.android.ui.screens.HomeSectionsScreen
 import app.tidepool.android.ui.screens.DiscoverScreen
 import app.tidepool.android.ui.screens.DownloadsScreen
 import app.tidepool.android.ui.screens.FavoritesScreen
@@ -157,6 +162,11 @@ private fun MainScaffold() {
                 composable("favorites") { FavoritesScreen() }
                 composable("downloads") { DownloadsScreen() }
                 composable("settings") { SettingsScreen() }
+                composable("discoverBrowse") { DiscoverBrowseScreen() }
+                composable("genres") { GenresScreen() }
+                composable("genre/{name}") { GenreScreen(it.arguments?.getString("name") ?: "") }
+                composable("homeSections") { HomeSectionsScreen() }
+                composable("playlistEdit/{id}") { PlaylistEditScreen(it.arguments?.getString("id") ?: "") }
                 composable("discoverAlbum/{id}") { DiscoverAlbumScreen(it.arguments?.getString("id") ?: "") }
                 composable("requests") { RequestsScreen() }
                 composable("family") { FamilyScreen() }

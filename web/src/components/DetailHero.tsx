@@ -25,6 +25,7 @@ export function DetailHero({
   byline,
   meta,
   actions,
+  corner,
   children,
 }: {
   image: ImageRef | null | undefined;
@@ -35,16 +36,21 @@ export function DetailHero({
   byline?: ReactNode;
   meta?: ReactNode;
   actions?: ReactNode;
+  /** Shown at the top right, across from Back (the album's Library / Full album switch). */
+  corner?: ReactNode;
   children?: ReactNode;
 }) {
   const navigate = useNavigate();
   const tint = useArtTint(image, color);
   return (
     <div className="art-wash -mx-4 px-4 pt-2 pb-6 sm:-mx-8 sm:px-8 lg:-mt-8 lg:rounded-b-[2rem] lg:pt-8" style={{ ['--art' as string]: tint }}>
-      <button type="button" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))} className="-ml-2 mb-2 inline-flex h-10 items-center gap-1 rounded-full pr-3 pl-1 text-sm font-semibold text-ink-2 hover:text-ink">
-        <ChevronLeft className="h-5 w-5" />
-        Back
-      </button>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <button type="button" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))} className="-ml-2 inline-flex h-10 items-center gap-1 rounded-full pr-3 pl-1 text-sm font-semibold text-ink-2 hover:text-ink">
+          <ChevronLeft className="h-5 w-5" />
+          Back
+        </button>
+        {corner}
+      </div>
       <div className="flex flex-col items-center gap-6 text-center md:flex-row md:items-end md:text-left">
         <Artwork image={image} size={640} eager round={round} vt="hero-art" className={`aspect-square w-[min(72vw,17rem)] shrink-0 art-glow md:w-60 lg:w-64 ${round ? '' : 'rounded-[1.1rem]'}`} />
         <div className="min-w-0 flex-1">

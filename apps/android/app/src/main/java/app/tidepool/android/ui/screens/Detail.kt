@@ -62,6 +62,11 @@ import app.tidepool.android.ui.theme.Pool
 import app.tidepool.android.ui.theme.PoolBackground
 import kotlinx.coroutines.launch
 import app.tidepool.android.core.Album
+import app.tidepool.android.core.Playlists
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.tidepool.android.ui.components.Selection
 
 @Composable
@@ -114,11 +119,15 @@ fun AlbumScreen(albumId: String) {
     val group = app.downloads.groupProgress(album?.song.orEmpty(), records, progress)
     val discs = songs.mapNotNull { it.discNumber }.toSet()
     val sel = rememberSelection()
+    val tidal = rememberLoad(albumId to offline) { if (offline) null else runCatching { Playlists.tidalAlbum(albumId) }.getOrNull() }
 
     PoolBackground(tint = tint, strength = 0.7f) {
       Box(Modifier.fillMaxSize()) {
         Column {
-            TopBar { SelectAction(sel) }
+            TopBar {
+                AlbumSourceSwitch(onLibrary = true, libraryId = albumId, tidalId = tidal.value?.tidalId)
+                SelectAction(sel)
+            }
             LazyColumn(contentPadding = PaddingValues(bottom = if (sel.on) 150.dp else 30.dp)) {
                 item {
                     DetailHeader(
@@ -140,6 +149,12 @@ fun AlbumScreen(albumId: String) {
                             }
                         }
                     }
+                }
+                val t = tidal.value
+                val have = album?.songCount ?: songs.size
+                if (t?.tidalId != null && album != null && t.total > have) item {
+                    Text("You have $have of ${t.total} songs. Switch to Full album to get the rest.", color = Pool.ink2, fontSize = 13.sp, textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp))
                 }
                 itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
                     if (discs.size > 1 && (i == 0 || songs[i - 1].discNumber != s.discNumber)) {
@@ -182,11 +197,22 @@ fun PlaylistScreen(playlistId: String) {
     val isThis = playing && context == p?.name
     val group = app.downloads.groupProgress(all, records, progress)
     val sel = rememberSelection()
+    val me by app.prefs.me.collectAsState()
+    val editable = p?.editableBy(me?.username) == true
+    // Coming back from Edit playlist shows the changes.
+    var firstResume by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(Unit) {
+        if (firstResume) firstResume = false else data.reload()
+        onPauseOrDispose {}
+    }
 
     PoolBackground(tint = tint, strength = 0.7f) {
       Box(Modifier.fillMaxSize()) {
         Column {
-            TopBar { SelectAction(sel) }
+            TopBar {
+                SelectAction(sel)
+                if (editable && p != null) PlaylistMenu(p) { data.reload() }
+            }
             LazyColumn(contentPadding = PaddingValues(bottom = if (sel.on) 150.dp else 30.dp)) {
                 item {
                     DetailHeader(art, p?.name ?: "", p?.owner, meta = p?.let { "${it.songCount ?: songs.size} songs" + (it.duration?.let { d -> " · ${formatLong(d)}" } ?: "") }) {
@@ -202,6 +228,7 @@ fun PlaylistScreen(playlistId: String) {
                     }
                 }
                 p?.comment?.takeIf { it.isNotBlank() }?.let { c -> item { Text(c, color = Pool.ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) } }
+                if (p != null) item { PlaylistNotes(p, editable) { data.reload() } }
                 itemsIndexed(songs) { i, s ->
                     SongRow(s, selecting = sel.on, selected = i in sel.picked, onLongPress = { sel.start(i) }) {
                         if (sel.on) sel.toggle(i) else PlayerConnection.play(songs, i, context = p?.name)

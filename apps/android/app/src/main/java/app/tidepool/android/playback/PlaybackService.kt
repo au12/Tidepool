@@ -3,7 +3,6 @@ package app.tidepool.android.playback
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.annotation.OptIn
-import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -23,6 +22,21 @@ import app.tidepool.android.core.MusicActions
 import app.tidepool.android.core.similar
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.LibraryResult
+import androidx.media3.session.CacheBitmapLoader
+import androidx.media3.session.CommandButton
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.common.MediaMetadata
+import android.os.Bundle
+import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.async
+import app.tidepool.android.core.Artist
+import app.tidepool.android.core.Favorites
+import app.tidepool.android.core.Playlists
+import app.tidepool.android.core.Radio
+import app.tidepool.android.core.TPForYou
+import app.tidepool.android.core.TPSignedUrl
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
@@ -101,9 +115,22 @@ class PlaybackService : MediaLibraryService() {
         player.addListener(listener)
 
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-        session = MediaLibrarySession.Builder(this, player, callback).setSessionActivity(open).build()
+        // Covers come from Tidepool with the app's sign-in: load them with it, or the notification,
+        // lock screen and Android Auto show blank squares.
+        val bitmaps = CacheBitmapLoader(
+            DataSourceBitmapLoader(
+                MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(2)),
+                DefaultDataSource.Factory(this, OkHttpDataSource.Factory(app.authedClient)),
+                null,
+                1024,
+            ),
+        )
+        session = MediaLibrarySession.Builder(this, player, callback).setSessionActivity(open).setBitmapLoader(bitmaps).build()
+        scope.launch { app.favorites.ids.collect { refreshButtons() } }
+
         restoreQueue()
         instance = this
+        updateWidget()
         scope.launch { tick() }
         scope.launch { connectLoop() }
         app.connect.reportNow = { scope.launch { reportConnect() } }
@@ -148,6 +175,8 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
             lastBookmarkAt = 0
+            refreshButtons()
+            updateWidget()
             maybeAutoplay()
             playKeys[player.currentMediaItemIndex] = System.nanoTime().toString()
             saveQueue()
@@ -164,6 +193,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            updateWidget()
             if (!isPlaying) {
                 saveQueue()
                 player.currentMediaItem?.song?.let { app.bookmarks.save(it, player.currentPosition) }
@@ -171,8 +201,17 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
-            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) maybeAutoplay()
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
+                if (shuffleOnLoad && !timeline.isEmpty) {
+                    shuffleOnLoad = false
+                    session.player.shuffleModeEnabled = true
+                }
+                maybeAutoplay()
+            }
         }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = refreshButtons()
+        override fun onRepeatModeChanged(repeatMode: Int) = refreshButtons()
     }
 
     /** When the queue runs out, keep going with songs like the last one (a Tidepool preference). */
@@ -456,14 +495,160 @@ class PlaybackService : MediaLibraryService() {
         player.prepare()
     }
 
+    // MARK: Home-screen widget
+
+    private var widgetArtKey: String? = null
+    private var widgetArt: android.graphics.Bitmap? = null
+
+    private fun updateWidget() {
+        if (!::session.isInitialized) return
+        val p = session.player
+        val md = p.currentMediaItem?.mediaMetadata
+        val key = md?.artworkUri?.toString()
+        val playing = p.isPlaying || (p.playWhenReady && p.playbackState == Player.STATE_BUFFERING)
+        NowPlayingWidget.push(this, NowPlayingWidget.State(md?.title?.toString(), md?.artist?.toString(), if (key == widgetArtKey) widgetArt else null, playing))
+        if (md == null || key == widgetArtKey) return
+        widgetArtKey = key
+        widgetArt = null
+        val future = runCatching { session.bitmapLoader.loadBitmapFromMetadata(md) }.getOrNull() ?: return
+        future.addListener({
+            val bmp = runCatching { future.get() }.getOrNull() ?: return@addListener
+            if (widgetArtKey != key) return@addListener
+            val side = 256
+            widgetArt = if (bmp.width > side) android.graphics.Bitmap.createScaledBitmap(bmp, side, side * bmp.height / bmp.width.coerceAtLeast(1), true) else bmp
+            updateWidget()
+        }, androidx.core.content.ContextCompat.getMainExecutor(this))
+    }
+
+    // MARK: Now playing buttons (notification, lock screen, Android Auto)
+
+    private val cmdFavorite = SessionCommand(CMD_FAVORITE, Bundle.EMPTY)
+    private val cmdShuffle = SessionCommand(CMD_SHUFFLE, Bundle.EMPTY)
+    private val cmdRepeat = SessionCommand(CMD_REPEAT, Bundle.EMPTY)
+    private val cmdAddToPlaylist = SessionCommand(CMD_ADD_TO_PLAYLIST, Bundle.EMPTY)
+    private val cmdMix = SessionCommand(CMD_MIX, Bundle.EMPTY)
+
+    private fun buttons(): List<CommandButton> {
+        val p = session.player
+        val s = p.currentMediaItem?.song
+        val out = mutableListOf<CommandButton>()
+        if (s != null && !s.isRadio) {
+            val fav = s.id in app.favorites.ids.value || s.id in lovedPreviews
+            out += CommandButton.Builder(if (fav) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+                .setDisplayName(if (fav) "Remove from favorites" else if (s.isPreview) "Love" else "Favorite")
+                .setSessionCommand(cmdFavorite)
+                .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW)
+                .build()
+        }
+        out += CommandButton.Builder(if (p.shuffleModeEnabled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF)
+            .setDisplayName(if (p.shuffleModeEnabled) "Shuffle on" else "Shuffle off")
+            .setSessionCommand(cmdShuffle)
+            .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
+            .build()
+        if (s != null && !s.isRadio && !s.isPreview) {
+            out += CommandButton.Builder(CommandButton.ICON_PLAYLIST_ADD)
+                .setDisplayName("Add to car playlist")
+                .setSessionCommand(cmdAddToPlaylist)
+                .setSlots(CommandButton.SLOT_OVERFLOW)
+                .build()
+        }
+        out += CommandButton.Builder(
+            when (p.repeatMode) {
+                Player.REPEAT_MODE_ALL -> CommandButton.ICON_REPEAT_ALL
+                Player.REPEAT_MODE_ONE -> CommandButton.ICON_REPEAT_ONE
+                else -> CommandButton.ICON_REPEAT_OFF
+            },
+        )
+            .setDisplayName(when (p.repeatMode) { Player.REPEAT_MODE_ALL -> "Repeat all"; Player.REPEAT_MODE_ONE -> "Repeat one"; else -> "Repeat off" })
+            .setSessionCommand(cmdRepeat)
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .build()
+        if (s != null && !s.isRadio && !s.isPreview) {
+            out += CommandButton.Builder(CommandButton.ICON_RADIO)
+                .setDisplayName("Song mix")
+                .setSessionCommand(cmdMix)
+                .setSlots(CommandButton.SLOT_OVERFLOW)
+                .build()
+        }
+        return out
+    }
+
+    private fun refreshButtons() {
+        if (::session.isInitialized) runCatching { session.setMediaButtonPreferences(buttons()) }
+    }
+
+    /** Discover songs loved from the car (they aren't Navidrome songs, so they can't be starred). */
+    private val lovedPreviews = mutableSetOf<String>()
+
+    private fun onCommand(action: String) {
+        val p = session.player
+        when (action) {
+            CMD_FAVORITE -> {
+                val s = p.currentMediaItem?.song ?: return
+                if (s.isPreview) {
+                    val tidalId = s.id.removePrefix("tidal-")
+                    if (!lovedPreviews.add(s.id)) return
+                    scope.launch {
+                        runCatching {
+                            app.api.call("/api/feedback", "POST", """{"trackId":"$tidalId","verdict":"love","source":"deck"}""")
+                        }
+                    }
+                } else {
+                    app.favorites.toggle(s.id, Favorites.Kind.SONG, s)
+                }
+            }
+            CMD_SHUFFLE -> p.shuffleModeEnabled = !p.shuffleModeEnabled
+            CMD_REPEAT -> p.repeatMode = when (p.repeatMode) {
+                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                else -> Player.REPEAT_MODE_OFF
+            }
+            CMD_ADD_TO_PLAYLIST -> {
+                val s = p.currentMediaItem?.song ?: return
+                scope.launch { Toasts.show(Playlists.addToCar(s)) }
+            }
+            CMD_MIX -> {
+                val s = p.currentMediaItem?.song ?: return
+                scope.launch {
+                    val more = runCatching { app.library.similar(s.id, 50) }.getOrDefault(emptyList()).filterNot { it.id == s.id }
+                    if (more.isEmpty()) return@launch
+                    // Keep the song playing and line its mix up after it.
+                    val p2 = session.player
+                    val at = p2.currentMediaItemIndex
+                    if (p2.mediaItemCount > at + 1) p2.removeMediaItems(at + 1, p2.mediaItemCount)
+                    if (at > 0) p2.removeMediaItems(0, at)
+                    p2.shuffleModeEnabled = false
+                    p2.addMediaItems(more.map { it.toMediaItem().resolved() })
+                    app.prefs.putString("queue.context", "Mix · ${s.title}")
+                }
+            }
+        }
+        refreshButtons()
+    }
+
     // MARK: Session callback
 
     private val callback = object : MediaLibrarySession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                .add(cmdFavorite).add(cmdShuffle).add(cmdRepeat).add(cmdAddToPlaylist).add(cmdMix)
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(commands)
+                .setMediaButtonPreferences(buttons())
+                .build()
+        }
+
+        override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+            onCommand(customCommand.customAction)
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
         override fun onAddMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> =
             scope.future {
                 val search = mediaItems.singleOrNull()?.requestMetadata?.searchQuery
                 if (search != null) fromSearch(mediaItems[0]).toMutableList()
-                else mediaItems.flatMap { expand(it) }.toMutableList()
+                else mediaItems.flatMap { expand(it).first }.toMutableList()
             }
 
         override fun onSetMediaItems(
@@ -477,9 +662,10 @@ class PlaybackService : MediaLibraryService() {
             if (mediaItems.size == 1 && mediaItems[0].requestMetadata.searchQuery != null) {
                 MediaItemsWithStartPosition(fromSearch(mediaItems[0]), 0, C.TIME_UNSET)
             } else if (mediaItems.size == 1 && mediaItems[0].song == null) {
-                // A single browsable pick from Android Auto (album, playlist, shuffle) becomes its songs.
-                val items = expand(mediaItems[0])
-                MediaItemsWithStartPosition(items, 0, C.TIME_UNSET)
+                // A pick from Android Auto (a song in a list, an album, "Shuffle") becomes its songs.
+                val (items, at) = expand(mediaItems[0])
+                autoplayedFrom.clear()
+                MediaItemsWithStartPosition(items, at, C.TIME_UNSET)
             } else {
                 MediaItemsWithStartPosition(mediaItems.map { it.resolved() }, startIndex, startPositionMs)
             }
@@ -492,7 +678,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onSearch(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?): ListenableFuture<LibraryResult<Void>> {
             scope.launch {
-                val n = runCatching { app.library.search(query).song.orEmpty().size }.getOrDefault(0)
+                val n = runCatching { searchItems(query).size }.getOrDefault(0)
                 session.notifySearchResultChanged(browser, query, n, params)
             }
             return Futures.immediateFuture(LibraryResult.ofVoid())
@@ -500,24 +686,35 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onGetSearchResult(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
             scope.future {
-                val found = runCatching { app.library.search(query) }.getOrNull()
-                val items = found?.song.orEmpty().map { it.toMediaItem() } +
-                    found?.album.orEmpty().map { albumItem(it) }
-                LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+                LibraryResult.ofItemList(ImmutableList.copyOf(runCatching { searchItems(query) }.getOrDefault(emptyList())), params)
             }
 
-        override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
-            Futures.immediateFuture(LibraryResult.ofItem(browsable(ROOT, "Tidepool"), params))
+        override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> {
+            val extras = Bundle().apply {
+                putBoolean(CONTENT_STYLE_SUPPORTED, true)
+                putInt(CONTENT_STYLE_BROWSABLE, STYLE_LIST)
+                putInt(CONTENT_STYLE_PLAYABLE, STYLE_LIST)
+                putBoolean("android.media.browse.SEARCH_SUPPORTED", true)
+            }
+            return Futures.immediateFuture(LibraryResult.ofItem(browsable(ROOT, "Tidepool"), LibraryParams.Builder().setExtras(extras).build()))
+        }
 
         override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
             scope.future {
-                val items = runCatching { children(parentId) }.getOrDefault(emptyList())
+                val all = runCatching { children(parentId) }.getOrDefault(emptyList())
+                val items = if (pageSize in 1 until Int.MAX_VALUE && page >= 0) all.drop(page * pageSize).take(pageSize) else all
                 LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
             }
 
         override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String): ListenableFuture<LibraryResult<MediaItem>> =
             scope.future {
-                val song = runCatching { app.api.subsonic<SongBody>("getSong", mapOf("id" to mediaId)).song }.getOrNull()
+                val songId = when {
+                    mediaId.startsWith("ctx|") -> null
+                    mediaId.startsWith(SONG_PREFIX) -> mediaId.removePrefix(SONG_PREFIX)
+                    mediaId.contains(':') -> null
+                    else -> mediaId
+                }
+                val song = songId?.let { runCatching { app.api.subsonic<SongBody>("getSong", mapOf("id" to it)).song }.getOrNull() }
                 if (song != null) LibraryResult.ofItem(song.toMediaItem(), null) else LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
             }
     }
@@ -552,57 +749,265 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    // MARK: Android Auto browse tree
+    //
+    // Four tabs: Home (shuffles and recent albums), Library (artists, albums, genres, favorites,
+    // downloads), Playlists and Discover (fresh finds, mixes, radio). Every artist, album,
+    // playlist and genre starts with a Shuffle item; tapping a song plays its list from there.
+
+    private fun styled(browsable: Int, playable: Int = STYLE_LIST, group: String? = null) = Bundle().apply {
+        putInt(CONTENT_STYLE_BROWSABLE, browsable)
+        putInt(CONTENT_STYLE_PLAYABLE, playable)
+        group?.let { putString(CONTENT_STYLE_GROUP, it) }
+    }
+
+    private fun grouped(group: String) = Bundle().apply { putString(CONTENT_STYLE_GROUP, group) }
+
+    private fun shuffleItem(target: String, title: String = "Shuffle", subtitle: String? = null, group: String? = null) =
+        browsable("$SHUFFLE_PREFIX$target", title, subtitle, playable = true, type = MediaMetadata.MEDIA_TYPE_PLAYLIST, extras = group?.let { grouped(it) })
+
+    private fun albumItem(a: Album, group: String? = null) =
+        browsable("$ALBUM_PREFIX${a.id}", a.name, a.artist, a.coverArt?.let { ArtProvider.cover(it) }, type = MediaMetadata.MEDIA_TYPE_ALBUM,
+            extras = styled(STYLE_LIST, STYLE_LIST, group))
+
+    private fun artistItem(a: Artist) =
+        browsable("$ARTIST_PREFIX${a.id}", a.name, a.albumCount?.let { if (it == 1) "1 album" else "$it albums" }, a.coverArt?.let { ArtProvider.cover(it) },
+            type = MediaMetadata.MEDIA_TYPE_ARTIST, extras = styled(STYLE_GRID, STYLE_LIST))
+
+    private fun songItems(parent: String, songs: List<Song>) = songs.mapIndexed { i, s -> s.toBrowseItem(parent, i) }
+
     private suspend fun children(parentId: String): List<MediaItem> = when {
         parentId == ROOT -> listOf(
-            browsable(SHUFFLE, "Shuffle all", playable = true),
-            browsable(HOME, "Recently played"),
-            browsable(NEWEST, "Recently added"),
-            browsable(PLAYLISTS, "Playlists"),
-            browsable(FAVORITES, "Favorites"),
-            browsable(DOWNLOADS, "Downloads"),
+            browsable(TAB_HOME, "Home", extras = styled(STYLE_GRID)),
+            browsable(TAB_LIBRARY, "Library", extras = styled(STYLE_LIST)),
+            browsable(TAB_PLAYLISTS, "Playlists", extras = styled(STYLE_GRID)),
+            browsable(TAB_DISCOVER, "Discover", extras = styled(STYLE_LIST)),
         )
-        parentId == HOME -> app.library.albums("recent", 30).map { albumItem(it) }
-        parentId == NEWEST -> app.library.albums("newest", 30).map { albumItem(it) }
-        parentId == PLAYLISTS -> app.library.playlists().map { browsable("$PLAYLIST_PREFIX${it.id}", it.name, "${it.songCount ?: 0} songs", it.coverArt?.let { c -> app.api.coverArtUrl(c, 300).toUri() }) }
-        parentId == FAVORITES -> { app.favorites.refresh(); app.favorites.songs.value.map { it.toMediaItem() } }
-        parentId == DOWNLOADS -> app.downloads.albums().map { browsable("$ALBUM_PREFIX${it.id}", it.name, it.artist, app.downloads.artFile(it.coverArt)?.toUri()) }
-        parentId.startsWith(ALBUM_PREFIX) -> albumSongs(parentId.removePrefix(ALBUM_PREFIX)).map { it.toMediaItem() }
-        parentId.startsWith(PLAYLIST_PREFIX) -> app.library.playlist(parentId.removePrefix(PLAYLIST_PREFIX)).entry.orEmpty().map { it.toMediaItem() }
+        parentId == TAB_HOME -> buildList {
+            add(shuffleItem(ALL, "Shuffle all", "Your whole library", group = "Play"))
+            add(shuffleItem(FAVORITES, "Shuffle favorites", "Songs you've hearted", group = "Play"))
+            runCatching { app.library.albums("recent", 12) }.getOrNull()?.forEach { add(albumItem(it, "Recently played")) }
+            runCatching { app.library.albums("newest", 12) }.getOrNull()?.forEach { add(albumItem(it, "Recently added")) }
+            runCatching { app.library.albums("frequent", 12) }.getOrNull()?.forEach { add(albumItem(it, "Most played")) }
+            if (size <= 2) app.downloads.albums().take(20).forEach { add(browsable("$ALBUM_PREFIX${it.id}", it.name, it.artist, it.coverArt?.let { c -> ArtProvider.cover(c) }, extras = grouped("Downloaded"))) }
+        }
+        parentId == TAB_LIBRARY -> listOf(
+            browsable(ARTISTS, "Artists", extras = styled(STYLE_LIST)),
+            browsable(ALBUMS, "Albums", extras = styled(STYLE_GRID)),
+            browsable(FAVORITES, "Favorite songs", extras = styled(STYLE_LIST)),
+            browsable(GENRES, "Genres", extras = styled(STYLE_LIST)),
+            browsable(DOWNLOADS, "Downloads", extras = styled(STYLE_GRID)),
+        )
+        parentId == ARTISTS -> app.library.artists().flatMap { it.artist.orEmpty() }.map { artistItem(it) }
+        parentId == ALBUMS -> app.library.albums("alphabeticalByName", 500).map { albumItem(it) }
+        parentId == GENRES -> app.library.genres().map {
+            browsable("$GENRE_PREFIX${it.value}", it.value, it.albumCount?.let { n -> if (n == 1) "1 album" else "$n albums" }, extras = styled(STYLE_GRID))
+        }
+        parentId.startsWith(GENRE_PREFIX) -> {
+            val g = parentId.removePrefix(GENRE_PREFIX)
+            listOf(shuffleItem(parentId, "Shuffle $g")) + app.library.albumsByGenre(g).map { albumItem(it) }
+        }
+        parentId == FAVORITES -> {
+            app.favorites.refresh()
+            val songs = app.favorites.songs.value
+            if (songs.isEmpty()) emptyList() else listOf(shuffleItem(FAVORITES)) + songItems(FAVORITES, songs)
+        }
+        parentId == DOWNLOADS -> {
+            val all = app.downloads.allSongs()
+            (if (all.isNotEmpty()) listOf(shuffleItem(DOWNLOADS, "Shuffle downloads")) else emptyList()) +
+                app.downloads.albums().map { browsable("$ALBUM_PREFIX${it.id}", it.name, it.artist, it.coverArt?.let { c -> ArtProvider.cover(c) }, type = MediaMetadata.MEDIA_TYPE_ALBUM, extras = styled(STYLE_LIST)) }
+        }
+        parentId == TAB_PLAYLISTS -> app.library.playlists().filterNot { it.name.startsWith("⏳") }.map {
+            browsable("$PLAYLIST_PREFIX${it.id}", it.name, "${it.songCount ?: 0} songs", it.coverArt?.let { c -> ArtProvider.cover(c) }, type = MediaMetadata.MEDIA_TYPE_PLAYLIST, extras = styled(STYLE_LIST))
+        }
+        parentId == TAB_DISCOVER -> buildList {
+            add(browsable(FRESH, "Fresh finds", "New songs picked for you", extras = styled(STYLE_LIST)))
+            add(shuffleItem(MIX_FAVORITES, "Favorites mix", "Songs like the ones you love"))
+            add(shuffleItem(MIX_NEW, "New music mix", "Recently added, shuffled"))
+            val stations = runCatching { Radio.list() }.getOrDefault(emptyList())
+            if (stations.isNotEmpty()) add(browsable(RADIO, "Radio", "${stations.size} stations", extras = styled(STYLE_GRID, STYLE_GRID)))
+        }
+        parentId == FRESH -> {
+            val finds = runCatching { app.api.get<TPForYou>("/api/foryou").finds }.getOrDefault(emptyList())
+            finds.mapIndexed { i, f ->
+                val t = f.track
+                MediaItem.Builder().setMediaId("ctx|$i|$FRESH").setMediaMetadata(
+                    MediaMetadata.Builder().setTitle(t.fullTitle).setArtist(t.artistLine).setSubtitle(t.artistLine).setAlbumTitle(t.album?.title)
+                        .setArtworkUri(t.album?.cover?.let { ArtProvider.image(it) }).setIsPlayable(true).setIsBrowsable(false)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).build(),
+                ).build()
+            }
+        }
+        parentId == RADIO -> Radio.list().map { st ->
+            MediaItem.Builder().setMediaId("$STATION_PREFIX${st.id}").setMediaMetadata(
+                MediaMetadata.Builder().setTitle(st.name).setSubtitle(listOfNotNull(st.country, st.codec?.uppercase()).joinToString(" · ").ifEmpty { "Internet radio" })
+                    .setArtworkUri(ArtProvider.radio(st.id)).setIsPlayable(true).setIsBrowsable(false)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_RADIO_STATION).build(),
+            ).build()
+        }
+        parentId.startsWith(ARTIST_PREFIX) -> {
+            val a = app.library.artist(parentId.removePrefix(ARTIST_PREFIX))
+            val top = runCatching { app.library.topSongs(a.name) }.getOrDefault(emptyList())
+            buildList {
+                add(shuffleItem(parentId, "Shuffle ${a.name}"))
+                if (top.isNotEmpty()) add(browsable("$TOP_PREFIX${a.id}", "Top songs", "${top.size} songs", extras = styled(STYLE_LIST)))
+                a.album.orEmpty().sortedByDescending { it.year ?: 0 }.forEach { add(albumItem(it)) }
+            }
+        }
+        parentId.startsWith(TOP_PREFIX) -> {
+            val a = app.library.artist(parentId.removePrefix(TOP_PREFIX))
+            songItems(parentId, app.library.topSongs(a.name))
+        }
+        parentId.startsWith(ALBUM_PREFIX) -> listOf(shuffleItem(parentId)) + songItems(parentId, albumSongs(parentId.removePrefix(ALBUM_PREFIX)))
+        parentId.startsWith(PLAYLIST_PREFIX) -> {
+            val songs = app.library.playlist(parentId.removePrefix(PLAYLIST_PREFIX)).entry.orEmpty()
+            (if (songs.size > 1) listOf(shuffleItem(parentId)) else emptyList()) + songItems(parentId, songs)
+        }
         else -> emptyList()
     }
 
-    private fun albumItem(a: Album) =
-        browsable("$ALBUM_PREFIX${a.id}", a.name, a.artist, a.coverArt?.let { app.api.coverArtUrl(it, 300).toUri() })
+    private suspend fun searchItems(query: String): List<MediaItem> {
+        val found = app.library.search(query)
+        return found.artist.orEmpty().take(4).map { artistItem(it) } +
+            found.album.orEmpty().map { albumItem(it) } +
+            found.song.orEmpty().map { s ->
+                s.toMediaItem().buildUpon().setMediaId("$SONG_PREFIX${s.id}").build()
+            }
+    }
 
     private suspend fun albumSongs(id: String): List<Song> =
         runCatching { app.library.album(id).song.orEmpty() }.getOrNull()?.takeIf { it.isNotEmpty() }
             ?: app.downloads.allSongs().filter { it.albumId == id }.sortedWith(compareBy({ it.discNumber ?: 1 }, { it.track ?: 0 }))
 
-    /** Turns a picked item into playable, resolved items. */
-    private suspend fun expand(item: MediaItem): List<MediaItem> {
-        if (item.song != null) return listOf(item.resolved())
-        val id = item.mediaId
-        val songs: List<Song> = when {
-            id == SHUFFLE -> app.library.randomSongs(150)
-            id.startsWith(ALBUM_PREFIX) -> albumSongs(id.removePrefix(ALBUM_PREFIX))
-            id.startsWith(PLAYLIST_PREFIX) -> app.library.playlist(id.removePrefix(PLAYLIST_PREFIX)).entry.orEmpty()
-            else -> listOfNotNull(runCatching { app.api.subsonic<SongBody>("getSong", mapOf("id" to id)).song }.getOrNull())
+    /** The songs behind a list in the browse tree, in order. */
+    private suspend fun listSongs(parent: String): List<Song> = when {
+        parent == ALL -> app.library.randomSongs(150)
+        parent == FAVORITES -> { if (app.favorites.songs.value.isEmpty()) app.favorites.refresh(); app.favorites.songs.value }
+        parent == DOWNLOADS -> app.downloads.allSongs()
+        parent == MIX_FAVORITES -> {
+            if (app.favorites.songs.value.isEmpty()) app.favorites.refresh()
+            val seeds = app.favorites.songs.value.shuffled().take(4)
+            val mix = seeds.flatMap { runCatching { app.library.similar(it.id, 25) }.getOrDefault(emptyList()) }
+            (seeds + mix).distinctBy { it.id }
         }
-        return songs.map { it.toMediaItem().resolved() }
+        parent == MIX_NEW -> app.library.albums("newest", 25).flatMap { runCatching { app.library.album(it.id).song.orEmpty() }.getOrDefault(emptyList()) }
+        parent == FRESH -> {
+            val finds = runCatching { app.api.get<TPForYou>("/api/foryou").finds }.getOrDefault(emptyList())
+            kotlinx.coroutines.coroutineScope {
+                finds.take(30).map { f ->
+                    async {
+                        val t = f.track
+                        val nd = t.lib?.takeIf { it.state == "full" }?.navidromeId
+                        nd?.let { runCatching { app.api.subsonic<SongBody>("getSong", mapOf("id" to it)).song }.getOrNull() }
+                            ?: runCatching {
+                                val signed: TPSignedUrl = app.api.get("/api/preview/sign/${t.id}")
+                                Song(id = "tidal-${t.id}", title = t.fullTitle, album = t.album?.title, artist = t.artistLine, duration = t.duration, externalUrl = signed.url, imageRef = t.album?.cover)
+                            }.getOrNull()
+                    }
+                }.mapNotNull { it.await() }
+            }
+        }
+        parent.startsWith(ALBUM_PREFIX) -> albumSongs(parent.removePrefix(ALBUM_PREFIX))
+        parent.startsWith(PLAYLIST_PREFIX) -> app.library.playlist(parent.removePrefix(PLAYLIST_PREFIX)).entry.orEmpty()
+        parent.startsWith(ARTIST_PREFIX) -> app.library.artistSongs(parent.removePrefix(ARTIST_PREFIX))
+        parent.startsWith(TOP_PREFIX) -> app.library.topSongs(app.library.artist(parent.removePrefix(TOP_PREFIX)).name)
+        parent.startsWith(GENRE_PREFIX) -> app.library.songsByGenre(parent.removePrefix(GENRE_PREFIX), 300)
+        else -> emptyList()
     }
+
+    private fun contextTitle(parent: String): String = when {
+        parent == ALL -> "Shuffle all"
+        parent == FAVORITES -> "Favorites"
+        parent == DOWNLOADS -> "Downloads"
+        parent == MIX_FAVORITES -> "Favorites mix"
+        parent == MIX_NEW -> "New music mix"
+        parent == FRESH -> "Fresh finds"
+        parent.startsWith(GENRE_PREFIX) -> parent.removePrefix(GENRE_PREFIX)
+        else -> "Android Auto"
+    }
+
+    /** Turns a pick from the browse tree into playable, resolved items and where to start. */
+    private suspend fun expand(item: MediaItem): Pair<List<MediaItem>, Int> {
+        if (item.song != null) return listOf(item.resolved()) to 0
+        val id = item.mediaId
+        val resolved: (List<Song>) -> List<MediaItem> = { songs -> songs.map { it.toMediaItem().resolved() } }
+        return when {
+            id.startsWith("ctx|") -> {
+                val parts = id.split('|', limit = 3)
+                val index = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                val parent = parts.getOrNull(2) ?: return emptyList<MediaItem>() to 0
+                val songs = listSongs(parent)
+                app.prefs.putString("queue.context", contextTitle(parent))
+                resolved(songs) to index.coerceIn(0, (songs.size - 1).coerceAtLeast(0))
+            }
+            id.startsWith(SHUFFLE_PREFIX) -> {
+                val parent = id.removePrefix(SHUFFLE_PREFIX)
+                val songs = listSongs(parent)
+                app.prefs.putString("queue.context", "Shuffle · ${contextTitle(parent)}")
+                // Shuffle mode goes on once the queue is in, so the shuffle button shows it and can turn it off.
+                shuffleOnLoad = true
+                resolved(songs) to if (songs.isEmpty()) 0 else (songs.indices).random()
+            }
+            id.startsWith(STATION_PREFIX) -> {
+                val st = Radio.list().firstOrNull { it.id == id.removePrefix(STATION_PREFIX) } ?: return emptyList<MediaItem>() to 0
+                app.prefs.putString("queue.context", "Radio")
+                resolved(listOf(Song.radio(st))) to 0
+            }
+            id.startsWith(ALBUM_PREFIX) || id.startsWith(PLAYLIST_PREFIX) -> resolved(listSongs(id)) to 0
+            else -> {
+                // A single song (search result or voice): the song, then songs like it.
+                val songId = id.removePrefix(SONG_PREFIX)
+                val s = runCatching { app.api.subsonic<SongBody>("getSong", mapOf("id" to songId)).song }.getOrNull() ?: return emptyList<MediaItem>() to 0
+                val more = runCatching { app.library.similar(s.id, 30) }.getOrDefault(emptyList()).filterNot { it.id == s.id }
+                app.prefs.putString("queue.context", "Mix · ${s.title}")
+                resolved(listOf(s) + more) to 0
+            }
+        }
+    }
+
+    /** Set by "Shuffle …" picks: turn shuffle on once the new queue is in place. */
+    private var shuffleOnLoad = false
 
     companion object {
         /** The running service, for the "Play on" sheet (same process). */
         @Volatile var instance: PlaybackService? = null
             private set
         const val ROOT = "root"
-        const val SHUFFLE = "shuffle"
-        const val HOME = "home"
-        const val NEWEST = "newest"
-        const val PLAYLISTS = "playlists"
+        const val TAB_HOME = "tab:home"
+        const val TAB_LIBRARY = "tab:library"
+        const val TAB_PLAYLISTS = "tab:playlists"
+        const val TAB_DISCOVER = "tab:discover"
+        const val ALL = "all"
+        const val ARTISTS = "artists"
+        const val ALBUMS = "albums"
+        const val GENRES = "genres"
         const val FAVORITES = "favorites"
         const val DOWNLOADS = "downloads"
+        const val FRESH = "fresh"
+        const val RADIO = "radio"
+        const val MIX_FAVORITES = "mix:favorites"
+        const val MIX_NEW = "mix:new"
+        const val SHUFFLE_PREFIX = "shuffle|"
         const val ALBUM_PREFIX = "album:"
         const val PLAYLIST_PREFIX = "playlist:"
+        const val ARTIST_PREFIX = "artist:"
+        const val TOP_PREFIX = "top:"
+        const val GENRE_PREFIX = "genre:"
+        const val STATION_PREFIX = "station:"
+        const val SONG_PREFIX = "song:"
+
+        const val CMD_FAVORITE = "tidepool.favorite"
+        const val CMD_SHUFFLE = "tidepool.shuffle"
+        const val CMD_REPEAT = "tidepool.repeat"
+        const val CMD_ADD_TO_PLAYLIST = "tidepool.addToPlaylist"
+        const val CMD_MIX = "tidepool.mix"
+
+        // Android Auto content styles.
+        private const val CONTENT_STYLE_SUPPORTED = "android.media.browse.CONTENT_STYLE_SUPPORTED"
+        private const val CONTENT_STYLE_BROWSABLE = "android.media.browse.CONTENT_STYLE_BROWSABLE_HINT"
+        private const val CONTENT_STYLE_PLAYABLE = "android.media.browse.CONTENT_STYLE_PLAYABLE_HINT"
+        private const val CONTENT_STYLE_GROUP = "android.media.browse.CONTENT_STYLE_GROUP_TITLE_HINT"
+        private const val STYLE_LIST = 1
+        private const val STYLE_GRID = 2
     }
 }

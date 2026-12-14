@@ -96,6 +96,7 @@ fun HomeScreen() {
         }
     }
     val downloadedAlbums = remember(records) { app.downloads.albums() }
+    val homeOrder by app.prefs.homeSections.collectAsState()
 
     PoolBackground(tint = Pool.glass, strength = 0.16f) {
         PullToRefreshBox(isRefreshing = data.loading && data.value != null, onRefresh = data.reload, modifier = Modifier.fillMaxSize()) {
@@ -120,10 +121,13 @@ fun HomeScreen() {
                 val d = data.value
                 if (d == null && data.loading) item { StateBox(loading = true) }
                 else if (d == null && data.error != null && !offline) item { StateBox(error = data.error, retry = data.reload) }
-                if (d != null && !offline) {
-                    item { AlbumRail("Jump back in", d.recent) { Nav.albumList("recent", "Jump back in") } }
-                    item { AlbumRail("Recently added", d.newest) { Nav.albumList("newest", "Recently added") } }
-                    if (d.playlists.isNotEmpty()) item {
+                val sections = HomeSections.visible(homeOrder)
+                for (sec in sections) when (sec) {
+                    "recent" -> if (d != null && !offline) item(key = sec) { AlbumRail(HomeSections.title(sec), d.recent) { Nav.albumList("recent", HomeSections.title(sec)) } }
+                    "newest" -> if (d != null && !offline) item(key = sec) { AlbumRail(HomeSections.title(sec), d.newest) { Nav.albumList("newest", HomeSections.title(sec)) } }
+                    "frequent" -> if (d != null && !offline) item(key = sec) { AlbumRail(HomeSections.title(sec), d.frequent) { Nav.albumList("frequent", HomeSections.title(sec)) } }
+                    "random" -> if (d != null && !offline) item(key = sec) { AlbumRail(HomeSections.title(sec), d.random) { Nav.albumList("random", HomeSections.title(sec)) } }
+                    "playlists" -> if (d != null && !offline && d.playlists.isNotEmpty()) item(key = sec) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             SectionTitle("Your playlists") { Nav.go("playlists") }
                             LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -138,15 +142,13 @@ fun HomeScreen() {
                             }
                         }
                     }
-                    item { AlbumRail("Most played", d.frequent) { Nav.albumList("frequent", "Most played") } }
-                    item { AlbumRail("Rediscover", d.random) { Nav.albumList("random", "Rediscover") } }
-                }
-                if (downloadedAlbums.isNotEmpty()) item {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionTitle("Downloaded") { Nav.go("downloads") }
-                        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            items(downloadedAlbums.take(20), key = { it.id }) { c ->
-                                AlbumCard(Album(id = c.id, name = c.name, artist = c.artist, coverArt = c.coverArt))
+                    "downloaded" -> if (downloadedAlbums.isNotEmpty()) item(key = sec) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SectionTitle("Downloaded") { Nav.go("downloads") }
+                            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                items(downloadedAlbums.take(20), key = { it.id }) { c ->
+                                    AlbumCard(Album(id = c.id, name = c.name, artist = c.artist, coverArt = c.coverArt))
+                                }
                             }
                         }
                     }
@@ -288,4 +290,17 @@ fun SearchScreen() {
             }
         }
     }
+}
+
+/** Home's rails, which people reorder by dragging (Settings → Home sections) and can hide. Saved as ids, "!" in front when hidden. */
+object HomeSections {
+    val all = listOf("recent" to "Jump back in", "newest" to "Recently added", "playlists" to "Your playlists", "frequent" to "Most played", "random" to "Rediscover", "downloaded" to "Downloaded")
+    fun title(id: String) = all.firstOrNull { it.first == id }?.second ?: id
+    /** Every section in the saved order (new ones at the end), with whether it's shown. */
+    fun entries(saved: List<String>?): List<Pair<String, Boolean>> {
+        val known = saved.orEmpty().map { it.removePrefix("!") to !it.startsWith("!") }.filter { (id, _) -> all.any { it.first == id } }
+        return known + all.map { it.first }.filter { id -> known.none { it.first == id } }.map { it to true }
+    }
+    fun visible(saved: List<String>?): List<String> = entries(saved).filter { it.second }.map { it.first }
+    fun encode(entries: List<Pair<String, Boolean>>): List<String> = entries.map { (id, on) -> if (on) id else "!$id" }
 }

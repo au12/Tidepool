@@ -1,5 +1,7 @@
 package app.tidepool.android.core
 
+import kotlinx.coroutines.async
+
 import app.tidepool.android.TidepoolApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,6 +65,22 @@ class Library(private val app: TidepoolApp) {
     suspend fun topSongs(artist: String): List<Song> = fetch(serializer<TopSongsBody>(), "getTopSongs", mapOf("artist" to artist, "count" to "10")).topSongs?.song.orEmpty()
     suspend fun similarSongs(id: String): List<Song> = similar(id, 50)
     suspend fun search(q: String): Starred = fetch(serializer<SearchBody>(), "search3", mapOf("query" to q, "songCount" to "25", "albumCount" to "12", "artistCount" to "8")).searchResult3 ?: Starred()
+
+    suspend fun genres(): List<Genre> =
+        fetch(serializer<GenresBody>(), "getGenres").genres?.genre.orEmpty().filter { it.value.isNotBlank() }.sortedBy { it.value.lowercase() }
+    suspend fun albumsByGenre(genre: String, size: Int = 200): List<Album> =
+        fetch(serializer<AlbumListBody>(), "getAlbumList2", mapOf("type" to "byGenre", "genre" to genre, "size" to "$size")).albumList2?.album.orEmpty()
+    suspend fun songsByGenre(genre: String, count: Int = 200): List<Song> =
+        fetch(serializer<SongsByGenreBody>(), "getSongsByGenre", mapOf("genre" to genre, "count" to "$count")).songsByGenre?.song.orEmpty()
+    suspend fun setRating(id: String, rating: Int): Boolean = action("setRating", mapOf("id" to id, "rating" to "$rating"))
+
+    /** Every song by an artist, album by album (for "Shuffle artist"). */
+    suspend fun artistSongs(id: String, maxAlbums: Int = 40): List<Song> {
+        val albums = artist(id).album.orEmpty().take(maxAlbums)
+        return kotlinx.coroutines.coroutineScope {
+            albums.map { a -> async { runCatching { album(a.id).song.orEmpty() }.getOrDefault(emptyList()) } }.flatMap { it.await() }
+        }
+    }
 
     suspend fun randomSongs(size: Int = 150): List<Song> {
         if (app.offline) return app.downloads.allSongs().shuffled()

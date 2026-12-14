@@ -116,7 +116,8 @@ struct SongMenuItems: View {
             } else {
                 Button { downloads.download([song]) } label: { Label("Download", systemImage: "arrow.down.circle") }
             }
-            Menu { PlaylistPickerItems(songs: [song]) } label: { Label("Add to Playlist", systemImage: "music.note.list") }
+            Button { PlaylistActions.pick([song]) } label: { Label("Add to Playlist…", systemImage: "music.note.list") }
+            RatingMenu(song: song)
             Menu { FamilyPickerItems(songs: [song]) } label: { Label("Add to Family Playlist", systemImage: "person.2") }
             Divider()
             if let a = song.albumId { Button { router.go(.album(a)) } label: { Label("Go to Album", systemImage: "square.stack") } }
@@ -134,33 +135,115 @@ struct SongMenuItems: View {
     }
 }
 
-/// Lists playlists as menu items; picking one adds the songs.
-struct PlaylistPickerItems: View {
+/// Add to playlist: every playlist you can change, with the ones that already have the song(s)
+/// marked, so nothing lands anywhere twice.
+struct PlaylistPickerSheet: View {
     let songs: [Song]
-    @State private var playlists: [Playlist] = []
+    var dismiss: () -> Void = {}
+    @State private var rows: [PlaylistMembership]?
+    @State private var failed = false
+    @State private var busy: String?
+
+    private var ids: [String] { Array(Set(songs.map(\.id))) }
+
     var body: some View {
-        Group {
-            Button { PlaylistActions.createWith(songs) } label: { Label("New Playlist…", systemImage: "plus") }
-            ForEach(playlists) { p in
-                Button(p.name) { PlaylistActions.add(songs, to: p) }
+        NavigationStack {
+            List {
+                if songs.count == 1, let rows {
+                    let inside = rows.filter { $0.contains.contains(songs[0].id) }.map(\.name)
+                    if !inside.isEmpty {
+                        Text("Already in \(ListFormatter.localizedString(byJoining: inside)).")
+                            .font(.subheadline).foregroundStyle(Theme.ink2)
+                            .listRowBackground(Color.clear)
+                    }
+                }
+                Button {
+                    dismiss()
+                    PlaylistActions.createWith(songs)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "plus").font(.title3.weight(.semibold)).foregroundStyle(Theme.glass)
+                            .frame(width: 44, height: 44).background(Theme.surface2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        Text("New Playlist").foregroundStyle(Theme.ink)
+                    }
+                }
+                if let rows {
+                    ForEach(rows) { r in row(r) }
+                } else if failed {
+                    Text("Couldn't load your playlists.").foregroundStyle(Theme.ink3)
+                } else {
+                    HStack { Spacer(); ProgressView(); Spacer() }.listRowBackground(Color.clear)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.bg)
+            .navigationTitle(songs.count == 1 ? "Add to Playlist" : "Add \(songs.count) Songs")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: dismiss) } }
+        }
+        .task {
+            do { rows = try await Playlists.membership(ids) } catch { failed = true }
+        }
+    }
+
+    private func row(_ r: PlaylistMembership) -> some View {
+        let have = Set(r.contains)
+        let all = ids.allSatisfy { have.contains($0) }
+        return Button {
+            guard busy == nil else { return }
+            busy = r.id
+            Task {
+                let msg = await Playlists.add(songs, to: r.id, name: r.name, have: have)
+                Toast.show(msg)
+                Haptics.success()
+                dismiss()
+            }
+        } label: {
+            HStack(spacing: 12) {
+                ArtworkView(coverArt: r.coverArt, size: 44, radius: 8)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(r.name).foregroundStyle(all ? Theme.ink3 : Theme.ink).lineLimit(1)
+                    Text(subtitle(r, have: have, all: all)).font(.caption).foregroundStyle(Theme.ink3)
+                }
+                Spacer()
+                if busy == r.id { ProgressView() }
+                else if all { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.glass) }
             }
         }
-        .task { playlists = (try? await Library.playlists()) ?? Library.cached(PlaylistsBody.self, "getPlaylists")?.playlists?.playlist ?? [] }
+        .disabled(all)
+    }
+
+    private func subtitle(_ r: PlaylistMembership, have: Set<String>, all: Bool) -> String {
+        if all { return songs.count == 1 ? "Already here" : "All already here" }
+        let some = ids.filter { have.contains($0) }.count
+        if some > 0 { return "\(some) of \(ids.count) already here" }
+        return r.songCount == 1 ? "1 song" : "\(r.songCount) songs"
     }
 }
 
 @MainActor
 enum PlaylistActions {
+    /// Opens the Add to Playlist sheet over whatever is showing (Now Playing included).
+    static func pick(_ songs: [Song]) {
+        let songs = songs.filter { !$0.isPreview && !$0.isRadio }
+        guard !songs.isEmpty, let top = UIApplication.shared.topViewController else { return }
+        var host: UIViewController?
+        let view = PlaylistPickerSheet(songs: songs, dismiss: { host?.dismiss(animated: true) })
+            .environment(AppSession.shared)
+            .tint(Theme.glass)
+            .preferredColorScheme(Theme.isLight ? .light : .dark)
+        let vc = UIHostingController(rootView: view)
+        host = vc
+        if let sheet = vc.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.prefersGrabberVisible = true
+        }
+        top.present(vc, animated: true)
+    }
+
     static func add(_ songs: [Song], to p: Playlist) {
         Task {
-            var params = ["playlistId": p.id]
-            // Subsonic takes repeated songIdToAdd; the passthrough keeps repeated keys, but our URL builder
-            // uses a dictionary, so add one at a time for multi-song adds.
-            for s in songs {
-                params["songIdToAdd"] = s.id
-                if !(await Library.action("updatePlaylist", params)) { Toast.show("Couldn't add to \(p.name)."); return }
-            }
-            Toast.show(songs.count == 1 ? "Added to \(p.name)" : "Added \(songs.count) songs to \(p.name)")
+            Toast.show(await Playlists.add(songs, to: p.id, name: p.name))
             Haptics.success()
         }
     }

@@ -7,7 +7,8 @@ import { PageTitle } from '../components/Shell';
 import { Button, Chip, Sheet, Switch, TextField } from '../components/ui';
 import { setWarnOnReplace, warnOnReplace } from '../state/player';
 import { ApiError, del, errorMessage, post } from '../lib/api';
-import { useAuthConfig, useSecurity, useUpdatePrefs } from '../lib/hooks';
+import { useAuthConfig, useMe, useSecurity, useUpdatePrefs } from '../lib/hooks';
+import { useNdPlaylists } from '../lib/subsonic';
 import { currentSubscription, disablePush, enablePush, isIOS, isStandalone, pushSupported } from '../lib/push';
 import { relative } from '../lib/format';
 import { toast } from '../state/toast';
@@ -483,6 +484,7 @@ export function Settings({ me }: { me: Me }) {
           description="When the queue runs out, keep going with songs like the last one."
         />
         <ReplaceWarning />
+        <CarPlaylist value={prefs.carPlaylistId} onChange={(v) => set({ carPlaylistId: v })} />
         <Switch
           checked={prefs.shareListening}
           onChange={(v) => set({ shareListening: v })}
@@ -536,5 +538,35 @@ function ReplaceWarning() {
       label="Ask before replacing my queue"
       description="When you’ve lined songs up by hand, playing an album or playlist asks first."
     />
+  );
+}
+
+/** The car playlist: Android Auto's Add to playlist button fills it; songs leave it once filed elsewhere. */
+function CarPlaylist({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
+  const lists = useNdPlaylists();
+  const me = useMe().data;
+  const mine = (lists.data ?? []).filter((p) => (!p.owner || p.owner === me?.username) && !p.readonly && !p.validUntil && !p.name.startsWith('⏳'));
+  return (
+    <div className="flex items-start justify-between gap-4 py-3">
+      <span>
+        <span className="block font-semibold text-ink">Car playlist</span>
+        <span className="mt-0.5 block text-sm text-ink-2">
+          Android Auto’s Add to playlist button puts the song playing here. When you add one of its songs to another playlist, it leaves the car playlist.
+        </span>
+      </span>
+      <select
+        value={value ?? ''}
+        onChange={(e) => onChange(e.target.value || null)}
+        className="h-10 max-w-[12rem] shrink-0 rounded-full bg-surface-2 px-3 font-semibold"
+        aria-label="Car playlist"
+      >
+        <option value="">Make one when needed</option>
+        {mine.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+    </div>
   );
 }

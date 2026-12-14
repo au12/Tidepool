@@ -116,7 +116,17 @@ export function registerSubsonicRoutes(app: FastifyInstance, ctx: Ctx): void {
       const ctrl = new AbortController();
       req.raw.on('close', () => ctrl.abort());
       const range = typeof req.headers.range === 'string' ? req.headers.range : undefined;
-      const upstream = await ctx.navidrome.raw(creds, method, subsonicQuery(method, req.query as Record<string, unknown>), { range, signal: ctrl.signal });
+      const query = subsonicQuery(method, req.query as Record<string, unknown>);
+      if (method === 'createPlaylist' || method === 'updatePlaylist') {
+        const params = new Map<string, string[]>();
+        for (const k of new Set(query.keys())) params.set(k, query.getAll(k));
+        await ctx.playlistSongs.dedupe(auth.user, creds, method, params);
+        for (const k of ['songId', 'songIdToAdd']) {
+          query.delete(k);
+          for (const v of params.get(k) ?? []) query.append(k, v);
+        }
+      }
+      const upstream = await ctx.navidrome.raw(creds, method, query, { range, signal: ctrl.signal });
 
       if (!BINARY.has(method)) {
         const text = await upstream.text();
@@ -124,6 +134,9 @@ export function registerSubsonicRoutes(app: FastifyInstance, ctx: Ctx): void {
         if (/"code"\s*:\s*4[0-4]\b/.test(text) && /"status"\s*:\s*"failed"/.test(text)) {
           ctx.users.markCredsInvalid(auth.user.id);
           throw new AppError(401, 'navidrome_auth', 'Sign in again with your Navidrome password.');
+        }
+        if (method === 'updatePlaylist' && upstream.ok && /"status"\s*:\s*"ok"/.test(text)) {
+          await ctx.playlistSongs.afterAdd(auth.user, creds, query.get('playlistId') ?? undefined, query.getAll('songIdToAdd'));
         }
         reply.code(upstream.status).header('content-type', 'application/json; charset=utf-8').header('cache-control', 'no-store');
         return reply.send(text);
@@ -152,7 +165,20 @@ export function registerSubsonicRoutes(app: FastifyInstance, ctx: Ctx): void {
       if (!creds) throw new AppError(401, 'navidrome_auth', 'Sign in again with your Navidrome password.');
       const params = subsonicBody(req.body);
       try {
+        if (method === 'createPlaylist' || method === 'updatePlaylist') {
+          const m = new Map<string, string[]>(Object.entries(params).map(([k, v]) => [k, Array.isArray(v) ? v : [v]]));
+          await ctx.playlistSongs.dedupe(auth.user, creds, method, m);
+          for (const k of ['songId', 'songIdToAdd']) {
+            const v = m.get(k);
+            if (v?.length) params[k] = v;
+            else delete params[k];
+          }
+        }
         const r = await ctx.navidrome.call(creds, method, params);
+        if (method === 'updatePlaylist') {
+          const add = params.songIdToAdd;
+          await ctx.playlistSongs.afterAdd(auth.user, creds, typeof params.playlistId === 'string' ? params.playlistId : undefined, Array.isArray(add) ? add : add ? [add] : []);
+        }
         return { 'subsonic-response': r };
       } catch (err) {
         if (err instanceof NavidromeAuthError) {

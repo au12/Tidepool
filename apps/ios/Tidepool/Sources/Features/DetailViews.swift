@@ -51,6 +51,31 @@ struct ArtTint: ViewModifier {
     }
 }
 
+/// "In my library" / "Full album": flips between your copy of an album and the whole release on Tidal.
+/// Shown in the title bar only when both exist.
+struct AlbumSourceSwitch: View {
+    enum Side: Hashable { case library, tidal }
+    let current: Side
+    let libraryID: String?
+    let tidalID: String?
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        if let libraryID, let tidalID {
+            Picker("Album", selection: Binding(get: { current }, set: { side in
+                guard side != current else { return }
+                Haptics.tap()
+                router.replaceTop(side == .library ? .album(libraryID) : .discoverAlbum(tidalID))
+            })) {
+                Text("In my library").tag(Side.library)
+                Text("Full album").tag(Side.tidal)
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 230)
+        }
+    }
+}
+
 struct AlbumView: View {
     let albumID: String
     @Environment(Player.self) private var player
@@ -60,6 +85,7 @@ struct AlbumView: View {
     @State private var album: Album?
     @State private var error: String?
     @State private var selection = SelectionState()
+    @State private var tidal: AlbumLink?
 
     private var songs: [Song] {
         let all = album?.song ?? offlineSongs
@@ -103,6 +129,10 @@ struct AlbumView: View {
                         }
                     }
                 }
+                if let t = tidal, t.tidalId != nil, let a = album, t.total > (a.songCount ?? songs.count) {
+                    Text("You have \(a.songCount ?? songs.count) of \(t.total) songs. Switch to Full album to get the rest.")
+                        .font(.footnote).foregroundStyle(Theme.ink2).multilineTextAlignment(.center).padding(.horizontal, 24)
+                }
                 trackList
                 if let error, album == nil, songs.isEmpty { StateView(error: error) { Task { await load() } } }
             }
@@ -110,9 +140,13 @@ struct AlbumView: View {
         }
         .modifier(ArtTint(source: source))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { SelectButton(state: $selection) } }
+        .toolbar {
+            ToolbarItem(placement: .principal) { AlbumSourceSwitch(current: .library, libraryID: albumID, tidalID: tidal?.tidalId) }
+            ToolbarItem(placement: .topBarTrailing) { SelectButton(state: $selection) }
+        }
         .safeAreaInset(edge: .bottom) { if selection.on { SelectionBar(state: $selection, all: songs) } }
         .task { await load() }
+        .task { if !net.offline { tidal = try? await Playlists.tidalAlbum(albumID) } }
     }
 
     private var isPlayingThis: Bool {
@@ -177,9 +211,20 @@ struct PlaylistView: View {
     @Environment(Player.self) private var player
     @Environment(Downloads.self) private var downloads
     @Environment(NetworkMonitor.self) private var net
+    @Environment(AppSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
     @State private var playlist: Playlist?
     @State private var error: String?
     @State private var selection = SelectionState()
+    @State private var editing = false
+    @State private var confirmDelete = false
+
+    private var editable: Bool { playlist?.editable(by: session.me?.username) == true }
+    private var dupes: Int {
+        let ids = (playlist?.entry ?? []).map(\.id)
+        return ids.count - Set(ids).count
+    }
+    private var isCar: Bool { session.me?.prefs?.carPlaylistId == playlistID }
 
     private var songs: [Song] {
         let all = playlist?.entry ?? []
@@ -202,6 +247,25 @@ struct PlaylistView: View {
                 if let c = playlist?.comment, !c.isEmpty {
                     Text(c).font(.callout).foregroundStyle(Theme.ink2).padding(.horizontal, 24).multilineTextAlignment(.center)
                 }
+                if playlist?.isSmart == true {
+                    Label("Smart playlist. Navidrome fills it from its rules; change them in Tidepool on the web.", systemImage: "sparkles")
+                        .font(.footnote).foregroundStyle(Theme.ink2).padding(.horizontal, 24)
+                }
+                if isCar {
+                    Label("Songs you add from the car land here. Add one to another playlist and it leaves this one.", systemImage: "car")
+                        .font(.footnote).foregroundStyle(Theme.ink2).padding(.horizontal, 24)
+                }
+                if editable && dupes > 0 {
+                    HStack(spacing: 10) {
+                        Text("\(dupes == 1 ? "1 song is" : "\(dupes) songs are") in here more than once.").font(.subheadline).foregroundStyle(Theme.ink)
+                        Spacer(minLength: 4)
+                        Button("Remove extras") { Task { await removeDuplicates() } }
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.glass)
+                    }
+                    .padding(14)
+                    .background(Theme.surface.opacity(0.8), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 20)
+                }
                 LazyVStack(spacing: 0) {
                     ForEach(Array(songs.enumerated()), id: \.offset) { i, s in
                         SongRow(song: s, selecting: selection.on, selected: selection.picked.contains(i)) {
@@ -215,10 +279,48 @@ struct PlaylistView: View {
         }
         .modifier(ArtTint(source: source))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { SelectButton(state: $selection) } }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { SelectButton(state: $selection) }
+            if editable {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { editing = true } label: { Label("Edit Playlist", systemImage: "pencil") }
+                        Button { Task { await removeDuplicates() } } label: { Label("Check for Duplicates", systemImage: "rectangle.on.rectangle.slash") }
+                        Button(role: .destructive) { confirmDelete = true } label: { Label("Delete Playlist", systemImage: "trash") }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                }
+            }
+        }
         .safeAreaInset(edge: .bottom) { if selection.on { SelectionBar(state: $selection, all: songs) } }
         .refreshable { await load() }
         .task { await load() }
+        .sheet(isPresented: $editing) {
+            if let playlist { PlaylistEditSheet(playlist: playlist) { Task { await load() } } }
+        }
+        .confirmationDialog("Delete \(playlist?.name ?? "this playlist")?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete Playlist", role: .destructive) {
+                Task {
+                    if await Library.action("deletePlaylist", ["id": playlistID]) {
+                        Toast.show("Deleted \(playlist?.name ?? "playlist")")
+                        dismiss()
+                    } else {
+                        Toast.show("Couldn't delete the playlist.")
+                    }
+                }
+            }
+        } message: {
+            Text("The songs stay in your library.")
+        }
+    }
+
+    private func removeDuplicates() async {
+        do {
+            let n = try await Playlists.removeDuplicates(playlistID)
+            Toast.show(n == 0 ? "No duplicates here" : "Removed \(n) extra cop\(n == 1 ? "y" : "ies")")
+            if n > 0 { await load() }
+        } catch {
+            Toast.show(error.localizedDescription)
+        }
     }
 
     private var meta: String? {
@@ -342,5 +444,78 @@ struct ReleaseGroup {
         // One kind only: keep the familiar "Albums" heading.
         if groups.count == 1 { return [ReleaseGroup(title: "Albums", albums: groups[0].albums)] }
         return groups
+    }
+}
+
+/// Rename a playlist, drag songs into a new order, swipe songs out. Saved in one go.
+struct PlaylistEditSheet: View {
+    let playlist: Playlist
+    var saved: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var rows: [Row] = []
+    @State private var saving = false
+
+    struct Row: Identifiable { let id = UUID(); let song: Song }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section { TextField("Name", text: $name).textInputAutocapitalization(.words) }
+                Section {
+                    ForEach(rows) { r in
+                        HStack(spacing: 12) {
+                            ArtworkView(coverArt: r.song.coverArt, size: 40, radius: 6)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(r.song.title).foregroundStyle(Theme.ink).lineLimit(1)
+                                Text(r.song.artistLine).font(.caption).foregroundStyle(Theme.ink2).lineLimit(1)
+                            }
+                        }
+                    }
+                    .onMove { rows.move(fromOffsets: $0, toOffset: $1) }
+                    .onDelete { rows.remove(atOffsets: $0) }
+                } footer: {
+                    Text("Drag the handles to reorder. Swipe a song left to take it out.")
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .scrollContentBackground(.hidden)
+            .background(Theme.bg)
+            .navigationTitle("Edit Playlist")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { Task { await save() } }.disabled(saving || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+        .onAppear {
+            name = playlist.name
+            rows = (playlist.entry ?? []).map { Row(song: $0) }
+        }
+    }
+
+    private func save() async {
+        saving = true
+        defer { saving = false }
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        let api = AppSession.shared.api
+        do {
+            if trimmed != playlist.name {
+                _ = try await api.subsonic(EmptyBody.self, "updatePlaylist", ["playlistId": playlist.id, "name": trimmed])
+            }
+            let ids = rows.map(\.song.id)
+            if ids != (playlist.entry ?? []).map(\.id) {
+                // createPlaylist with an id replaces the songs, in this order.
+                let items = [URLQueryItem(name: "playlistId", value: playlist.id)] + ids.map { URLQueryItem(name: "songId", value: $0) }
+                _ = try await api.subsonic(EmptyBody.self, "createPlaylist", items: items)
+            }
+            Haptics.success()
+            saved()
+            dismiss()
+        } catch {
+            Toast.show(error.localizedDescription)
+        }
     }
 }

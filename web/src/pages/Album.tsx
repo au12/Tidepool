@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router';
 import { Radio } from 'lucide-react';
 import type { Me } from '@tidepool/shared';
 import { DetailHero } from '../components/DetailHero';
+import { AlbumSourceSwitch } from '../components/AlbumSource';
 import { GetButton } from '../components/GetButton';
 import { PlayButton } from '../components/PlayButton';
 import { AlbumTile, Rail } from '../components/Tiles';
@@ -37,6 +38,7 @@ export function Album({ me }: { me: Me }) {
       <DetailHero
         image={album.cover}
         color={album.color}
+        corner={<AlbumSourceSwitch current="tidal" libraryId={lib?.state !== 'none' ? lib?.navidromeId : null} tidalId={album.id} />}
         kicker={
           <span className="inline-flex flex-wrap items-center justify-center gap-2 md:justify-start">
             <span>{albumKind(album.type)}</span>
