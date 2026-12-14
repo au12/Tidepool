@@ -74,10 +74,13 @@ final class AppSession {
     /// Saves a server-side preference (autoplay, share listening).
     func setPref(_ patch: Me.Prefs) async {
         struct Body: Encodable { var autoplay: Bool?; var shareListening: Bool? }
-        var m = me
-        if let a = patch.autoplay { m?.prefs = (m?.prefs ?? Me.Prefs()); m?.prefs?.autoplay = a }
-        if let s = patch.shareListening { m?.prefs = (m?.prefs ?? Me.Prefs()); m?.prefs?.shareListening = s }
-        me = m
+        if var m = me {
+            var prefs = m.prefs ?? Me.Prefs()
+            if let a = patch.autoplay { prefs.autoplay = a }
+            if let s = patch.shareListening { prefs.shareListening = s }
+            m.prefs = prefs
+            me = m
+        }
         if let m, let d = try? JSONEncoder().encode(m) { UserDefaults.standard.set(d, forKey: "me") }
         do { try await api.call("/api/me/prefs", method: "PATCH", body: Body(autoplay: patch.autoplay, shareListening: patch.shareListening)) } catch {
             Toast.show(error.localizedDescription)
