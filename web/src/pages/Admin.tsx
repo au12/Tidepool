@@ -146,8 +146,6 @@ const GROUPS: { title: string; note?: string; fields: Field[] }[] = [
     fields: [
       { key: 'publicUrl', label: 'Public address', hint: 'The https address people open, e.g. https://tidepool.example.com. Needed for passkeys.' },
       { key: 'navidromeUrl', label: 'Navidrome address' },
-      { key: 'navidromePublicUrl', label: 'Navidrome public address', hint: 'Used for the Listen buttons.' },
-      { key: 'listenUrlTemplate', label: 'Listen link template', hint: 'Optional, e.g. https://music.example.com/app/#/album/{albumId}/show' },
       { key: 'navidromeServiceUser', label: 'Navidrome service user', hint: 'A Navidrome admin account that can see every library. Tidepool uses it to read the whole library and start scans. Otherwise the last Navidrome admin who signed in to Tidepool is used.' },
       { key: 'navidromeServicePassword', label: 'Service user password', type: 'secret' },
       { key: 'triggerScan', label: 'Ask Navidrome to scan after downloads', type: 'bool' },

@@ -23,6 +23,21 @@ function Group({ title, children, note }: { title: string; children: ReactNode; 
   );
 }
 
+const THEME_CHOICES: { value: UserPrefs['theme']; label: string; note: string; bg: string; swatch: string[] }[] = [
+  { value: 'system', label: 'Match my device', note: 'Samurai or Steel', bg: 'linear-gradient(135deg, #0a1744 50%, #f3f5f8 50%)', swatch: ['#9fd2ff', '#1d47c8'] },
+  { value: 'samurai', label: 'Samurai', note: 'Cobalt and lume', bg: 'radial-gradient(120% 140% at 15% 0%, #3f6cf5 0%, #1534b8 45%, #0a1b6b 100%)', swatch: ['#e6fbef', '#9fd2ff'] },
+  { value: 'midnight', label: 'Midnight', note: 'Near-black', bg: '#0d0e11', swatch: ['#a6f0cd', '#22252c'] },
+  { value: 'steel', label: 'Steel', note: 'Light', bg: '#f3f5f8', swatch: ['#1d47c8', '#0d1b3e'] },
+  { value: 'classic', label: 'Tidepool classic', note: 'The original teal', bg: '#06222b', swatch: ['#86ebd4', '#ff7a70'] },
+];
+
+const STREAM_CHOICES: { value: UserPrefs['streamQuality']; label: string }[] = [
+  { value: 'original', label: 'Original' },
+  { value: '320', label: 'MP3 320' },
+  { value: '192', label: 'MP3 192' },
+  { value: '128', label: 'MP3 128' },
+];
+
 function Choice<T extends string>({ label, description, value, options, onChange }: { label: string; description?: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
   return (
     <div className="py-3">
@@ -400,17 +415,66 @@ export function Settings({ me }: { me: Me }) {
       <Security me={me} />
 
       <Group title="Appearance">
+        <div className="py-3">
+          <p className="font-semibold">Theme</p>
+          <p className="mt-0.5 text-sm text-ink-2">Just for you, on every device you sign in on.</p>
+          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
+            {THEME_CHOICES.map((t) => (
+              <button
+                key={t.value}
+                type="button"
+                onClick={() => set({ theme: t.value })}
+                aria-pressed={prefs.theme === t.value}
+                className={`overflow-hidden rounded-2xl text-left ring-2 transition ${prefs.theme === t.value ? 'ring-glass' : 'ring-line hover:ring-line-strong'}`}
+              >
+                <span className="flex h-16 items-end gap-1.5 p-2.5" style={{ background: t.bg }}>
+                  {t.swatch.map((c) => (
+                    <span key={c} className="h-5 w-5 rounded-full ring-1 ring-black/10" style={{ background: c }} />
+                  ))}
+                </span>
+                <span className="block bg-surface-2 px-3 py-2">
+                  <span className="block text-sm font-bold">{t.label}</span>
+                  <span className="block text-xs text-ink-2">{t.note}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <Switch checked={prefs.reduceMotion} onChange={(v) => set({ reduceMotion: v })} label="Reduce motion" description="Turns off ripples, swipes and other animation." />
+      </Group>
+
+      <Group title="Playback">
         <Choice
-          label="Theme"
-          value={prefs.theme}
-          onChange={(v) => set({ theme: v })}
+          label="Streaming quality on Wi-Fi"
+          description="Original plays the file as it is in your library. The others convert to MP3 on the way, which saves data."
+          value={prefs.streamQuality}
+          onChange={(v) => set({ streamQuality: v })}
+          options={STREAM_CHOICES}
+        />
+        <Choice
+          label="Streaming quality on mobile data"
+          description="Used when your browser says you’re on mobile data (Android). iPhones don’t say, so they use the Wi-Fi setting."
+          value={prefs.streamQualityCellular}
+          onChange={(v) => set({ streamQualityCellular: v })}
+          options={STREAM_CHOICES}
+        />
+        <Choice
+          label="Volume leveling (ReplayGain)"
+          description="Evens out loud and quiet songs using the levels in your files. iPhones keep volume on the hardware buttons, so this works on computers and Android."
+          value={prefs.replayGain}
+          onChange={(v) => set({ replayGain: v })}
           options={[
-            { value: 'system', label: 'Match my phone' },
-            { value: 'dark', label: 'Dark' },
-            { value: 'light', label: 'Light' },
+            { value: 'off', label: 'Off' },
+            { value: 'track', label: 'By song' },
+            { value: 'album', label: 'By album' },
           ]}
         />
-        <Switch checked={prefs.reduceMotion} onChange={(v) => set({ reduceMotion: v })} label="Reduce motion" description="Turns off ripples, swipes and other animation." />
+        <Switch
+          checked={prefs.scrobble}
+          onChange={(v) => set({ scrobble: v })}
+          label="Count my plays"
+          description="Tells Navidrome what you played, for Recently played, Most played and any Last.fm or ListenBrainz link set up there."
+        />
       </Group>
 
       <Group title="Share songs from other apps">

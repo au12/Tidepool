@@ -41,7 +41,7 @@ import app.tidepool.android.TidepoolApp
 import app.tidepool.android.core.Api
 import app.tidepool.android.core.ApiException
 import app.tidepool.android.core.LoginResponse
-import app.tidepool.android.ui.components.Starfish
+import app.tidepool.android.ui.components.TidepoolMark
 import app.tidepool.android.ui.theme.Pool
 import app.tidepool.android.ui.theme.PoolBackground
 import kotlinx.coroutines.launch
@@ -108,7 +108,7 @@ fun LoginScreen() {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Spacer(Modifier.height(60.dp))
-            Starfish(Modifier.size(72.dp))
+            TidepoolMark(Modifier.size(72.dp))
             Text("Tidepool", fontSize = 40.sp, fontWeight = FontWeight.ExtraBold, color = Pool.ink)
             Text(
                 if (mfaToken == null) "Sign in with your music account" else "Enter the 6-digit code from your authenticator app, or a recovery code.",

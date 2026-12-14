@@ -33,6 +33,9 @@ object Pool {
     val coralLight = Color(0xFFFF9A86)
     val coralDeep = Color(0xFFFF6458)
     val sand = Color(0xFFF3D9A6)
+    /** Lume white and the navy ink on it, from the app icon. */
+    val lume = Color(0xFFEEF8F1)
+    val lumeInk = Color(0xFF081466)
     val art = Color(0xFF2C6E7A)
 
     /** Keep art colors in a band that reads well against Deep Pool. */

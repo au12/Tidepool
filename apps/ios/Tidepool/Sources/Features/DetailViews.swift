@@ -87,7 +87,7 @@ struct AlbumView: View {
                             favorites.toggle(albumID, kind: .album)
                         }
                         CircleIcon(systemImage: "shuffle") { player.play(songs, shuffle: true, context: album?.name) }
-                        StarfishPlayButton(isPlaying: isPlayingThis, size: 76) {
+                        BigPlayButton(isPlaying: isPlayingThis, size: 76) {
                             if isPlayingThis { player.togglePlayPause() } else { player.play(songs, context: album?.name) }
                         }
                         TideDownloadButton(progress: downloads.groupProgress(album?.song ?? []), size: 44) { toggleDownload() }
@@ -182,7 +182,7 @@ struct PlaylistView: View {
                 DetailHeader(art: source, title: playlist?.name ?? "", subtitle: playlist?.owner, meta: meta) {
                     HStack(spacing: 18) {
                         CircleIcon(systemImage: "shuffle") { player.play(songs, shuffle: true, context: playlist?.name) }
-                        StarfishPlayButton(isPlaying: player.isPlaying && player.contextTitle == playlist?.name, size: 76) {
+                        BigPlayButton(isPlaying: player.isPlaying && player.contextTitle == playlist?.name, size: 76) {
                             if player.isPlaying && player.contextTitle == playlist?.name { player.togglePlayPause() } else { player.play(songs, context: playlist?.name) }
                         }
                         TideDownloadButton(progress: downloads.groupProgress(playlist?.entry ?? []), size: 44) { toggleDownload() }
@@ -244,7 +244,7 @@ struct ArtistView: View {
                         CircleIcon(systemImage: favorites.contains(artistID) ? "heart.fill" : "heart", tint: favorites.contains(artistID) ? Theme.coral : Theme.ink) {
                             favorites.toggle(artistID, kind: .artist)
                         }
-                        StarfishPlayButton(isPlaying: false, size: 76) { playAll(shuffle: false) }
+                        BigPlayButton(isPlaying: false, size: 76) { playAll(shuffle: false) }
                         CircleIcon(systemImage: "shuffle") { playAll(shuffle: true) }
                     }
                 }

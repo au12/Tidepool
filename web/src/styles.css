@@ -1,22 +1,112 @@
 @import 'tailwindcss';
 
 /* ------------------------------------------------------------------ tokens
-   Deep Pool / Rock Shelf / Kelp / Foam / Wet Slate + Sea Glass, Coral, Sand.
+   Four themes, picked per person in Settings. "System" pairs Samurai (dark) with Steel (light).
+   Token names predate the themes: glass = accent, coral = love/alert, sand = waiting.
    Album art supplies everything else via --art (set per page/player). */
 
 :root,
-[data-theme='dark'] {
+[data-theme='samurai'] {
+  /* Deep cobalt dial, lume-white markers, steel. */
+  --bg: #0a1744;
+  --bg-deep: #071033;
+  --surface: #14245e;
+  --surface-2: #1c3077;
+  --side: #08123a;
+  --player: #061032;
+  --line: rgb(160 190 255 / 0.14);
+  --line-strong: rgb(160 190 255 / 0.26);
+  --ink: #eef3ff;
+  --ink-2: #b4c2e8;
+  --ink-3: #8b9ac8;
+  --glass: #9fd2ff;
+  --glass-ink: #061233;
+  --lume: #e6fbef;
+  --lume-ink: #0a1744;
+  --coral: #ff8a7a;
+  --coral-ink: #2b0705;
+  --sand: #f3d9a6;
+  --sand-ink: #2e2205;
+  --scrim: rgb(5 12 40 / 0.72);
+  --tab: rgb(8 18 58 / 0.94);
+  --art: #2a4fbf;
+  --hero: radial-gradient(120% 140% at 15% 0%, #3f6cf5 0%, #1534b8 45%, #0a1b6b 100%);
+  color-scheme: dark;
+}
+
+[data-theme='midnight'] {
+  /* Near-black with a lume-green accent. Easy on OLED screens at night. */
+  --bg: #0d0e11;
+  --bg-deep: #08090b;
+  --surface: #181a1f;
+  --surface-2: #22252c;
+  --side: #09090b;
+  --player: #111216;
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: rgb(255 255 255 / 0.16);
+  --ink: #f2f3f5;
+  --ink-2: #a8acb5;
+  --ink-3: #80858f;
+  --glass: #a6f0cd;
+  --glass-ink: #07140e;
+  --lume: #a6f0cd;
+  --lume-ink: #07140e;
+  --coral: #ff7a70;
+  --coral-ink: #2b0705;
+  --sand: #f3d9a6;
+  --sand-ink: #2e2205;
+  --scrim: rgb(8 9 11 / 0.75);
+  --tab: rgb(13 14 17 / 0.94);
+  --art: #3a3f4a;
+  --hero: radial-gradient(120% 140% at 15% 0%, #313745 0%, #1a1d24 50%, #101115 100%);
+  color-scheme: dark;
+}
+
+[data-theme='steel'] {
+  /* Light: brushed steel and cobalt. */
+  --bg: #f3f5f8;
+  --bg-deep: #e9edf3;
+  --surface: #ffffff;
+  --surface-2: #eef1f6;
+  --side: #e9edf3;
+  --player: #ffffff;
+  --line: rgb(15 30 70 / 0.1);
+  --line-strong: rgb(15 30 70 / 0.18);
+  --ink: #0d1b3e;
+  --ink-2: #45537a;
+  --ink-3: #5f6b88;
+  --glass: #1d47c8;
+  --glass-ink: #ffffff;
+  --lume: #ffffff;
+  --lume-ink: #0d1b3e;
+  --coral: #d43f35;
+  --coral-ink: #ffffff;
+  --sand: #9a6b14;
+  --sand-ink: #ffffff;
+  --scrim: rgb(243 245 248 / 0.78);
+  --tab: rgb(255 255 255 / 0.94);
+  --art: #3f6cf5;
+  --hero: radial-gradient(120% 140% at 15% 0%, #3f6cf5 0%, #1534b8 45%, #0a1b6b 100%);
+  color-scheme: light;
+}
+
+[data-theme='classic'] {
+  /* The original Tidepool teal. */
   --bg: #06222b;
   --bg-deep: #041a21;
   --surface: #0d3340;
   --surface-2: #133f4d;
+  --side: #052029;
+  --player: #041a21;
   --line: rgb(134 235 212 / 0.12);
   --line-strong: rgb(134 235 212 / 0.22);
   --ink: #ecf8f5;
   --ink-2: #93b8b8;
-  --ink-3: #6b9194;
+  --ink-3: #6f979a;
   --glass: #86ebd4;
   --glass-ink: #04211c;
+  --lume: #86ebd4;
+  --lume-ink: #04211c;
   --coral: #ff7a70;
   --coral-ink: #2b0705;
   --sand: #f3d9a6;
@@ -24,28 +114,8 @@
   --scrim: rgb(4 26 33 / 0.72);
   --tab: rgb(6 34 43 / 0.94);
   --art: #2c6e7a;
+  --hero: radial-gradient(120% 140% at 15% 0%, #2c8a8a 0%, #0f4a55 50%, #08303a 100%);
   color-scheme: dark;
-}
-
-[data-theme='light'] {
-  --bg: #eef6f3;
-  --bg-deep: #e2efeb;
-  --surface: #ffffff;
-  --surface-2: #f4faf8;
-  --line: rgb(11 42 51 / 0.1);
-  --line-strong: rgb(11 42 51 / 0.18);
-  --ink: #0b2a33;
-  --ink-2: #4f6f74;
-  --ink-3: #78959a;
-  --glass: #0e8f7a;
-  --glass-ink: #ffffff;
-  --coral: #e2554a;
-  --coral-ink: #ffffff;
-  --sand: #b7862c;
-  --sand-ink: #ffffff;
-  --scrim: rgb(238 246 243 / 0.78);
-  --tab: rgb(255 255 255 / 0.94);
-  color-scheme: light;
 }
 
 @theme inline {
@@ -64,6 +134,10 @@
   --color-coral-ink: var(--coral-ink);
   --color-sand: var(--sand);
   --color-sand-ink: var(--sand-ink);
+  --color-side: var(--side);
+  --color-player: var(--player);
+  --color-lume: var(--lume);
+  --color-lume-ink: var(--lume-ink);
   --color-art: var(--art);
   --font-display: 'Bricolage Grotesque Variable', ui-sans-serif, system-ui, sans-serif;
   --font-sans: 'Atkinson Hyperlegible Next Variable', ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -132,7 +206,7 @@ button {
 }
 
 ::selection {
-  background: rgb(134 235 212 / 0.35);
+  background: color-mix(in oklab, var(--glass) 35%, transparent);
 }
 
 img {
@@ -185,7 +259,7 @@ img {
     radial-gradient(120% 90% at 20% 0%, color-mix(in oklab, var(--art) 70%, transparent) 0%, transparent 62%),
     linear-gradient(180deg, color-mix(in oklab, var(--art) 38%, var(--bg)) 0%, var(--bg) 78%);
 }
-[data-theme='light'] .art-wash {
+[data-scheme='light'] .art-wash {
   background:
     radial-gradient(120% 90% at 20% 0%, color-mix(in oklab, var(--art) 38%, transparent) 0%, transparent 62%),
     linear-gradient(180deg, color-mix(in oklab, var(--art) 18%, var(--bg)) 0%, var(--bg) 78%);
@@ -195,6 +269,66 @@ img {
   box-shadow: 0 18px 48px -18px color-mix(in oklab, var(--art) 85%, black);
 }
 
+}
+
+/* The dial: fine diagonal lines like the Samurai's wave dial, over the theme's hero gradient. */
+.dial {
+  position: relative;
+  isolation: isolate;
+  background: var(--hero);
+  color: #fff;
+}
+.dial::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: repeating-linear-gradient(115deg, rgb(255 255 255 / 0.05) 0 2px, transparent 2px 10px);
+  pointer-events: none;
+}
+
+/* Thin, quiet scrollbars for the side panels. */
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+input[type='range'].slider {
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+input[type='range'].slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, currentColor var(--pct, 0%), color-mix(in oklab, currentColor 22%, transparent) var(--pct, 0%));
+}
+input[type='range'].slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, currentColor var(--pct, 0%), color-mix(in oklab, currentColor 22%, transparent) var(--pct, 0%));
+}
+input[type='range'].slider::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -4px;
+  height: 12px;
+  width: 12px;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+input[type='range'].slider:hover::-webkit-slider-thumb,
+input[type='range'].slider:focus-visible::-webkit-slider-thumb {
+  opacity: 1;
+}
+input[type='range'].slider::-moz-range-thumb {
+  height: 12px;
+  width: 12px;
+  border: 0;
+  border-radius: 9999px;
+  background: currentColor;
 }
 
 /* ------------------------------------------------------------------ the tide (signature) */

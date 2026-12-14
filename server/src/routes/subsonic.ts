@@ -3,11 +3,15 @@ import type { FastifyInstance } from 'fastify';
 import type { Ctx } from '../context.js';
 import { AppError, notFound, unauthorized } from '../lib/errors.js';
 import { requireUser } from '../security/guards.js';
+import { NavidromeAuthError } from '../integrations/navidrome.js';
 
 /**
- * Subsonic passthrough for the native apps. The app signs in to Tidepool once (with 2FA or a
- * passkey) and then talks Subsonic through here with its bearer token, so Navidrome can stay on
- * the home network and the app never holds the Navidrome password.
+ * Subsonic passthrough. The native apps sign in to Tidepool once (with 2FA or a passkey) and
+ * then talk Subsonic through here with their bearer token, so Navidrome can stay on the home
+ * network and no client ever holds the Navidrome password. The web player uses the same route
+ * with its session cookie: reads and media are GETs, and anything that changes state is a POST,
+ * so the usual CSRF check covers it. Every call runs as the signed-in person's own Navidrome
+ * account, so Navidrome's per-person library access applies as it does in any other client.
  */
 export const SUBSONIC_METHODS = new Set([
   'ping',
@@ -45,7 +49,13 @@ export const SUBSONIC_METHODS = new Set([
   'stream',
   'download',
   'getCoverArt',
+  'getMusicDirectory',
+  'getNowPlaying',
+  'getScanStatus',
 ]);
+
+/** Methods that change something. Browsers must POST these (with the CSRF token). */
+export const SUBSONIC_WRITES = new Set(['star', 'unstar', 'setRating', 'scrobble', 'createPlaylist', 'updatePlaylist', 'deletePlaylist', 'savePlayQueue']);
 
 /** Methods that return media rather than JSON. */
 const BINARY = new Set(['stream', 'download', 'getCoverArt']);
@@ -72,10 +82,10 @@ export function registerSubsonicRoutes(app: FastifyInstance, ctx: Ctx): void {
     { config: { rateLimit: { max: 3000, timeWindow: '1 minute' } } },
     async (req, reply) => {
       const auth = requireUser(req);
-      // Bearer only: these GETs can change state (star, scrobble), so cookies can't ride them.
-      if (auth.via !== 'bearer') throw unauthorized('This endpoint is for the Tidepool apps.');
       const method = req.params.method.replace(/\.view$/, '');
       if (!SUBSONIC_METHODS.has(method)) throw notFound('Unsupported Subsonic method.');
+      // A cookie rides any GET a page can trigger, so browsers only get reads here.
+      if (auth.via !== 'bearer' && SUBSONIC_WRITES.has(method)) throw unauthorized('Send this as a POST.');
       const creds = ctx.users.creds(auth.user);
       if (!creds) throw new AppError(401, 'navidrome_auth', 'Sign in again with your Navidrome password.');
 
@@ -105,4 +115,44 @@ export function registerSubsonicRoutes(app: FastifyInstance, ctx: Ctx): void {
       return reply.send(Readable.fromWeb(upstream.body as import('node:stream/web').ReadableStream));
     },
   );
+
+  /** State-changing calls from the web player: JSON body of Subsonic params, CSRF-checked like every POST. */
+  app.post<{ Params: { method: string } }>(
+    '/api/subsonic/:method',
+    { config: { rateLimit: { max: 600, timeWindow: '1 minute' } } },
+    async (req) => {
+      const auth = requireUser(req);
+      const method = req.params.method;
+      if (!SUBSONIC_WRITES.has(method)) throw notFound('Unsupported Subsonic method.');
+      const creds = ctx.users.creds(auth.user);
+      if (!creds) throw new AppError(401, 'navidrome_auth', 'Sign in again with your Navidrome password.');
+      const params = subsonicBody(req.body);
+      try {
+        const r = await ctx.navidrome.call(creds, method, params);
+        return { 'subsonic-response': r };
+      } catch (err) {
+        if (err instanceof NavidromeAuthError) {
+          ctx.users.markCredsInvalid(auth.user.id);
+          throw new AppError(401, 'navidrome_auth', 'Sign in again with your Navidrome password.');
+        }
+        throw err;
+      }
+    },
+  );
+}
+
+/** Body of a POST: { id: "x", songId: ["a", "b"] }. Credentials and format are always ours. */
+export function subsonicBody(body: unknown): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {};
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return out;
+  for (const [k, v] of Object.entries(body as Record<string, unknown>)) {
+    if (STRIPPED.has(k) || k === 'v' || k === 'c' || !/^[A-Za-z]{1,40}$/.test(k)) continue;
+    if (Array.isArray(v)) {
+      const list = v.filter((x) => typeof x === 'string' || typeof x === 'number').slice(0, 5000).map((x) => String(x).slice(0, 200));
+      if (list.length) out[k] = list;
+    } else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+      out[k] = String(v).slice(0, 2000);
+    }
+  }
+  return out;
 }

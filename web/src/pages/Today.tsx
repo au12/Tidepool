@@ -83,7 +83,7 @@ function Hero({ me, finds, warming }: { me: Me; finds: { track: Track; reason: P
 function OnItsWay({ items }: { items: DownloadRequest[] }) {
   if (!items.length) return null;
   return (
-    <Section title="On its way" action={<Link to="/library" className="text-sm font-semibold text-glass">See all</Link>}>
+    <Section title="On its way" action={<Link to="/downloads" className="text-sm font-semibold text-glass">See all</Link>}>
       <div className="grid gap-2 sm:grid-cols-2">
         {items.slice(0, 4).map((r) => {
           const pct = r.progress?.total ? Math.round((r.progress.current / r.progress.total) * 100) : r.status === 'importing' || r.status === 'processing' ? 100 : 6;

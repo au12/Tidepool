@@ -49,7 +49,7 @@ import app.tidepool.android.ui.components.Artwork
 import app.tidepool.android.ui.components.Badge
 import app.tidepool.android.ui.components.CircleIcon
 import app.tidepool.android.ui.components.SongRow
-import app.tidepool.android.ui.components.StarfishPlayButton
+import app.tidepool.android.ui.components.BigPlayButton
 import app.tidepool.android.ui.components.StateBox
 import app.tidepool.android.ui.components.TideDownloadButton
 import app.tidepool.android.ui.components.formatLong
@@ -124,7 +124,7 @@ fun AlbumScreen(albumId: String) {
                             val fav = albumId in favs
                             CircleIcon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (fav) Pool.coral else Pool.ink, "Favorite") { app.favorites.toggle(albumId, Favorites.Kind.ALBUM) }
                             CircleIcon(Icons.Rounded.Shuffle, description = "Shuffle") { PlayerConnection.play(songs, shuffle = true, context = name) }
-                            StarfishPlayButton(isThis, 76.dp) { if (isThis) PlayerConnection.toggle() else PlayerConnection.play(songs, context = name) }
+                            BigPlayButton(isThis, 76.dp) { if (isThis) PlayerConnection.toggle() else PlayerConnection.play(songs, context = name) }
                             TideDownloadButton(group, 46.dp) {
                                 val s = album?.song ?: return@TideDownloadButton
                                 if (group == 1f) { app.downloads.removeAlbum(albumId); Toasts.show("Removed download") }
@@ -171,7 +171,7 @@ fun PlaylistScreen(playlistId: String) {
                     DetailHeader(art, p?.name ?: "", p?.owner, meta = p?.let { "${it.songCount ?: songs.size} songs" + (it.duration?.let { d -> " · ${formatLong(d)}" } ?: "") }) {
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             CircleIcon(Icons.Rounded.Shuffle, description = "Shuffle") { PlayerConnection.play(songs, shuffle = true, context = p?.name) }
-                            StarfishPlayButton(isThis, 76.dp) { if (isThis) PlayerConnection.toggle() else PlayerConnection.play(songs, context = p?.name) }
+                            BigPlayButton(isThis, 76.dp) { if (isThis) PlayerConnection.toggle() else PlayerConnection.play(songs, context = p?.name) }
                             TideDownloadButton(group, 46.dp) {
                                 val pl = p ?: return@TideDownloadButton
                                 if (group == 1f && collections.containsKey(pl.id)) { app.downloads.removeCollection(pl.id); Toasts.show("Removed download") }
@@ -218,7 +218,7 @@ fun ArtistScreen(artistId: String) {
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             val fav = artistId in favs
                             CircleIcon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (fav) Pool.coral else Pool.ink, "Favorite") { app.favorites.toggle(artistId, Favorites.Kind.ARTIST) }
-                            StarfishPlayButton(false, 76.dp) { playAll(false) }
+                            BigPlayButton(false, 76.dp) { playAll(false) }
                             CircleIcon(Icons.Rounded.Shuffle, description = "Shuffle") { playAll(true) }
                         }
                     }

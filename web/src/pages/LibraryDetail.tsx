@@ -1,0 +1,351 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { Download, Globe, Heart, ListEnd, ListMusic, ListPlus, Lock, Pencil, Radio, Trash2 } from 'lucide-react';
+import { DetailHero } from '../components/DetailHero';
+import { AlbumCard, ArtistCard, CardGrid, PlayShuffle } from '../components/LibraryCards';
+import { moveExtras, PlaylistPicker, SongList, Stars } from '../components/Songs';
+import { Button, Chip, Empty, ErrorNote, IconButton, Section, Sheet, Spinner, Switch, TextField } from '../components/ui';
+import {
+  albumArtist,
+  artistTracks,
+  downloadUrl,
+  qualityLabel,
+  similarSongs,
+  songsToTracks,
+  useArtistInfo,
+  useNdAlbum,
+  useNdArtist,
+  useNdPlaylist,
+  usePlaylistActions,
+  useRate,
+  useStar,
+  useTopSongs,
+} from '../lib/subsonic';
+import { longDuration, plural } from '../lib/format';
+import { errorMessage } from '../lib/api';
+import { useMe } from '../lib/hooks';
+import { playFrom, usePlayer } from '../state/player';
+import { toast } from '../state/toast';
+
+function HeroSkeleton() {
+  return (
+    <div className="flex flex-col items-center gap-6 pt-12 md:flex-row md:items-end">
+      <div className="skeleton aspect-square w-[min(72vw,17rem)] rounded-[1.1rem] md:w-60" />
+      <div className="w-full max-w-md space-y-3">
+        <div className="skeleton h-10 w-3/4 rounded-xl" />
+        <div className="skeleton h-5 w-1/2 rounded-lg" />
+      </div>
+    </div>
+  );
+}
+
+function FavButton({ kind, id, starred }: { kind: 'album' | 'artist'; id: string; starred: boolean }) {
+  const star = useStar();
+  const [on, setOn] = useState(starred);
+  useEffect(() => setOn(starred), [starred]);
+  return (
+    <IconButton
+      label={on ? 'Remove from Favorites' : 'Add to Favorites'}
+      onClick={() => {
+        star.mutate({ kind, id, on: !on });
+        setOn(!on);
+      }}
+      className={`h-11 w-11 bg-surface-2/70 ${on ? 'text-coral' : ''}`}
+    >
+      <Heart className="h-5 w-5" fill={on ? 'currentColor' : 'none'} />
+    </IconButton>
+  );
+}
+
+/* ------------------------------------------------------------------ album */
+
+export function NdAlbumPage() {
+  const { id = '' } = useParams();
+  const q = useNdAlbum(id);
+  const rate = useRate();
+  const [picker, setPicker] = useState(false);
+  const [rating, setRating] = useState(0);
+  const tracks = useMemo(() => songsToTracks(q.data?.song), [q.data]);
+  useEffect(() => setRating(q.data?.userRating ?? 0), [q.data?.userRating]);
+  if (q.isLoading) return <HeroSkeleton />;
+  if (q.isError || !q.data) return <ErrorNote error={q.error} retry={() => void q.refetch()} />;
+  const a = q.data;
+  const quality = qualityLabel(tracks[0]);
+  const genres = a.genres?.map((g) => g.name) ?? (a.genre ? [a.genre] : []);
+  const p = usePlayer.getState;
+  return (
+    <div>
+      <DetailHero
+        image={a.coverArt ? `nd:${a.coverArt}` : null}
+        kicker={
+          <span className="inline-flex flex-wrap items-center justify-center gap-2 md:justify-start">
+            <span>Album</span>
+            {quality && <Chip tone="glass">{quality}</Chip>}
+            {genres.slice(0, 3).map((g) => (
+              <Link key={g} to={`/library/genre/${encodeURIComponent(g)}`}>
+                <Chip>{g}</Chip>
+              </Link>
+            ))}
+          </span>
+        }
+        title={a.name}
+        byline={
+          a.artists?.length ? (
+            a.artists.map((x, i) => (
+              <span key={x.id}>
+                {i > 0 && ', '}
+                <Link to={`/library/artist/${x.id}`} className="hover:underline">
+                  {x.name}
+                </Link>
+              </span>
+            ))
+          ) : a.artistId ? (
+            <Link to={`/library/artist/${a.artistId}`} className="hover:underline">
+              {albumArtist(a)}
+            </Link>
+          ) : (
+            albumArtist(a)
+          )
+        }
+        meta={
+          <span className="inline-flex flex-wrap items-center justify-center gap-x-2 md:justify-start">
+            {[a.year, plural(a.songCount ?? tracks.length, 'song'), longDuration(a.duration), a.playCount ? `played ${plural(a.playCount, 'time')}` : null].filter(Boolean).join(' · ')}
+            <Stars
+              size="sm"
+              value={rating}
+              onChange={(v) => {
+                setRating(v);
+                rate.mutate({ id: a.id, rating: v });
+              }}
+            />
+          </span>
+        }
+        actions={
+          <>
+            <PlayShuffle context={a.name} load={async () => tracks} />
+            <FavButton kind="album" id={a.id} starred={!!a.starred} />
+            <IconButton label="Play next" onClick={() => { p().playNext(tracks); toast.success('Plays next'); }} className="h-11 w-11 bg-surface-2/70">
+              <ListPlus className="h-5 w-5" />
+            </IconButton>
+            <IconButton label="Add to queue" onClick={() => { p().addToQueue(tracks); toast.success('Added to the queue'); }} className="h-11 w-11 bg-surface-2/70">
+              <ListEnd className="h-5 w-5" />
+            </IconButton>
+            <IconButton label="Add to a playlist" onClick={() => setPicker(true)} className="h-11 w-11 bg-surface-2/70">
+              <ListMusic className="h-5 w-5" />
+            </IconButton>
+            <a href={downloadUrl(a.id)} download aria-label="Download the album" title="Download the album" className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-surface-2/70 text-ink-2 hover:text-ink">
+              <Download className="h-5 w-5" />
+            </a>
+          </>
+        }
+      />
+      <div className="mt-4">
+        <SongList tracks={tracks} context={a.name} numbered discs />
+      </div>
+      {a.recordLabels?.[0] && <p className="mt-6 text-sm text-ink-3">{a.recordLabels.map((l) => l.name).join(', ')}</p>}
+      <PlaylistPicker songIds={tracks.map((t) => t.nd!.songId)} open={picker} onClose={() => setPicker(false)} />
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ artist */
+
+export function NdArtistPage() {
+  const { id = '' } = useParams();
+  const q = useNdArtist(id);
+  const info = useArtistInfo(id);
+  const top = useTopSongs(q.data?.name);
+  const [bioOpen, setBioOpen] = useState(false);
+  if (q.isLoading) return <HeroSkeleton />;
+  if (q.isError || !q.data) return <ErrorNote error={q.error} retry={() => void q.refetch()} />;
+  const a = q.data;
+  const albums = [...(a.album ?? [])].sort((x, y) => (y.year ?? 0) - (x.year ?? 0));
+  const bio = (info.data?.biography ?? '').replace(/<a [^>]*>.*?<\/a>\.?/gi, '').replace(/<[^>]+>/g, '').trim();
+  const similar = (info.data?.similarArtist ?? []).filter((s) => s.id);
+  return (
+    <div>
+      <DetailHero
+        image={a.coverArt ? `nd:${a.coverArt}` : `nd:ar-${a.id}`}
+        round
+        kicker="Artist"
+        title={a.name}
+        meta={plural(a.albumCount ?? albums.length, 'album')}
+        actions={
+          <>
+            <PlayShuffle context={a.name} load={() => artistTracks(a.id)} />
+            <Button
+              onClick={() => {
+                const seed = top.data?.[0];
+                const songId = seed?.nd?.songId;
+                if (!songId) return void playFrom(() => artistTracks(a.id), { context: `Radio: ${a.name}`, shuffle: true });
+                void playFrom(async () => [seed, ...(await similarSongs(songId, 60)).filter((t) => t.id !== seed.id)], { context: `Radio: ${a.name}` }).catch((err) => toast.error(errorMessage(err)));
+              }}
+            >
+              <Radio className="h-4 w-4" />
+              Radio
+            </Button>
+            <FavButton kind="artist" id={a.id} starred={!!a.starred} />
+          </>
+        }
+      >
+        {bio && (
+          <button type="button" onClick={() => setBioOpen(true)} className="mt-4 line-clamp-2 max-w-2xl text-left text-sm text-ink-2 hover:text-ink">
+            {bio}
+          </button>
+        )}
+      </DetailHero>
+      {!!top.data?.length && (
+        <Section title="Top songs">
+          <SongList tracks={top.data.slice(0, 10)} context={`${a.name}: top songs`} showAlbum />
+        </Section>
+      )}
+      <Section title="Albums">
+        <CardGrid>
+          {albums.map((al) => (
+            <AlbumCard key={al.id} album={al} sub={`${al.year ?? ''}${al.songCount ? `${al.year ? ' · ' : ''}${plural(al.songCount, 'song')}` : ''}`} />
+          ))}
+        </CardGrid>
+      </Section>
+      {similar.length > 0 && (
+        <Section title="In your library, if you like this">
+          <CardGrid round>
+            {similar.slice(0, 12).map((s) => (
+              <ArtistCard key={s.id} artist={s} />
+            ))}
+          </CardGrid>
+        </Section>
+      )}
+      <Sheet open={bioOpen} onClose={() => setBioOpen(false)} title={a.name} wide>
+        <p className="whitespace-pre-line text-ink-2">{bio}</p>
+      </Sheet>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ playlist */
+
+export function NdPlaylistPage() {
+  const { id = '' } = useParams();
+  const q = useNdPlaylist(id);
+  const me = useMe().data;
+  const actions = usePlaylistActions();
+  const navigate = useNavigate();
+  const [edit, setEdit] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [name, setName] = useState('');
+  const [comment, setComment] = useState('');
+  const [pub, setPub] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const tracks = useMemo(() => songsToTracks(q.data?.entry), [q.data]);
+  if (q.isLoading) return <HeroSkeleton />;
+  if (q.isError || !q.data) return <ErrorNote error={q.error} retry={() => void q.refetch()} />;
+  const pl = q.data;
+  const mine = !pl.owner || pl.owner === me?.username;
+  const ids = tracks.map((t) => t.nd!.songId);
+
+  const run = async (fn: () => Promise<void>, ok?: string) => {
+    try {
+      await fn();
+      if (ok) toast.success(ok);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+  const move = (from: number, to: number) => {
+    const next = [...ids];
+    const [x] = next.splice(from, 1);
+    next.splice(to, 0, x!);
+    void run(() => actions.setSongs(pl.id, next));
+  };
+  const openEdit = () => {
+    setName(pl.name);
+    setComment(pl.comment ?? '');
+    setPub(!!pl.public);
+    setEdit(true);
+  };
+  const save = async () => {
+    setBusy(true);
+    await run(() => actions.update(pl.id, { name: name.trim() || pl.name, comment, public: pub }), 'Saved');
+    setBusy(false);
+    setEdit(false);
+  };
+
+  return (
+    <div>
+      <DetailHero
+        image={pl.coverArt ? `nd:${pl.coverArt}` : null}
+        kicker={
+          <span className="inline-flex items-center gap-2">
+            Playlist
+            <Chip>{pl.public ? <><Globe className="h-3 w-3" /> Shared</> : <><Lock className="h-3 w-3" /> Private</>}</Chip>
+          </span>
+        }
+        title={pl.name}
+        byline={pl.owner && !mine ? `By ${pl.owner}` : undefined}
+        meta={[plural(pl.songCount ?? tracks.length, 'song'), longDuration(pl.duration)].filter(Boolean).join(' · ')}
+        actions={
+          <>
+            <PlayShuffle context={pl.name} load={async () => tracks} />
+            {mine && (
+              <>
+                <IconButton label="Edit details" onClick={openEdit} className="h-11 w-11 bg-surface-2/70">
+                  <Pencil className="h-5 w-5" />
+                </IconButton>
+                <IconButton label="Delete playlist" onClick={() => setConfirmDelete(true)} className="h-11 w-11 bg-surface-2/70 hover:text-coral">
+                  <Trash2 className="h-5 w-5" />
+                </IconButton>
+              </>
+            )}
+          </>
+        }
+      >
+        {pl.comment && <p className="mt-3 max-w-2xl text-sm text-ink-2">{pl.comment}</p>}
+      </DetailHero>
+      <div className="mt-4">
+        <SongList
+          tracks={tracks}
+          context={pl.name}
+          showAlbum
+          extra={mine ? (_t, i) => moveExtras(i, tracks.length, move, () => void run(() => actions.removeAt(pl.id, [i]), 'Removed')) : undefined}
+          empty={<Empty title="This playlist is empty">Add songs from any song’s menu, or from an album page.</Empty>}
+        />
+      </div>
+      <Sheet open={edit} onClose={() => setEdit(false)} title="Edit playlist">
+        <form
+          className="grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
+          <TextField label="Description" value={comment} onChange={(e) => setComment(e.target.value)} maxLength={500} />
+          <Switch checked={pub} onChange={setPub} label="Share with everyone on this Navidrome" description="Others can see and play it. Only you can change it." />
+          <Button type="submit" variant="primary" loading={busy}>
+            Save
+          </Button>
+        </form>
+      </Sheet>
+      <Sheet open={confirmDelete} onClose={() => setConfirmDelete(false)} title={`Delete ${pl.name}?`}>
+        <p className="text-ink-2">The playlist goes away for good. The songs stay in your library.</p>
+        <div className="mt-5 flex gap-2">
+          <Button
+            variant="coral"
+            onClick={() =>
+              void run(async () => {
+                await actions.remove(pl.id);
+                navigate('/library/playlists');
+              }, 'Playlist deleted')
+            }
+          >
+            Delete
+          </Button>
+          <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
+            Keep it
+          </Button>
+        </div>
+      </Sheet>
+      {busy && <Spinner className="fixed right-6 bottom-32" />}
+    </div>
+  );
+}

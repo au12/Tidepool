@@ -14,7 +14,11 @@ const prefsPatch = z
     downloadOnLove: z.boolean(),
     previewQuality: z.enum(['auto', 'data-saver', 'high', 'lossless']),
     skipIntro: z.boolean(),
-    theme: z.enum(['system', 'dark', 'light']),
+    theme: z.enum(['system', 'samurai', 'midnight', 'steel', 'classic']),
+    streamQuality: z.enum(['original', '320', '192', '128']),
+    streamQualityCellular: z.enum(['original', '320', '192', '128']),
+    replayGain: z.enum(['off', 'track', 'album']),
+    scrobble: z.boolean(),
     reduceMotion: z.boolean(),
     listenbrainzUser: z
       .string()
@@ -123,6 +127,10 @@ export class UserService {
 
   prefs(user: UserRow): UserPrefs {
     const stored = parseJson<Partial<UserPrefs>>(user.prefs, {});
+    // Themes before 0.2 were just dark/light.
+    const legacy = stored.theme as string | undefined;
+    if (legacy === 'dark') stored.theme = 'samurai';
+    else if (legacy === 'light') stored.theme = 'steel';
     return { ...DEFAULT_PREFS, ...stored, notify: { ...DEFAULT_PREFS.notify, ...(stored.notify ?? {}) } };
   }
 

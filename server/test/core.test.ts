@@ -274,6 +274,17 @@ describe('subsonic passthrough', () => {
     expect(SUBSONIC_METHODS.has('createUser')).toBe(false);
     expect(SUBSONIC_METHODS.has('startScan')).toBe(false);
   });
+
+  it('treats state changes as writes and cleans POST bodies', async () => {
+    const { SUBSONIC_WRITES, SUBSONIC_METHODS, subsonicBody } = await import('../src/routes/subsonic.js');
+    for (const m of ['star', 'scrobble', 'createPlaylist', 'savePlayQueue']) expect(SUBSONIC_WRITES.has(m)).toBe(true);
+    for (const m of ['getAlbum', 'stream', 'getCoverArt']) expect(SUBSONIC_WRITES.has(m)).toBe(false);
+    for (const m of SUBSONIC_WRITES) expect(SUBSONIC_METHODS.has(m)).toBe(true);
+    const b = subsonicBody({ id: 'x', songId: ['a', 2, { no: 1 }], u: 'evil', t: 't', f: 'xml', 'bad key': 'z', public: true });
+    expect(b).toEqual({ id: 'x', songId: ['a', '2'], public: 'true' });
+    expect(subsonicBody(null)).toEqual({});
+    expect(subsonicBody(['a'])).toEqual({});
+  });
 });
 
 describe('adding a Tidal playlist to a Navidrome playlist', () => {
