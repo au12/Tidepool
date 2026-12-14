@@ -5,6 +5,7 @@ struct HomeView: View {
     @Environment(Player.self) private var player
     @Environment(Downloads.self) private var downloads
     @Environment(NetworkMonitor.self) private var net
+    @Environment(AppSettings.self) private var settings
 
     @State private var recent: [Album] = []
     @State private var newest: [Album] = []
@@ -28,12 +29,16 @@ struct HomeView: View {
                 if net.offline {
                     if !downloads.albums.isEmpty { downloadedRail }
                 } else {
-                    rail("Jump back in", recent, type: "recent")
-                    rail("Recently added", newest, type: "newest")
-                    if !playlists.isEmpty { playlistRail }
-                    rail("Most played", frequent, type: "frequent")
-                    rail("Rediscover", rediscover, type: "random")
-                    if !downloads.albums.isEmpty { downloadedRail }
+                    ForEach(settings.homeOrder.compactMap(HomeSection.init(rawValue:)).filter { !settings.homeHidden.contains($0.rawValue) }) { section in
+                        switch section {
+                        case .recent: rail(section.title, recent, type: "recent")
+                        case .newest: rail(section.title, newest, type: "newest")
+                        case .playlists: if !playlists.isEmpty { playlistRail }
+                        case .frequent: rail(section.title, frequent, type: "frequent")
+                        case .random: rail(section.title, rediscover, type: "random")
+                        case .downloaded: if !downloads.albums.isEmpty { downloadedRail }
+                        }
+                    }
                 }
             }
             .padding(.vertical, 12)

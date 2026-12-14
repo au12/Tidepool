@@ -14,6 +14,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -89,9 +93,45 @@ fun SongRow(
     val favs by TidepoolApp.instance.favorites.ids.collectAsState()
     val isCurrent = current?.id == song.id
     var menu by remember { mutableStateOf(false) }
+    // Swipe right: play next. Swipe left: add to queue. The row springs back either way.
+    val swipe = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val canSwipe = !selecting && !song.isRadio
+    Box(Modifier.fillMaxWidth()) {
+    if (swipe.value != 0f) {
+        val right = swipe.value > 0
+        Row(
+            Modifier.matchParentSize().background(Pool.glass.copy(alpha = (kotlin.math.abs(swipe.value) / 600f).coerceAtMost(0.35f))).padding(horizontal = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (right) Arrangement.Start else Arrangement.End,
+        ) {
+            Icon(if (right) Icons.AutoMirrored.Rounded.PlaylistPlay else Icons.AutoMirrored.Rounded.QueueMusic, null, tint = Pool.ink)
+            Spacer(Modifier.width(8.dp))
+            Text(if (right) "Play next" else "Add to queue", color = Pool.ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        }
+    }
     Row(
         Modifier
             .fillMaxWidth()
+            .offset { androidx.compose.ui.unit.IntOffset(swipe.value.toInt(), 0) }
+            .background(if (swipe.value != 0f) Pool.bg else Color.Transparent)
+            .pointerInput(canSwipe, song.id) {
+                if (!canSwipe) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        when {
+                            swipe.value > 200f -> { PlayerConnection.playNext(listOf(song)); haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
+                            swipe.value < -200f -> { PlayerConnection.append(listOf(song), announce = true); haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
+                        }
+                        scope.launch { swipe.animateTo(0f) }
+                    },
+                    onDragCancel = { scope.launch { swipe.animateTo(0f) } },
+                ) { change, dx ->
+                    change.consume()
+                    scope.launch { swipe.snapTo((swipe.value + dx).coerceIn(-320f, 320f)) }
+                }
+            }
             .combinedClickable(onClick = onClick, onLongClick = { if (onLongPress != null && !selecting) onLongPress() else if (!selecting) menu = true })
             .padding(start = 20.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -134,6 +174,7 @@ fun SongRow(
             }
         } else Spacer(Modifier.width(12.dp))
     }
+    }
 }
 
 @Composable
@@ -143,6 +184,7 @@ fun SongMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit) {
     val records by app.downloads.records.collectAsState()
     var pickPlaylist by remember { mutableStateOf(false) }
     var pickFamily by remember { mutableStateOf(false) }
+    var rate by remember { mutableStateOf(false) }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = Pool.surface2) {
         MenuItem("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { PlayerConnection.playNext(listOf(song)); onDismiss() }
         MenuItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { PlayerConnection.append(listOf(song), announce = true); onDismiss() }
@@ -156,6 +198,8 @@ fun SongMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit) {
             if (records[song.id] != null) MenuItem("Remove download", Icons.Rounded.Delete) { app.downloads.remove(listOf(song.id)); onDismiss() }
             else MenuItem("Download", Icons.Rounded.Download) { app.downloads.download(listOf(song)); onDismiss() }
             MenuItem("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { pickPlaylist = true; onDismiss() }
+            val stars = Ratings.rating(song)
+            MenuItem(if (stars > 0) "Rating: " + "★".repeat(stars) else "Rate", Icons.Rounded.Star) { rate = true; onDismiss() }
             MenuItem("Add to family playlist", Icons.Rounded.Groups) { pickFamily = true; onDismiss() }
             HorizontalDivider(color = Pool.line)
             song.albumId?.let { id -> MenuItem("Go to album", Icons.Rounded.Album) { Nav.go("album/$id"); onDismiss() } }
@@ -169,6 +213,42 @@ fun SongMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit) {
     }
     if (pickPlaylist) PlaylistPicker(listOf(song)) { pickPlaylist = false }
     if (pickFamily) FamilyPicker(listOf(song)) { pickFamily = false }
+    if (rate) RatingDialog(song) { rate = false }
+}
+
+/** Star ratings (Navidrome's own), remembered here so menus show the new value straight away. */
+object Ratings {
+    private val local = androidx.compose.runtime.mutableStateMapOf<String, Int>()
+    fun rating(song: Song): Int = local[song.id] ?: song.userRating ?: 0
+    fun set(song: Song, stars: Int) {
+        local[song.id] = stars
+        val app = TidepoolApp.instance
+        app.scope.launch {
+            if (app.library.setRating(song.id, stars)) Toasts.show(if (stars == 0) "Rating cleared" else "Rated " + "★".repeat(stars))
+            else Toasts.show("Couldn't save the rating.")
+        }
+    }
+}
+
+@Composable
+fun RatingDialog(song: Song, onDone: () -> Unit) {
+    val current = Ratings.rating(song)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("Rate “${song.title}”", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                (1..5).forEach { n ->
+                    IconButton(onClick = { Ratings.set(song, n); onDone() }) {
+                        Icon(Icons.Rounded.Star, "$n star${if (n == 1) "" else "s"}", tint = if (n <= current) Pool.sand else Pool.ink3, modifier = Modifier.size(32.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { if (current > 0) androidx.compose.material3.TextButton(onClick = { Ratings.set(song, 0); onDone() }) { Text("Clear", color = Pool.ink2) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDone) { Text("Cancel", color = Pool.ink2) } },
+        containerColor = Pool.surface, titleContentColor = Pool.ink,
+    )
 }
 
 @Composable

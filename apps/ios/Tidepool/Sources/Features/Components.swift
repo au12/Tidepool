@@ -117,6 +117,7 @@ struct SongMenuItems: View {
                 Button { downloads.download([song]) } label: { Label("Download", systemImage: "arrow.down.circle") }
             }
             Button { PlaylistActions.pick([song]) } label: { Label("Add to Playlist…", systemImage: "music.note.list") }
+            RatingMenu(song: song)
             Menu { FamilyPickerItems(songs: [song]) } label: { Label("Add to Family Playlist", systemImage: "person.2") }
             Divider()
             if let a = song.albumId { Button { router.go(.album(a)) } label: { Label("Go to Album", systemImage: "square.stack") } }

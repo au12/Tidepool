@@ -15,6 +15,8 @@ enum Route: Hashable {
     case settings
     case discoverAlbum(String)
     case discoverBrowse
+    case genres
+    case genre(String)
     case requests
     case radio
     case family
@@ -74,6 +76,8 @@ extension View {
             case .settings: SettingsView()
             case .discoverAlbum(let id): DiscoverAlbumView(albumID: id)
             case .discoverBrowse: DiscoverBrowseView()
+            case .genres: GenresView()
+            case .genre(let name): GenreView(name: name)
             case .requests: RequestsView()
             case .radio: RadioView()
             case .family: FamilyView()

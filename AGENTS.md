@@ -23,6 +23,12 @@
 - Equalizer: AutoEq profiles come through `/api/eq/autoeq` (index paths only). iPhone/Mac apply biquads in an `MTAudioProcessingTap` on each `AVPlayerItem`; Android uses an `AudioProcessor` in the ExoPlayer sink. The web has no EQ.
 - Voice: iPhone uses App Intents (App Shortcuts) plus `INPlayMediaIntent` (needs a signed build). Widgets share `group.com.au12.tidepool`; `PlaybackIntents.swift` and `WidgetStore.swift` compile into both the app and the widget extension (`WIDGET_EXTENSION`). Android handles `MEDIA_PLAY_FROM_SEARCH` and media-session search through `core/MusicActions.kt`.
 - Radio stations are Navidrome's internet radio entries; clients play them through `/api/radio/:id/stream` (relay, audio content types only, LAN addresses admin-only). Song ids `radio:<id>` mark them in the players: no scrobble, bookmark or autoplay.
+- Phone themes follow the server pref `theme` (shared with the web): iPhone reads colours through `ThemeStore` (observable, so views redraw), Android through `Pool` (backed by `ThemeState`). Mac keeps system colours.
+- A playlist never holds a song twice: the Subsonic passthrough drops repeats from `createPlaylist`/`updatePlaylist` for every client (`server/src/services/playlistSongs.ts`); pickers use `/api/playlists/membership` to show where songs already are. Duplicates are only removed on request (Check for duplicates, `POST /api/playlists/:id/dedupe`).
+- Car playlist (pref `carPlaylistId`): Android Auto's Add to playlist goes there ("From the car" on first use); adding one of its songs to another playlist removes it from the car playlist (server `afterAdd`).
+- Album switch (In my library / Full album) uses `GET /api/library/album/:id/tidal`, cached with Fix library's Tidal matches.
+- Android art for the system (lock screen, notification, widget, Android Auto) goes through `ArtProvider` content URIs, because those callers can't send the bearer token.
+- Discover on the phones opens on the deck (`/api/deck`); autoplay is a local setting, the catchy part follows the server pref `skipIntro`.
 - Long tracks (10 min+) save Navidrome bookmarks; Autoplay appends `getSimilarSongs` when the queue ends (pref `autoplay`, on by default).
 
 ## Releases

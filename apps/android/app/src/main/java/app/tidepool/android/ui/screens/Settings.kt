@@ -115,6 +115,7 @@ fun SettingsScreen() {
                 item { Header("Appearance") }
                 item { ThemePicker(me?.prefs?.theme ?: "system") { app.addresses.setPref(theme = it) } }
                 item { Footer("Your theme follows you to the web player and your other devices.") }
+                item { ValueRow("Home sections", "Order and show") { Nav.go("homeSections") } }
 
                 item { Header("Discover") }
                 item { ToggleRow("Play each song as it comes up", discoverAutoplay) { p.setBool(p.discoverAutoplay, "discover.autoplay", it) } }

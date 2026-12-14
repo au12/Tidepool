@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
@@ -105,6 +106,7 @@ fun LibraryScreen() {
                     LibRow("Playlists", Icons.AutoMirrored.Rounded.QueueMusic) { Nav.go("playlists") }
                     LibRow("Artists", Icons.Rounded.Mic) { Nav.go("artists") }
                     LibRow("Albums", Icons.Rounded.Album) { Nav.albumList("alphabeticalByName", "Albums") }
+                    LibRow("Genres", Icons.Rounded.Category) { Nav.go("genres") }
                     LibRow("Favorites", Icons.Rounded.Favorite, if (favs.isEmpty()) null else "${favs.size}") { Nav.go("favorites") }
                     LibRow("Family", Icons.Rounded.Groups) { Nav.go("family") }
                     LibRow("Radio", Icons.Rounded.Radio) { Nav.go("radio") }

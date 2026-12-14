@@ -33,6 +33,9 @@ struct SettingsView: View {
             Section {
                 ThemePicker()
                     .listRowInsets(EdgeInsets(top: 12, leading: 0, bottom: 12, trailing: 0))
+                NavigationLink {
+                    HomeSectionsView()
+                } label: { Label("Home sections", systemImage: "rectangle.grid.1x2") }
             } header: {
                 Text("Appearance")
             } footer: {
@@ -256,5 +259,29 @@ struct CarPlaylistRow: View {
             }
         } label: { Label("Car playlist", systemImage: "car") }
         .task { playlists = (try? await Library.playlists()) ?? [] }
+    }
+}
+
+/// Drag Home's rails into the order you like; switch off the ones you don't want.
+struct HomeSectionsView: View {
+    @Environment(AppSettings.self) private var settings
+    var body: some View {
+        List {
+            Section {
+                ForEach(settings.homeOrder.compactMap(HomeSection.init(rawValue:))) { s in
+                    Toggle(s.title, isOn: Binding(
+                        get: { !settings.homeHidden.contains(s.rawValue) },
+                        set: { on in if on { settings.homeHidden.remove(s.rawValue) } else { settings.homeHidden.insert(s.rawValue) } }
+                    ))
+                }
+                .onMove { settings.homeOrder.move(fromOffsets: $0, toOffset: $1) }
+            } footer: {
+                Text("Drag the handles to change the order on Home.")
+            }
+        }
+        .environment(\.editMode, .constant(.active))
+        .scrollContentBackground(.hidden)
+        .background(PoolBackground(tint: Theme.glass, strength: 0.1))
+        .navigationTitle("Home sections")
     }
 }

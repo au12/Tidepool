@@ -10,6 +10,7 @@ struct LibraryView: View {
                 row("Playlists", "music.note.list", .playlists)
                 row("Artists", "music.mic", .artists)
                 row("Albums", "square.stack", .albumList(type: "alphabeticalByName", title: "Albums"))
+                row("Genres", "guitars", .genres)
                 row("Favorites", "heart", .favorites, detail: favorites.songs.isEmpty ? nil : "\(favorites.songs.count)")
                 row("Family", "person.2", .family)
                 row("Radio", "dot.radiowaves.left.and.right", .radio)
