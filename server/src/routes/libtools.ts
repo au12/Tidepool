@@ -25,10 +25,11 @@ export function registerLibToolsRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.put('/api/libtools/options', async (req) => {
     requireAdmin(req);
-    const body = parse(z.object({ autoMerge: z.boolean().optional(), autoGenreRules: z.boolean().optional() }).strict(), req.body);
+    const body = parse(z.object({ autoMerge: z.boolean().optional(), autoGenreRules: z.boolean().optional(), fillLyrics: z.boolean().optional() }).strict(), req.body);
     ctx.settings.set({
       ...(body.autoMerge !== undefined ? { autoMergeAlbums: body.autoMerge } : {}),
       ...(body.autoGenreRules !== undefined ? { autoGenreRules: body.autoGenreRules } : {}),
+      ...(body.fillLyrics !== undefined ? { fillLyrics: body.fillLyrics } : {}),
     });
     return lt.status();
   });
@@ -92,6 +93,62 @@ export function registerLibToolsRoutes(app: FastifyInstance, ctx: Ctx): void {
     requireAdmin(req);
     const body = parse(z.object({ from: genre.min(1), to: genre.nullable() }).strict(), req.body);
     return lt.setRule(body.from, body.to);
+  });
+
+  /* complete and upgrade */
+  app.get('/api/libtools/completion', async (req) => {
+    requireAdmin(req);
+    const c = lt.completion;
+    const [partial, lossy] = await Promise.all([c.partial(), c.lossy()]);
+    const folders = (await lt.status()).folders;
+    return {
+      status: c.status,
+      partial,
+      lossy,
+      libraries: folders.map((f) => ({ libraryId: f.libraryId, name: f.name, tidarrId: c.tidarrFor(f.libraryId, f.name) })),
+      tidarrs: ctx.tidarrs.list().map((t) => ({ id: t.id, name: t.name })),
+    };
+  });
+
+  app.post('/api/libtools/completion/check', async (req) => {
+    requireAdmin(req);
+    void lt.completion.check(true).catch(() => {});
+    return lt.completion.status;
+  });
+
+  app.put('/api/libtools/completion/tidarr', async (req) => {
+    requireAdmin(req);
+    const body = parse(z.object({ libraryId: z.number().int(), tidarrId: z.string().max(100).nullable() }).strict(), req.body);
+    lt.completion.setTidarrFor(body.libraryId, body.tidarrId);
+    return { ok: true };
+  });
+
+  app.post('/api/libtools/completion/get', async (req) => {
+    const auth = requireAdmin(req);
+    const body = parse(z.object({ albumIds: ids }).strict(), req.body);
+    let requested = 0;
+    const errors: string[] = [];
+    for (const id of body.albumIds) {
+      try {
+        await lt.completion.get(auth.user, id);
+        requested++;
+      } catch (err) {
+        errors.push((err as Error).message);
+      }
+    }
+    return { requested, errors };
+  });
+
+  /* lyrics */
+  app.get('/api/libtools/lyrics', async (req) => {
+    requireAdmin(req);
+    return lt.lyrics.status;
+  });
+
+  app.post('/api/libtools/lyrics/run', async (req) => {
+    requireAdmin(req);
+    void lt.lyrics.fill().catch(() => {});
+    return lt.lyrics.status;
   });
 
   /* journal */

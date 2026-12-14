@@ -34,6 +34,8 @@ export const SETTING_DEFS = {
   libraryFolders: { kind: 'string', default: '' },
   autoMergeAlbums: { kind: 'bool', default: true },
   autoGenreRules: { kind: 'bool', default: true },
+  libraryTidarrs: { kind: 'string', default: '' },
+  fillLyrics: { kind: 'bool', default: true },
 } as const satisfies Record<keyof AdminSettings, Def>;
 
 export type SettingKey = keyof typeof SETTING_DEFS;

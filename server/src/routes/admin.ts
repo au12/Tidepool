@@ -39,6 +39,8 @@ const settingsBody = z
     libraryFolders: z.string().max(4000),
     autoMergeAlbums: z.boolean(),
     autoGenreRules: z.boolean(),
+    libraryTidarrs: z.string().max(4000),
+    fillLyrics: z.boolean(),
   })
   .partial()
   .strict();

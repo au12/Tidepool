@@ -22,6 +22,8 @@ import { NavidromeNative, type NnAlbum, type NnSong } from '../../integrations/n
 import { LastFmClient } from '../../integrations/scrobbles.js';
 import { httpJson } from '../../lib/http.js';
 import type { UserRow } from '../../security/sessions.js';
+import { CompletionService } from './completion.js';
+import { LyricsFiller } from './lyrics.js';
 import { MediaRoots, diffPatch, moveFile, pruneEmpty, qualityScore, readTags, trashFile, writeTags, type TagPatch, type TagSet, TRASH_DIR } from './files.js';
 
 interface OpFileRow {
@@ -58,6 +60,15 @@ interface Carry {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function sidecarPath(audio: string): string {
+  return path.join(path.dirname(audio), `${path.basename(audio, path.extname(audio))}.lrc`);
+}
+
+function sidecar(audio: string): string | null {
+  const p = sidecarPath(audio);
+  return existsSync(p) ? p : null;
+}
 
 function fmtQuality(s: Pick<NnSong, 'suffix' | 'bitRate' | 'sampleRate' | 'bitDepth'>): string {
   const kind = (s.suffix || '').toUpperCase();
@@ -111,6 +122,8 @@ export function tidyGenre(g: string): string {
 export class LibraryToolsService {
   readonly native: NavidromeNative;
   readonly roots: MediaRoots;
+  readonly completion: CompletionService;
+  readonly lyrics: LyricsFiller;
   private lfm: LastFmClient;
   private busy: Promise<unknown> = Promise.resolve();
 
@@ -125,6 +138,8 @@ export class LibraryToolsService {
     );
     this.roots = new MediaRoots(ctx.cfg.mediaDir, () => this.rootMap());
     this.lfm = new LastFmClient(ctx.cfg.lastfmApiUrl, () => ctx.settings.get('lastfmApiKey'));
+    this.completion = new CompletionService(ctx);
+    this.lyrics = new LyricsFiller(ctx);
     ctx.settings.onChange((keys) => {
       if (keys.some((k) => k.startsWith('navidrome'))) this.native.reset();
     });
@@ -159,6 +174,7 @@ export class LibraryToolsService {
       candidates: [],
       autoMerge: this.ctx.settings.get('autoMergeAlbums'),
       autoGenreRules: this.ctx.settings.get('autoGenreRules'),
+      fillLyrics: this.ctx.settings.get('fillLyrics'),
     };
     if (!this.native.configured) return { ...base, message: 'Set the Navidrome service account (a Navidrome admin) in Admin, Settings first.' };
     let libs;
@@ -302,6 +318,29 @@ export class LibraryToolsService {
         targetId: sorted[0]!.id,
       });
     }
+    // Albums holding two copies of a song (an upgrade landed beside the old files).
+    try {
+      const byAlbum = new Map<string, NnSong[]>();
+      for (const s of await this.native.allSongs()) {
+        if (s.missing) continue;
+        const l = byAlbum.get(s.albumId);
+        if (l) l.push(s);
+        else byAlbum.set(s.albumId, [s]);
+      }
+      const inGroups = new Set(out.flatMap((g) => g.albums.map((a) => a.id)));
+      const albumById = new Map(albums.map((a) => [a.id, a]));
+      for (const [albumId, songs] of byAlbum) {
+        if (inGroups.has(albumId) || songs.length < 2) continue;
+        const dup = songs.some((a, i) => songs.slice(i + 1).some((b) => this.sameSong(a, b)));
+        const a = albumById.get(albumId);
+        if (!dup || !a) continue;
+        const gkey = `${a.libraryId}|${a.compilation ? 'various' : normArtist(a.albumArtist)}|${normText(a.name)}|${a.id}`;
+        if (!includeDismissed && dismissed.has(gkey)) continue;
+        out.push({ key: gkey, libraryId: a.libraryId, libraryName: libName.get(a.libraryId) ?? '', name: a.name, artist: a.albumArtist, confidence: 'same', albums: [this.albumCard(a, songs)], targetId: a.id });
+      }
+    } catch (err) {
+      this.ctx.log.debug({ err }, 'could not check albums for duplicate songs');
+    }
     return out.sort((a, b) => (a.confidence === b.confidence ? a.artist.localeCompare(b.artist) || a.name.localeCompare(b.name) : a.confidence === 'same' ? -1 : 1));
   }
 
@@ -336,7 +375,7 @@ export class LibraryToolsService {
 
   /** Work out, without touching anything, what merging these albums into `targetId` would do. */
   async planMerge(albumIds: string[], targetId?: string): Promise<MergePlan & { internal: InternalPlan }> {
-    if (albumIds.length < 2) throw badRequest('Pick at least two albums to merge.');
+    if (!albumIds.length) throw badRequest('Pick an album.');
     const loaded = await Promise.all(albumIds.map(async (id) => ({ album: await this.native.album(id), songs: (await this.native.albumSongs(id)).filter((s) => !s.missing) })));
     const libs = new Set(loaded.map((l) => l.album.libraryId));
     if (libs.size > 1) throw badRequest("These albums are in different libraries. Tidepool keeps each person's library separate, so it won't merge them.");
@@ -386,9 +425,27 @@ export class LibraryToolsService {
         }
       }
     }
+    // Two copies of a song inside the album to keep (an upgrade landed next to the old files): keep the best.
+    const live = target.songs.filter((t) => !steps.some((x) => x.kind === 'trash' && x.songId === t.id));
+    for (let i = 0; i < live.length; i++) {
+      const a = live[i]!;
+      if (claimed.has(`dup:${a.id}`)) continue;
+      const copies = [a, ...live.slice(i + 1).filter((b) => !claimed.has(`dup:${b.id}`) && this.sameSong(a, b))];
+      if (copies.length < 2) continue;
+      copies.sort((x, y) => qualityScore(y) - qualityScore(x));
+      const keep = copies[0]!;
+      for (const c of copies) claimed.add(`dup:${c.id}`);
+      for (const extra of copies.slice(1)) {
+        const p = this.abs(extra);
+        if (!existsSync(p)) continue;
+        actions.push({ kind: 'remove-duplicate', songId: extra.id, title: extra.title, fromAlbum: target.album.name, note: `Two copies on the album; keeping the ${fmtQuality(keep)} one. This ${fmtQuality(extra)} copy goes to the trash.`, from: this.relPath(extra), to: null });
+        steps.push({ kind: 'trash', songId: extra.id, libraryId: extra.libraryId, from: p, replacementOf: keep.id });
+      }
+    }
+    if (!sources.length && !actions.length) throw badRequest('This album has no duplicate songs.');
     // The target's own songs get the same album tags, so stragglers inside it stop splitting off too.
     for (const t of target.songs) {
-      if (claimed.has(t.id) && steps.some((x) => x.kind === 'trash' && x.songId === t.id)) continue;
+      if (steps.some((x) => x.kind === 'trash' && x.songId === t.id)) continue;
       const p = this.abs(t);
       if (!existsSync(p)) continue;
       const d = diffPatch(readTags(p), patch);
@@ -411,7 +468,9 @@ export class LibraryToolsService {
     await this.requireReady();
     const plan = await this.planMerge(albumIds, targetId);
     if (!plan.internal.steps.length) throw badRequest('Nothing to change: these albums already match.');
-    const summary = `Merged ${plan.sources.map((s) => `“${s.name}”`).join(', ')} into “${plan.target.name}” by ${plan.target.artist}`;
+    const summary = plan.sources.length
+      ? `Merged ${plan.sources.map((s) => `“${s.name}”`).join(', ')} into “${plan.target.name}” by ${plan.target.artist}`
+      : `Removed duplicate songs from “${plan.target.name}” by ${plan.target.artist}`;
     const op = this.startOp('merge', summary, user, !!opts.auto);
     void this.exclusive(() => this.runMerge(op.id, plan)).catch(() => {});
     return op;
@@ -474,10 +533,21 @@ export class LibraryToolsService {
           this.journal(opId, seq++, { action: 'move', library_id: st.libraryId, from_path: st.from, to_path: dest, before: null, after: null, song_id: st.songId });
           finalPath.set(st.songId, dest);
           if (st.replacementOf) replacement.set(st.replacementOf, st.songId);
+          // Lyrics files travel with their song.
+          const lrc = sidecar(st.from);
+          if (lrc) {
+            const lrcDest = await moveFile(lrc, sidecarPath(dest));
+            this.journal(opId, seq++, { action: 'move', library_id: st.libraryId, from_path: lrc, to_path: lrcDest, before: null, after: null, song_id: null });
+          }
         } else {
           const dest = await trashFile(st.from, root, opId);
           this.journal(opId, seq++, { action: 'trash', library_id: st.libraryId, from_path: st.from, to_path: dest, before: null, after: null, song_id: st.songId });
           if (st.replacementOf) replacement.set(st.songId, st.replacementOf);
+          const lrc = sidecar(st.from);
+          if (lrc) {
+            const lrcDest = await trashFile(lrc, root, opId);
+            this.journal(opId, seq++, { action: 'trash', library_id: st.libraryId, from_path: lrc, to_path: lrcDest, before: null, after: null, song_id: null });
+          }
         }
       }
       for (const d of new Set(plan.internal.sourceDirs)) await pruneEmpty(d, root);
@@ -946,7 +1016,10 @@ export class LibraryToolsService {
       }
     }
     const albums = (await this.native.albums().catch(() => [])).filter((a) => `${normArtist(a.albumArtist)}|${normText(a.name)}` === key);
-    for (const a of albums) await this.applyRulesToAlbum(a.id).catch(() => {});
+    for (const a of albums) {
+      await this.applyRulesToAlbum(a.id).catch(() => {});
+      await this.lyrics.fillAlbum(a.id).catch(() => {});
+    }
   }
 
   /** Read an album's first file (used by the upgrade check for real bit depth). */

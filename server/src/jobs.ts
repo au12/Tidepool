@@ -72,6 +72,11 @@ export function registerJobs(ctx: Ctx): void {
     await runDigest(ctx);
   });
 
+  s.add('library-completion', '40 2 * * *', async () => {
+    await ctx.libtools.completion.check();
+    await ctx.libtools.lyrics.fill();
+  }, { runOnStart: true, startDelayMs: 10 * 60_000 });
+
   s.add('housekeeping', '20 3 * * *', async () => {
     ctx.sessions.purgeExpired();
     ctx.audit.prune();

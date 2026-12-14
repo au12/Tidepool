@@ -299,14 +299,14 @@ export class RequestService {
 
   async create(
     user: UserRow,
-    input: { kind: RequestKind; id: string; source?: RequestSource; extraMeta?: Partial<RequestMeta>; skipLibraryCheck?: boolean },
+    input: { kind: RequestKind; id: string; source?: RequestSource; extraMeta?: Partial<RequestMeta>; skipLibraryCheck?: boolean; instanceId?: string | null },
   ): Promise<CreateRequestResult> {
     const { kind, id } = input;
     const source = input.source ?? 'manual';
     if (!/^[\w-]{1,64}$/.test(id)) throw badRequest('Invalid id.');
 
     // Only share a download with someone on the same tidarr: another instance saves into another folder.
-    const instanceId = this.ctx.tidarrs.forUser(user.id);
+    const instanceId = input.instanceId !== undefined ? input.instanceId : this.ctx.tidarrs.forUser(user.id);
     const existing = this.ctx.db.get<RequestRow>(
       `SELECT * FROM requests WHERE kind = ? AND tidal_id = ? AND tidarr_instance_id IS ? AND status IN (${ACTIVE_REQUEST_STATUSES.map(() => '?').join(',')}) ORDER BY created_at LIMIT 1`,
       kind,
@@ -585,6 +585,13 @@ export class RequestService {
   }
 
   private complete(row: RequestRow, navidromeId: string | null, note: string | null): void {
+    // Tidy what just landed: merge an album it split off from, apply genre rules.
+    if (row.kind === 'album' || row.kind === 'track') {
+      const meta = parseJson<RequestMeta>(row.meta, {});
+      const album = row.kind === 'album' ? (meta.album?.title ?? row.title) : meta.track?.albumTitle;
+      const artist = row.kind === 'album' ? (meta.album?.artists?.[0]?.name ?? row.subtitle ?? '') : (meta.track?.artists?.[0]?.name ?? row.subtitle ?? '');
+      if (album && artist) void this.ctx.libtools?.afterDownload(artist, album).catch((err) => this.ctx.log.debug({ err }, 'library tidy-up after download failed'));
+    }
     const updated = this.update(row.id, { status: 'available', completed_at: nowIso(), navidrome_id: navidromeId, reason: note, error: null });
     // Everyone who joined this download is done too.
     const siblings = this.ctx.db.all<RequestRow>(
@@ -596,7 +603,7 @@ export class RequestService {
     );
     for (const s of [updated ?? row, ...siblings]) {
       if (s.id !== row.id) this.update(s.id, { status: 'available', completed_at: nowIso(), navidrome_id: navidromeId, reason: note });
-      if (s.source !== 'mirror' && s.source !== 'import' && s.source !== 'collection') {
+      if (s.source !== 'mirror' && s.source !== 'import' && s.source !== 'collection' && s.source !== 'library') {
         this.notify(s.user_id, 'ready', {
           title: 'Ready to play',
           body: `${s.title}${s.subtitle && s.kind !== 'playlist' ? ` · ${s.subtitle}` : ''} is in your library.`,

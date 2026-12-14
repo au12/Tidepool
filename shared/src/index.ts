@@ -222,7 +222,8 @@ export type RequestSource =
   | 'import'
   | 'collection'
   | 'mirror'
-  | 'digest';
+  | 'digest'
+  | 'library';
 
 export interface DownloadRequest {
   id: string;
@@ -553,6 +554,8 @@ export interface AdminSettings {
   libraryFolders: AdminSettingField;
   autoMergeAlbums: AdminSettingField<boolean>;
   autoGenreRules: AdminSettingField<boolean>;
+  libraryTidarrs: AdminSettingField;
+  fillLyrics: AdminSettingField<boolean>;
 }
 
 export interface AdminUser {
@@ -671,6 +674,7 @@ export interface LibToolsStatus {
   candidates: string[];
   autoMerge: boolean;
   autoGenreRules: boolean;
+  fillLyrics: boolean;
 }
 
 export interface DupAlbum {
