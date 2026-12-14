@@ -117,4 +117,6 @@ class Prefs(context: Context) {
 
     fun getString(key: String): String? = p.getString(key, null)
     fun putString(key: String, v: String?) = p.edit().putString(key, v).apply()
+    fun getBoolean(key: String, default: Boolean): Boolean = p.getBoolean(key, default)
+    fun putBoolean(key: String, v: Boolean) = p.edit().putBoolean(key, v).apply()
 }

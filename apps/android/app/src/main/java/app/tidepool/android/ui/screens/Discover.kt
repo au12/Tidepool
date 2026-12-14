@@ -82,28 +82,38 @@ import kotlinx.serialization.json.put
 private val ACTIVE = setOf("pending_approval", "queued", "downloading", "processing", "importing")
 
 object DiscoverActions {
-    fun play(track: TPTrack) {
+    /** The song to play for a Tidal track: the library copy when we have it, otherwise a full-length preview. */
+    suspend fun song(track: TPTrack): Song? {
         val app = TidepoolApp.instance
-        app.scope.launch {
-            try {
-                val nd = track.lib?.navidromeId
-                if (nd != null && track.lib?.state == "full") {
-                    val s = runCatching { app.api.subsonic<SongBody>("getSong", mapOf("id" to nd)).song }.getOrNull()
-                    if (s != null) { PlayerConnection.play(listOf(s), context = "Discover"); return@launch }
-                }
-                if (!track.streamable) { Toasts.show("This song can't be previewed."); return@launch }
-                val signed: TPSignedUrl = app.api.get("/api/preview/sign/${track.id}")
-                val song = Song(id = "tidal-${track.id}", title = track.fullTitle, album = track.album?.title, artist = track.artistLine,
-                    duration = track.duration, externalUrl = signed.url, imageRef = track.album?.cover)
-                PlayerConnection.play(listOf(song), context = "Discover preview")
-            } catch (e: Exception) {
-                Toasts.show(e.message ?: "Couldn't play that.")
+        return try {
+            val nd = track.lib?.navidromeId
+            if (nd != null && track.lib?.state == "full") {
+                val s = runCatching { app.api.subsonic<SongBody>("getSong", mapOf("id" to nd)).song }.getOrNull()
+                if (s != null) return s
             }
+            if (!track.streamable) { Toasts.show("This song can't be previewed."); return null }
+            val signed: TPSignedUrl = app.api.get("/api/preview/sign/${track.id}")
+            Song(id = "tidal-${track.id}", title = track.fullTitle, album = track.album?.title, artist = track.artistLine,
+                duration = track.duration, externalUrl = signed.url, imageRef = track.album?.cover)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Toasts.show(e.message ?: "Couldn't play that."); null
         }
     }
 
-    suspend fun get(kind: String, id: String): TPDownloadRequest? = try {
-        val r: TPCreateRequestResult = TidepoolApp.instance.api.post("/api/requests", buildJsonObject { put("kind", kind); put("id", id); put("source", "manual") }.toString())
+    fun play(track: TPTrack) {
+        TidepoolApp.instance.scope.launch {
+            val s = song(track) ?: return@launch
+            PlayerConnection.play(listOf(s), context = if (s.id.startsWith("tidal-")) "Discover preview" else "Discover")
+        }
+    }
+
+    /** Where "the catchy part" starts, the same rule as the web: about a third in, between 20 s and a minute. */
+    fun goodPart(duration: Int): Int = if (duration < 90) 0 else (duration * 0.3).toInt().coerceIn(20, 60)
+
+    suspend fun get(kind: String, id: String, source: String = "manual"): TPDownloadRequest? = try {
+        val r: TPCreateRequestResult = TidepoolApp.instance.api.post("/api/requests", buildJsonObject { put("kind", kind); put("id", id); put("source", source) }.toString())
         Toasts.show(if (r.deduped) "Already on its way" else if (r.request.status == "pending_approval") "Sent for approval" else "Getting it for you")
         r.request
     } catch (e: Exception) {
@@ -162,7 +172,7 @@ fun TPAlbumCard(album: TPAlbum) {
 }
 
 @Composable
-fun DiscoverScreen() {
+fun DiscoverBrowseScreen() {
     val app = TidepoolApp.instance
     val connected by app.network.connected.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
@@ -187,11 +197,11 @@ fun DiscoverScreen() {
     }
 
     PoolBackground(tint = Pool.coral, strength = 0.16f) {
+      Column {
+        TopBar("Fresh finds")
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
-                Column(Modifier.statusBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    Text("Discover", style = MaterialTheme.typography.displaySmall, color = Pool.ink)
-                    Spacer(Modifier.height(12.dp))
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
                     OutlinedTextField(
                         query, { query = it }, placeholder = { Text("Search all of Tidal", color = Pool.ink3) },
                         leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Pool.ink3) },
@@ -256,6 +266,7 @@ fun DiscoverScreen() {
                 }
             }
         }
+      }
     }
 }
 
@@ -270,7 +281,10 @@ fun DiscoverAlbumScreen(albumId: String) {
     val scope = rememberCoroutineScope()
     PoolBackground(tint = tint, strength = 0.7f) {
         Column {
-            TopBar()
+            TopBar {
+                val lib = d?.album?.lib
+                AlbumSourceSwitch(onLibrary = false, libraryId = lib?.takeIf { it.state != "none" }?.navidromeId, tidalId = albumId)
+            }
             LazyColumn(contentPadding = PaddingValues(bottom = 30.dp)) {
                 if (d == null) item { StateBox(loading = data.loading, error = data.error, retry = data.reload) }
                 else {

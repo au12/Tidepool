@@ -129,7 +129,7 @@ object PlayerConnection {
 
     // MARK: Commands
 
-    fun play(songs: List<Song>, startAt: Int = 0, shuffle: Boolean = false, context: String? = null, force: Boolean = false) {
+    fun play(songs: List<Song>, startAt: Int = 0, shuffle: Boolean = false, context: String? = null, force: Boolean = false, startMs: Long = 0) {
         if (songs.isEmpty()) return
         if (!force && queueEdited && _queue.value.size >= 3 && app.prefs.warnReplace.value) {
             _pendingReplace.value = PendingReplace(songs, startAt, shuffle, context)
@@ -142,7 +142,7 @@ object PlayerConnection {
         withController { c ->
             val list = if (shuffle && startAt == 0) songs.shuffled() else songs
             c.shuffleModeEnabled = shuffle && startAt > 0
-            c.setMediaItems(list.map { it.toMediaItem() }, startAt.coerceIn(0, list.size - 1), 0)
+            c.setMediaItems(list.map { it.toMediaItem() }, startAt.coerceIn(0, list.size - 1), startMs)
             c.prepare()
             c.play()
         }

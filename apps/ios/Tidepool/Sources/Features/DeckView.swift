@@ -288,11 +288,11 @@ private struct DeckCardView: View {
                     }
                 }
                 .padding(20)
-                stamp("LOVE", Theme.coral, show: drag.width > 30, opacity: (drag.width - 30) / 80)
+                stamp("LOVE", Theme.coral, show: drag.width > 30, opacity: Double((drag.width - 30) / 80))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(22)
-                stamp("SKIP", .white, show: drag.width < -30, opacity: (-drag.width - 30) / 80)
+                stamp("SKIP", .white, show: drag.width < -30, opacity: Double((-drag.width - 30) / 80))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(22)
-                stamp("GET IT", Theme.glass, show: drag.height < -40 && abs(drag.width) < 60, opacity: (-drag.height - 40) / 90)
+                stamp("GET IT", Theme.glass, show: drag.height < -40 && abs(drag.width) < 60, opacity: Double((-drag.height - 40) / 90))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(22)
             }
         }

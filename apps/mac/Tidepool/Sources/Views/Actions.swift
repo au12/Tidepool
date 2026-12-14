@@ -20,16 +20,10 @@ final class PlaylistStore {
         }
     }
 
+    /// Adds only the songs the playlist doesn't have yet (a playlist never holds a song twice).
     func add(_ songs: [Song], to p: Playlist) {
         Task {
-            // Subsonic takes repeated songIdToAdd; the URL builder takes a dictionary, so add one at a time.
-            for s in songs {
-                if !(await Library.action("updatePlaylist", ["playlistId": p.id, "songIdToAdd": s.id])) {
-                    Toast.show("Couldn't add to \(p.name).")
-                    return
-                }
-            }
-            Toast.show(songs.count == 1 ? "Added to \(p.name)" : "Added \(songs.count) songs to \(p.name)")
+            Toast.show(await Playlists.add(songs, to: p.id, name: p.name))
             await refresh()
         }
     }
@@ -90,14 +84,8 @@ struct SongMenuItems: View {
                 favorites.toggle(s.id, song: s)
             }
         }
-        Menu("Add to Playlist") {
-            Button("New Playlist…") { nav.newPlaylistSongs = songs }
-            if !playlists.items.isEmpty { Divider() }
-            ForEach(playlists.items) { p in
-                Button(p.name) { playlists.add(songs, to: p) }
-            }
-        }
-        .disabled(songs.contains { $0.isPreview })
+        Button("Add to Playlist…") { nav.addToPlaylistSongs = songs }
+            .disabled(songs.contains { $0.isPreview })
         if songs.count == 1, let s = songs.first, !s.isPreview {
             Divider()
             Button("Go to Album") { nav.goToAlbum(of: s) }.disabled(s.albumId == nil)

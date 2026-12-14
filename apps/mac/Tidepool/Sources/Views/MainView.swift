@@ -40,6 +40,9 @@ struct MainView: View {
         }
         .onChange(of: nav.focusSearch) { _, _ in searchFocused = true }
         .newPlaylistAlert(songs: $nav.newPlaylistSongs)
+        .sheet(item: Binding(get: { nav.addToPlaylistSongs.map(SongBatch.init) }, set: { nav.addToPlaylistSongs = $0?.songs })) { batch in
+            AddToPlaylistSheet(songs: batch.songs).environment(nav)
+        }
         .task { await playlists.refresh() }
     }
 
@@ -63,8 +66,15 @@ struct MainView: View {
         case .album(let id): AlbumDetailView(id: id).id(id)
         case .artist(let id): ArtistDetailView(id: id).id(id)
         case .playlist(let id): PlaylistDetailView(id: id).id(id)
+        case .tidalAlbum(let id): TidalAlbumView(id: id).id("tidal-\(id)")
         }
     }
+}
+
+/// Songs waiting for the Add to Playlist sheet.
+struct SongBatch: Identifiable {
+    let songs: [Song]
+    var id: String { songs.map(\.id).joined(separator: ",") }
 }
 
 struct Sidebar: View {
