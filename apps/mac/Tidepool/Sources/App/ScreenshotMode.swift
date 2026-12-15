@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Screenshots in CI (`.github/workflows/screens.yml`, `dev/scripts/mac-shots.sh`). Debug builds only:
 /// the script starts the app with `TP_SERVER`, `TP_TOKEN` and `TP_ROUTE` set; it signs in, opens that
-/// page, and writes its window's number to `TP_WINDOW_FILE` so the script can capture just the window.
+/// page, and writes its window's number and position to `TP_WINDOW_FILE` so the script can capture just
+/// the window (and click in it, to test what a click does).
 /// It also saves its own drawing of the window to `TP_VIEW_SHOT`, in case the runner can't capture the screen.
 @MainActor
 enum ScreenshotMode {
@@ -21,14 +22,20 @@ enum ScreenshotMode {
         try? await Task.sleep(for: .seconds(4))
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && !($0 is NSPanel) }) else { return }
         window.setFrame(NSRect(x: 40, y: 40, width: 1280, height: 800), display: true)
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
         try? await Task.sleep(for: .seconds(1))
         if let path = env["TP_VIEW_SHOT"], let view = window.contentView?.superview ?? window.contentView,
            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
             view.cacheDisplay(in: view.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
         }
+        // "<window number> <left> <top>", the window's top-left corner in screen points from the top-left
+        // of the main screen (what cliclick uses), so the script can click inside the window.
         if let path = env["TP_WINDOW_FILE"] {
-            try? String(window.windowNumber).write(toFile: path, atomically: true, encoding: .utf8)
+            let screenTop = NSScreen.screens.first?.frame.maxY ?? window.frame.maxY
+            let line = "\(window.windowNumber) \(Int(window.frame.minX)) \(Int(screenTop - window.frame.maxY))"
+            try? line.write(toFile: path, atomically: true, encoding: .utf8)
         }
     }
 
