@@ -4,6 +4,7 @@ import type { Ctx } from '../context.js';
 import { AppError, notFound, unauthorized } from '../lib/errors.js';
 import { requireUser } from '../security/guards.js';
 import { NavidromeAuthError } from '../integrations/navidrome.js';
+import { isDownload, isTranscode, transcodeGate } from '../services/transcodeGate.js';
 
 /**
  * Subsonic passthrough. The native apps sign in to Tidepool once (with 2FA or a passkey) and
@@ -126,6 +127,8 @@ export function registerSubsonicRoutes(app: FastifyInstance, ctx: Ctx): void {
           for (const v of params.get(k) ?? []) query.append(k, v);
         }
       }
+      // Only a few conversions at once: a whole album as MP3 used to start a dozen ffmpegs and crash Navidrome.
+      if (isTranscode(method, query)) await transcodeGate.enter(reply, { download: isDownload(req), signal: ctrl.signal });
       const upstream = await ctx.navidrome.raw(creds, method, query, { range, signal: ctrl.signal });
 
       if (!BINARY.has(method)) {

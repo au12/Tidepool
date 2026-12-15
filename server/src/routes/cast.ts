@@ -7,6 +7,7 @@ import { requireAdmin, requireUser } from '../security/guards.js';
 import { verifyCastKey, MIME } from '../cast/service.js';
 import { dlnaFeatures } from '../cast/upnp.js';
 import { parse } from './util.js';
+import { isTranscode, transcodeGate } from '../services/transcodeGate.js';
 
 const songIds = z.array(z.string().min(1).max(200)).min(1).max(2000);
 
@@ -108,6 +109,7 @@ export function registerCastRoutes(app: FastifyInstance, ctx: Ctx): void {
     const ctrl = new AbortController();
     req.raw.on('close', () => ctrl.abort());
     const range = typeof req.headers.range === 'string' ? req.headers.range : undefined;
+    if (isTranscode('stream', q)) await transcodeGate.enter(reply, { download: false, signal: ctrl.signal });
     const upstream = await ctx.navidrome.raw(creds, 'stream', q, { range, signal: ctrl.signal });
     reply.code(upstream.status);
     openMedia(reply);

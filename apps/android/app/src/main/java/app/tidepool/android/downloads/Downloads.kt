@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import okhttp3.Request
@@ -256,12 +258,37 @@ class Downloads(private val app: TidepoolApp) {
 }
 
 class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+    companion object {
+        /**
+         * WorkManager would happily run a whole album at once. Each song that needs converting
+         * (FLAC to MP3, say) starts an ffmpeg on the Navidrome server, and a dozen of those can take
+         * Navidrome down, so only two convert at a time and four download at a time overall.
+         */
+        private val running = Semaphore(4)
+        private val converting = Semaphore(2)
+    }
+
+    override suspend fun doWork(): Result {
         val app = TidepoolApp.instance
-        val id = inputData.getString("id") ?: return@withContext Result.failure()
+        val id = inputData.getString("id") ?: return Result.failure()
+        val record = app.downloads.records.value[id] ?: return Result.success()
+        if (record.state == DownloadRecord.State.DONE) return Result.success()
+        val converts = record.quality != AudioQuality.ORIGINAL && record.quality.transcodes(record.song)
+        return running.withPermit {
+            if (converts) converting.withPermit { fetch(app, id, record) } else fetch(app, id, record)
+        }
+    }
+
+    /** Busy server or a dropped connection: try again later (with backoff), up to five tries. */
+    private fun retryOrFail(app: TidepoolApp, id: String, message: String): Result =
+        if (runAttemptCount < 4 && !isStopped) Result.retry() else {
+            app.downloads.onFail(id, message)
+            Result.failure()
+        }
+
+    private suspend fun fetch(app: TidepoolApp, id: String, record: DownloadRecord): Result = withContext(Dispatchers.IO) {
         val d = app.downloads
-        val record = d.records.value[id] ?: return@withContext Result.success()
-        if (record.state == DownloadRecord.State.DONE) return@withContext Result.success()
+        if (d.records.value[id] == null) return@withContext Result.success()
         val song = record.song
         val q = record.quality
         val api = app.api
@@ -270,9 +297,12 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val name = id.replace('/', '_') + "." + q.fileExtension(song)
         val tmp = File(d.filesDir, "$name.part")
         try {
-            app.authedClient.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+            // The header lets the server put playback ahead of downloads when Navidrome is busy converting.
+            app.authedClient.newCall(Request.Builder().url(url).header("X-Tidepool-Purpose", "download").build()).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    d.onFail(id, "Server returned ${resp.code}")
+                    val message = "Server returned ${resp.code}"
+                    if (resp.code >= 500 || resp.code == 429 || resp.code == 408) return@withContext retryOrFail(app, id, message)
+                    d.onFail(id, message)
                     return@withContext Result.failure()
                 }
                 val body = resp.body ?: throw IOException("Empty response")
@@ -287,9 +317,10 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                             val n = input.read(buf)
                             if (n < 0) break
                             if (written == 0L && n > 0 && buf[0] == '{'.code.toByte()) {
-                                d.onFail(id, "This format isn't available on the server")
+                                // Navidrome reports failures (ffmpeg on a busy server) as JSON with a 200.
                                 tmp.delete()
-                                return@withContext Result.failure()
+                                val message = Regex("\"message\"\\s*:\\s*\"([^\"]{1,160})").find(String(buf, 0, n))?.groupValues?.get(1)
+                                return@withContext retryOrFail(app, id, message ?: "The server couldn't send this song")
                             }
                             out.write(buf, 0, n)
                             written += n
@@ -308,10 +339,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             }
         } catch (e: IOException) {
             tmp.delete()
-            if (runAttemptCount < 4 && !isStopped) Result.retry() else {
-                d.onFail(id, e.message ?: "Download failed")
-                Result.failure()
-            }
+            retryOrFail(app, id, e.message ?: "Download failed")
         }
     }
 }
