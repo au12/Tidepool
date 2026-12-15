@@ -3,6 +3,11 @@ import SwiftUI
 /// The menu bar: a Controls menu like Music's, and places in the View menu.
 struct TidepoolCommands: Commands {
     var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Playlist…") { Nav.shared.newPlaylistSongs = [] }
+                .keyboardShortcut("n")
+        }
+
         // Replaces the text system's Find menu, which has nothing to find in here.
         CommandGroup(replacing: .textEditing) {
             Button("Find") {

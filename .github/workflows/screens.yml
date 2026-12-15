@@ -1,7 +1,8 @@
 name: App screenshots
 
-# Started by hand (Actions → App screenshots → Run workflow). Runs the iPhone app in the simulator and the
-# Android app in an emulator against the dev mock, and puts one screenshot per page on the app-screens branch.
+# Started by hand (Actions → App screenshots → Run workflow). Runs the iPhone app in the simulator, the
+# Android app in an emulator and the Mac app on the runner's desktop against the dev mock, and puts one
+# screenshot per page on the app-screens branch.
 on:
   workflow_dispatch:
     inputs:
@@ -9,16 +10,26 @@ on:
         description: Pages to shoot (home search library discover settings player album:<id> artist:<id> playlist:<id>)
         required: false
         default: home search library discover album:ndbskt1d artist:nda230m9 playlist:ndp-seed-1 settings player
+      mac_routes:
+        description: Mac pages to shoot (home albums artists songs favorites playlists player search:<text> album:<id> artist:<id> playlist:<id>)
+        required: false
+        default: home songs playlists playlist:ndp-seed-1 album:ndbskt1d artist:nda230m9 player
+      platforms:
+        description: Which apps (any of ios android mac)
+        required: false
+        default: ios android mac
 
 permissions:
   contents: write
 
 env:
   ROUTES: ${{ inputs.routes || 'home search library discover album:ndbskt1d artist:nda230m9 playlist:ndp-seed-1 settings player' }}
+  MAC_ROUTES: ${{ inputs.mac_routes || 'home songs playlists playlist:ndp-seed-1 album:ndbskt1d artist:nda230m9 player' }}
 
 jobs:
   ios:
     name: iPhone screenshots
+    if: contains(inputs.platforms || 'ios android mac', 'ios')
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -60,6 +71,7 @@ jobs:
 
   android:
     name: Android screenshots
+    if: contains(inputs.platforms || 'ios android mac', 'android')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -109,9 +121,52 @@ jobs:
             server.log
           retention-days: 14
 
+  mac:
+    name: Mac screenshots
+    if: contains(inputs.platforms || 'ios android mac', 'mac')
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund && npm run build
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Build the Mac app (Debug)
+        working-directory: apps/mac
+        run: |
+          set -o pipefail
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -project TidepoolMac.xcodeproj -scheme Tidepool -configuration Debug \
+            -destination 'platform=macOS' -derivedDataPath build \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build 2>&1 \
+            | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Screenshots
+        run: |
+          token=$(dev/scripts/app-shots-server.sh)
+          dev/scripts/mac-shots.sh apps/mac/build/Build/Products/Debug/Tidepool.app "$token" shots $MAC_ROUTES
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-screens
+          path: |
+            shots/
+            server.log
+          retention-days: 14
+
   publish:
     name: Put the screenshots on the app-screens branch
-    needs: [ios, android]
+    needs: [ios, android, mac]
     if: always()
     runs-on: ubuntu-latest
     steps:
