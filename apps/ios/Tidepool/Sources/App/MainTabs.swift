@@ -95,8 +95,10 @@ private struct MiniPlayerInset: ViewModifier {
     }
 
     @ViewBuilder private func inset(_ content: Content) -> some View {
+        // Read here, in body, so the bar appears the moment something starts playing.
+        let show = player.hasQueue
         content.safeAreaInset(edge: .bottom, spacing: 0) {
-            if player.hasQueue {
+            if show {
                 MiniPlayer(style: .floating).padding(.horizontal, 8).padding(.bottom, 6)
             }
         }
