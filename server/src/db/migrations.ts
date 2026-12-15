@@ -408,4 +408,10 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX fpi_playlist ON family_playlist_items(playlist_id, song_id);
   `,
+  /* 8: speakers are found by themselves; hide the unwanted ones, and switch receivers off after casting */ `
+  ALTER TABLE cast_devices ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;       -- removed by an admin: not listed, not re-added
+  ALTER TABLE cast_devices ADD COLUMN power TEXT NOT NULL DEFAULT '';          -- '' | denon | yamaha | onkyo (power control that answered)
+  ALTER TABLE cast_devices ADD COLUMN power_off TEXT NOT NULL DEFAULT 'woken'; -- never | woken | always: standby when casting stops
+  ALTER TABLE cast_devices ADD COLUMN last_seen TEXT;
+  `,
 ];

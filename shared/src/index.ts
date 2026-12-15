@@ -697,6 +697,16 @@ export interface CastDevice {
   hasVolume: boolean;
   /** Someone is playing to it right now. */
   busy: { username: string; mine: boolean } | null;
+  /** For the icon: an AV receiver, a TV, or any other speaker. */
+  icon: 'receiver' | 'tv' | 'speaker';
+  /** Tidepool can switch it on and to standby (Denon / Marantz, Yamaha MusicCast, Onkyo / Pioneer). */
+  canPowerOff: boolean;
+  /** When casting to it stops: leave it on, standby if Tidepool switched it on, or always standby. */
+  powerOff: 'never' | 'woken' | 'always';
+  /** An admin removed it from the lists (admin view only). */
+  hidden: boolean;
+  /** Last answered a search (ISO time), or null if it hasn't since it was added. */
+  lastSeen: string | null;
 }
 
 export type CastPlayState = 'loading' | 'playing' | 'paused' | 'stopped' | 'ended' | 'error';
@@ -753,6 +763,10 @@ export interface SmartPreview {
 
 export interface CastDiscovery {
   found: { location: string; name: string; model: string; manufacturer: string; host: string; added: boolean }[];
+  /** Speakers that were new and are now in everyone's Play on list. */
+  addedNow?: number;
+  /** The networks Tidepool searched address by address ("10.0.10.x"). */
+  swept?: string[];
   /** Multicast discovery reached the network (false usually means Docker bridge networking). */
   multicast: boolean;
 }

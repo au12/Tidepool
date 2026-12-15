@@ -946,6 +946,9 @@ function syncRemote(): void {
   remote.syncQueue(s.queue, s.index);
 }
 
+/** This device's own volume, kept while a speaker's volume is on the slider. */
+let localVolume: number | null = null;
+
 /** Hand the queue to a remote. Local playback pauses where it is. */
 export async function startCast(r: Remote): Promise<void> {
   const s = usePlayer.getState();
@@ -954,6 +957,8 @@ export async function startCast(r: Remote): Promise<void> {
   if (audio && !audio.paused) audio.pause();
   clearSpare();
   remote = r;
+  // While casting, the volume slider is the speaker's; this one comes back afterwards.
+  if (localVolume === null) localVolume = s.volume;
   usePlayer.setState({ castTarget: { kind: r.kind, id: r.id, name: r.name }, isLoading: !!s.current });
   if (s.current) await r.load(s.queue, s.index, position);
 }
@@ -963,6 +968,7 @@ export function attachRemote(r: Remote): void {
   if (remote) return;
   if (audio && !audio.paused) audio.pause();
   remote = r;
+  if (localVolume === null) localVolume = usePlayer.getState().volume;
   usePlayer.setState({ castTarget: { kind: r.kind, id: r.id, name: r.name } });
 }
 
@@ -989,7 +995,10 @@ export function endCast(stopThere: boolean): void {
     a.addEventListener('loadedmetadata', onMeta);
     a.load();
   }
-  usePlayer.setState({ castTarget: null, isPlaying: false, isLoading: false });
+  const back = localVolume ?? s.volume;
+  localVolume = null;
+  usePlayer.setState({ castTarget: null, isPlaying: false, isLoading: false, volume: back });
+  applyVolume();
 }
 
 /** A remote reports what it is doing. `index` is a position in the local queue. */
@@ -1039,7 +1048,7 @@ function persistSoon(delay = 2000): void {
       position: s.position,
       context: s.context,
       repeat: s.repeat,
-      volume: s.volume,
+      volume: localVolume ?? s.volume,
       panel: s.panel,
     } satisfies Saved);
   }, delay);

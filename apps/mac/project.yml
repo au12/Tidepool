@@ -49,6 +49,8 @@ targets:
         group: Shared/Design
       - path: ../ios/Tidepool/Sources/Design/Toast.swift
         group: Shared/Design
+      - path: ../ios/Tidepool/Sources/Cast/Speakers.swift
+        group: Shared/Cast
     info:
       path: Tidepool/Info.plist
       properties:

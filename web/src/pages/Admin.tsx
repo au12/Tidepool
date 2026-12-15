@@ -1,14 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Wrench, Check, ImageIcon, CircleAlert, CircleCheck, Lock, Play, Plus, RefreshCw, Search, Speaker, Trash2, X } from 'lucide-react';
+import { Wrench, Check, ImageIcon, CircleAlert, CircleCheck, Lock, Play, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import type { AdminSettings, ArtistPicturesStatus, CastDevice, CastDiscovery, Me, TidarrInstance } from '@tidepool/shared';
 import { PageTitle } from '../components/Shell';
 import { Artwork } from '../components/Artwork';
 import { Button, Chip, Empty, ErrorNote, Pills, Spinner, Switch } from '../components/ui';
 import { useAdminSettings, useAdminStatus, useAdminUsers, useApprovals, useAudit, useTidarrInstances } from '../lib/hooks';
 import { del, errorMessage, get, patch, post, put } from '../lib/api';
-import { useCastDevices } from '../lib/cast';
+import { SpeakerIcon } from '../components/CastPicker';
 import { useQuery } from '@tanstack/react-query';
 import { plural, relative } from '../lib/format';
 import { toast } from '../state/toast';
@@ -623,20 +623,35 @@ function SpeakerCard({ d }: { d: CastDevice }) {
   const qc = useQueryClient();
   const [name, setName] = useState(d.name);
   const [confirm, setConfirm] = useState(false);
+  const [powering, setPowering] = useState<'on' | 'off' | null>(null);
   useEffect(() => setName(d.name), [d.name]);
-  const change = async (body: Partial<Pick<CastDevice, 'name' | 'format'>>) => {
+  const refresh = () => qc.invalidateQueries({ queryKey: ['cast', 'devices'] });
+  const change = async (body: Partial<Pick<CastDevice, 'name' | 'format' | 'powerOff' | 'hidden'>>) => {
     try {
       await patch(`/api/cast/devices/${d.id}`, body);
-      void qc.invalidateQueries({ queryKey: ['cast', 'devices'] });
+      void refresh();
     } catch (err) {
       toast.error(errorMessage(err));
+    }
+  };
+  const power = async (on: boolean) => {
+    setPowering(on ? 'on' : 'off');
+    try {
+      const r = await post<{ ok: boolean }>(`/api/cast/devices/${d.id}/power`, { on });
+      if (r.ok) toast.success(on ? `Switched ${d.name} on` : `${d.name} is going to standby`);
+      else toast.error(`${d.name} didn’t take the command. Check that network control is on.`);
+      void refresh();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setPowering(null);
     }
   };
   return (
     <div className="rounded-3xl bg-surface p-4">
       <div className="flex items-start gap-3">
         <span className="mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-2 text-ink-2">
-          <Speaker className="h-5 w-5" />
+          <SpeakerIcon icon={d.icon} />
         </span>
         <div className="min-w-0 flex-1">
           <input
@@ -654,35 +669,61 @@ function SpeakerCard({ d }: { d: CastDevice }) {
         </div>
         <button
           type="button"
-          onClick={() => (confirm ? void del(`/api/cast/devices/${d.id}`).then(() => qc.invalidateQueries({ queryKey: ['cast', 'devices'] })) : setConfirm(true))}
+          onClick={() => (confirm ? void del(`/api/cast/devices/${d.id}`).then(refresh) : setConfirm(true))}
           onBlur={() => setConfirm(false)}
+          aria-label={`Remove ${d.name}`}
           className={`rounded-full px-3 py-1.5 text-sm font-semibold ${confirm ? 'bg-coral text-coral-ink' : 'text-ink-3 hover:text-coral'}`}
         >
           {confirm ? 'Remove?' : <Trash2 className="h-4 w-4" />}
         </button>
       </div>
-      <label className="mt-3 block">
-        <span className="mb-1.5 block text-sm font-semibold text-ink-2">Send songs as</span>
-        <select value={d.format} onChange={(e) => void change({ format: e.target.value as CastDevice['format'] })} className={fieldCls}>
-          <option value="auto">Best it can play (original files, MP3 for anything else)</option>
-          <option value="original">Always the original file</option>
-          <option value="mp3">Always MP3 320 (most compatible)</option>
-        </select>
-      </label>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="mb-1.5 block text-sm font-semibold text-ink-2">Send songs as</span>
+          <select value={d.format} onChange={(e) => void change({ format: e.target.value as CastDevice['format'] })} className={fieldCls}>
+            <option value="auto">Best it can play</option>
+            <option value="original">Always the original file</option>
+            <option value="mp3">Always MP3 320 (most compatible)</option>
+          </select>
+        </label>
+        {d.canPowerOff && (
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-semibold text-ink-2">When casting stops</span>
+            <select value={d.powerOff} onChange={(e) => void change({ powerOff: e.target.value as CastDevice['powerOff'] })} className={fieldCls}>
+              <option value="woken">Switch off if Tidepool switched it on</option>
+              <option value="always">Always switch it off</option>
+              <option value="never">Leave it on</option>
+            </select>
+          </label>
+        )}
+      </div>
+      {d.canPowerOff && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="secondary" loading={powering === 'on'} onClick={() => void power(true)}>
+            Switch on
+          </Button>
+          <Button size="sm" variant="secondary" loading={powering === 'off'} onClick={() => void power(false)}>
+            Standby
+          </Button>
+          <span className="text-xs text-ink-3">To check that Tidepool can switch it on and off.</span>
+        </div>
+      )}
     </div>
   );
 }
 
 function Speakers() {
-  const q = useCastDevices();
   const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['cast', 'devices', 'all'], queryFn: () => get<CastDevice[]>('/api/cast/devices?all=1') });
   const settings = useAdminSettings(true);
   const key = useQuery({ queryKey: ['cast', 'key'], queryFn: () => get<{ base: string }>('/api/cast/key') });
   const [address, setAddress] = useState('');
   const [base, setBase] = useState('');
   const [found, setFound] = useState<CastDiscovery | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
   useEffect(() => setBase(String(settings.data?.castBaseUrl.value ?? '')), [settings.data]);
+  const refresh = () => qc.invalidateQueries({ queryKey: ['cast', 'devices'] });
 
   const add = async (addr: string) => {
     setBusy(addr);
@@ -690,8 +731,7 @@ function Speakers() {
       const d = await post<CastDevice>('/api/cast/devices', { address: addr });
       toast.success(`Added ${d.name}`);
       setAddress('');
-      setFound((f) => (f ? { ...f, found: f.found.map((x) => (x.location === addr ? { ...x, added: true } : x)) } : f));
-      void qc.invalidateQueries({ queryKey: ['cast', 'devices'] });
+      void refresh();
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -701,7 +741,10 @@ function Speakers() {
   const search = async () => {
     setBusy('search');
     try {
-      setFound(await post<CastDiscovery>('/api/cast/discover', {}));
+      const r = await post<CastDiscovery>('/api/cast/discover', {});
+      setFound(r);
+      void refresh();
+      if (r.addedNow) toast.success(`Found ${r.addedNow} new speaker${r.addedNow === 1 ? '' : 's'}`);
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -719,73 +762,93 @@ function Speakers() {
     }
   };
 
+  const shown = (q.data ?? []).filter((d) => !d.hidden);
+  const hidden = (q.data ?? []).filter((d) => d.hidden);
   return (
     <div className="mt-6 max-w-2xl">
-      <h2 className="text-xl font-[720]">Speakers</h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-xl font-[720]">Speakers</h2>
+        <Button variant="secondary" size="sm" loading={busy === 'search'} onClick={() => void search()}>
+          <RefreshCw className="h-4 w-4" /> Look again
+        </Button>
+      </div>
       <p className="mt-1 text-sm text-ink-2">
-        Tidepool plays to UPnP / DLNA speakers and receivers itself, so every phone, tablet and browser in the house can use them from the Play on button. Chromecast and AirPlay don’t need
-        setting up here.
+        Receivers, speakers and TVs on your network (UPnP / DLNA) show up here by themselves, and in everyone’s Play on list next to Chromecasts and AirPlay. Tidepool plays to them itself,
+        so the music keeps going when a phone is locked.
       </p>
+      {found && (
+        <p className="mt-2 text-sm text-ink-3">
+          {found.found.length ? `${found.found.length} answered` : 'Nothing answered'}
+          {found.swept?.length ? `, searching ${found.swept.join(', ')}` : ''}
+          {found.multicast ? ' and the whole network' : ''}.
+          {!found.found.length && !found.swept?.length && !found.multicast
+            ? ' Tidepool doesn’t know your home network yet: open Tidepool from a phone or computer at home, or set the address below, then look again.'
+            : ''}
+        </p>
+      )}
 
       <div className="mt-4 grid gap-3">
         {q.isLoading && <Spinner className="mx-auto my-4" />}
-        {(q.data ?? []).map((d) => (
+        {shown.map((d) => (
           <SpeakerCard key={d.id} d={d} />
         ))}
+        {!q.isLoading && !shown.length && <p className="rounded-3xl bg-surface p-4 text-sm text-ink-2">No speakers yet. Make sure they are switched on, then look again.</p>}
       </div>
 
-      <form
-        className="mt-5 flex items-end gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (address.trim()) void add(address.trim());
-        }}
-      >
-        <label className="block flex-1">
-          <span className="mb-1.5 block text-sm font-semibold text-ink-2">Add by IP address</span>
-          <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="e.g. 10.0.10.30" className={fieldCls} />
-        </label>
-        <Button type="submit" variant="primary" loading={!!busy && busy === address.trim()} disabled={!address.trim()}>
-          <Plus className="h-4 w-4" /> Add
-        </Button>
-        <Button variant="secondary" loading={busy === 'search'} onClick={() => void search()}>
-          <Search className="h-4 w-4" /> Find
-        </Button>
-      </form>
-
-      {found && (
-        <div className="mt-3 rounded-3xl bg-surface p-4">
-          {found.found.length ? (
-            <div className="grid gap-2">
-              {found.found.map((f) => (
-                <div key={f.location} className="flex items-center gap-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="line-clamp-1 font-semibold">{f.name}</p>
-                    <p className="line-clamp-1 text-sm text-ink-2">
-                      {[f.manufacturer, f.model].filter(Boolean).join(' ')} · {f.host}
-                    </p>
-                  </div>
-                  {f.added ? (
-                    <Chip>
-                      <Check className="h-3 w-3" /> Added
-                    </Chip>
-                  ) : (
-                    <Button size="sm" variant="secondary" loading={busy === f.location} onClick={() => void add(f.location)}>
-                      Add
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-ink-2">
-              {found.multicast
-                ? 'No speakers answered.'
-                : 'Tidepool couldn’t search your network. That’s normal when the container uses Docker’s default bridge network. Add the receiver by its IP address instead (you’ll find it in the receiver’s network settings or your router).'}
-            </p>
-          )}
+      {hidden.length > 0 && (
+        <div className="mt-6">
+          <h3 className="font-[700]">Removed</h3>
+          <p className="mt-1 text-sm text-ink-2">Not in anyone’s Play on list, and searches leave them out.</p>
+          <div className="mt-2 grid gap-2">
+            {hidden.map((d) => (
+              <div key={d.id} className="flex items-center gap-3 rounded-2xl bg-surface px-4 py-2.5">
+                <SpeakerIcon icon={d.icon} className="h-4 w-4 text-ink-3" />
+                <span className="min-w-0 flex-1">
+                  <span className="line-clamp-1 font-semibold">{d.name}</span>
+                  <span className="line-clamp-1 text-sm text-ink-3">
+                    {[d.manufacturer, d.model].filter(Boolean).join(' ')} · {d.host}
+                  </span>
+                </span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() =>
+                    void patch(`/api/cast/devices/${d.id}`, { hidden: false })
+                      .then(refresh)
+                      .catch((err) => toast.error(errorMessage(err)))
+                  }
+                >
+                  Show again
+                </Button>
+              </div>
+            ))}
+          </div>
         </div>
       )}
+
+      <div className="mt-6">
+        {showAdd ? (
+          <form
+            className="flex items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (address.trim()) void add(address.trim());
+            }}
+          >
+            <label className="block flex-1">
+              <span className="mb-1.5 block text-sm font-semibold text-ink-2">Add by IP address</span>
+              <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="e.g. 10.0.10.30" className={fieldCls} autoFocus />
+            </label>
+            <Button type="submit" variant="primary" loading={!!busy && busy === address.trim()} disabled={!address.trim()}>
+              <Plus className="h-4 w-4" /> Add
+            </Button>
+          </form>
+        ) : (
+          <button type="button" onClick={() => setShowAdd(true)} className="text-sm font-semibold text-glass hover:underline">
+            Don’t see yours? Add it by its IP address
+          </button>
+        )}
+      </div>
 
       <div className="mt-8">
         <h3 className="font-[700]">Address speakers use to reach Tidepool</h3>
@@ -805,8 +868,8 @@ function Speakers() {
       <div className="mt-8 rounded-3xl bg-surface p-4 text-sm text-ink-2">
         <p className="font-semibold text-ink">Denon and Marantz receivers</p>
         <p className="mt-1">
-          Turn on Setup → Network → Network Control (“Always On”), so the receiver can be woken from standby. It may take up to 20 seconds to start the first song after waking up; Tidepool waits
-          for it.
+          Turn on Setup → Network → Network Control (“Always On”), so the receiver can be woken from standby and switched back off. It may take up to 20 seconds to start the first song
+          after waking up; Tidepool waits for it. When casting stops, Tidepool puts the receiver in standby unless someone switched it to another input (like the TV).
         </p>
       </div>
     </div>

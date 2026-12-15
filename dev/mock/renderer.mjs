@@ -8,7 +8,11 @@
 //   startRenderer({ port: 9410, name: 'Living Room', speed: 1 })
 //
 // GET /mock/state shows what it is doing; POST /mock/standby puts it back in standby.
+// Like a real Denon it also answers the "goform" HTTP control on its port (power, input), and
+// with `ssdp: true` it answers unicast/multicast M-SEARCH on UDP 1900 (for the network sweep).
 import http from 'node:http';
+import dgram from 'node:dgram';
+import { networkInterfaces } from 'node:os';
 
 const xmlEsc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const unesc = (s) => String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
@@ -18,10 +22,13 @@ const hms = (sec) => {
 };
 const parseHms = (v) => (v ? v.split(':').map(Number).reduce((a, p) => a * 60 + p, 0) : 0);
 
-export function startRenderer({ port = 9410, name = 'Living Room', speed = Number(process.env.MOCK_RENDERER_SPEED || 1) } = {}) {
+export function startRenderer({ port = 9410, name = 'Living Room', speed = Number(process.env.MOCK_RENDERER_SPEED || 1), ssdp = process.env.MOCK_SSDP === '1' } = {}) {
   const udn = `uuid:mock-denon-${port}`;
   const st = {
     standby: true,
+    power: 'STANDBY',
+    input: 'TV',
+    powerLog: [],
     uri: '',
     meta: '',
     nextUri: '',
@@ -128,9 +135,31 @@ ${['SetAVTransportURI', 'SetNextAVTransportURI', 'Play', 'Pause', 'Stop', 'Seek'
     }
     if (u.pathname === '/mock/standby') {
       st.standby = true;
+      st.power = 'STANDBY';
       st.transport = 'STOPPED';
       res.writeHead(204);
       return res.end();
+    }
+    // Denon's HTTP control ("goform"), as on port 8080 of an AVR-X.
+    if (req.method === 'GET' && u.pathname === '/goform/formMainZone_MainZoneXmlStatusLite.xml') {
+      res.writeHead(200, { 'content-type': 'text/xml' });
+      return res.end(
+        `<?xml version="1.0" encoding="utf-8" ?><item><Power><value>${st.power}</value></Power><InputFuncSelect><value>${st.input}</value></InputFuncSelect><VolumeDisplay><value>Absolute</value></VolumeDisplay><MasterVolume><value>-40.0</value></MasterVolume><Mute><value>off</value></Mute></item>`,
+      );
+    }
+    if (req.method === 'GET' && u.pathname === '/goform/formiPhoneAppDirect.xml') {
+      const cmd = decodeURIComponent(u.search.slice(1));
+      st.powerLog.push(cmd);
+      if (cmd === 'PWSTANDBY') {
+        st.power = 'STANDBY';
+        st.standby = true;
+        st.transport = st.uri ? 'STOPPED' : 'NO_MEDIA_PRESENT';
+      } else if (cmd === 'PWON') {
+        st.power = 'ON';
+        st.standby = false;
+      } else if (cmd.startsWith('SI')) st.input = cmd.slice(2);
+      res.writeHead(200, { 'content-type': 'text/xml' });
+      return res.end('');
     }
     if (req.method !== 'POST' || !u.pathname.startsWith('/upnp/control/')) {
       res.writeHead(404);
@@ -164,8 +193,12 @@ ${['SetAVTransportURI', 'SetNextAVTransportURI', 'Play', 'Pause', 'Stop', 'Seek'
       case 'Play': {
         if (st.standby) {
           st.standby = false; // wakes up, but this first Play is refused
+          st.power = 'ON';
+          st.input = 'NET';
           return fault(res, 701, 'Transition not available');
         }
+        st.power = 'ON';
+        st.input = 'NET';
         if (!st.uri) return fault(res, 701, 'No media');
         if (st.transport === 'PAUSED_PLAYBACK') {
           st.startedAt = Date.now() - (st.pausedAt / speed) * 1000;
@@ -216,12 +249,43 @@ ${['SetAVTransportURI', 'SetNextAVTransportURI', 'Play', 'Pause', 'Stop', 'Seek'
     }
   });
   server.listen(port);
+
+  let udp = null;
+  if (ssdp) {
+    udp = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    udp.on('error', () => {});
+    udp.on('message', (msg, rinfo) => {
+      const text = msg.toString('utf8');
+      if (!/^M-SEARCH/i.test(text) || !/ssdp:all|MediaRenderer|upnp:rootdevice/i.test(text)) return;
+      const ip = Object.values(networkInterfaces()).flat().find((n) => n && n.family === 'IPv4' && !n.internal)?.address ?? '127.0.0.1';
+      const reply = [
+        'HTTP/1.1 200 OK',
+        'CACHE-CONTROL: max-age=180',
+        `LOCATION: http://${ip}:${port}/upnp/desc/aios_device/aios_device.xml`,
+        'ST: urn:schemas-upnp-org:device:MediaRenderer:1',
+        `USN: ${udn}::urn:schemas-upnp-org:device:MediaRenderer:1`,
+        'SERVER: mock/1.0 UPnP/1.0 Denon',
+        '',
+        '',
+      ].join('\r\n');
+      udp.send(reply, rinfo.port, rinfo.address);
+    });
+    udp.bind(1900, () => {
+      try {
+        udp.addMembership('239.255.255.250');
+      } catch {
+        /* no multicast here */
+      }
+    });
+  }
+
   return {
     server,
     state: st,
     close: () => {
       clearInterval(timer);
       server.close();
+      udp?.close();
     },
   };
 }

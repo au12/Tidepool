@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             _ = Downloads.shared
             _ = Equalizer.shared
             GoogleCastHub.setUp()
+            CastVolumeButtons.shared.start()
             WidgetBridge.start()
         }
         TidepoolShortcuts.updateAppShortcutParameters()

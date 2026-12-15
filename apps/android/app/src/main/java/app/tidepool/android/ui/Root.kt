@@ -1,5 +1,10 @@
 package app.tidepool.android.ui
 
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.dp
+import app.tidepool.android.ui.screens.CastVolumePill
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -190,6 +195,9 @@ private fun MainScaffold() {
         }
 
         ReplaceQueueDialog()
+
+        // The phone's volume buttons while casting: the speaker's volume, at the top of the screen.
+        CastVolumePill(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).zIndex(2f))
 
         AnimatedVisibility(playerOpen, enter = slideInVertically(tween(320)) { it }, exit = slideOutVertically(tween(260)) { it }) {
             BackHandler { Nav.playerOpen.value = false }

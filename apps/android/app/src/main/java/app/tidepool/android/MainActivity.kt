@@ -1,5 +1,7 @@
 package app.tidepool.android
 
+import android.view.KeyEvent
+import app.tidepool.android.cast.Casting
 import android.Manifest
 import android.app.SearchManager
 import android.content.Intent
@@ -34,6 +36,16 @@ class MainActivity : ComponentActivity() {
                 TidepoolRoot()
             }
         }
+    }
+
+    /** While casting, the volume buttons set the speaker's volume, not the phone's. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val up = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
+        if ((up || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) && Casting.remoteVolume.value != null && Casting.remoteName.value != null) {
+            if (event.action == KeyEvent.ACTION_DOWN) Casting.volumeKey(up)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onNewIntent(intent: Intent) {

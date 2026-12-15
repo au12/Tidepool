@@ -53,6 +53,8 @@ class SpeakerPlayer(
     private var playWhenReady = false
     private var playbackState = Player.STATE_IDLE
     private var volume = 30
+    private var volumeKnown = false
+    private var volumeSend: Job? = null
     private var sent: List<String> = emptyList()
     private var quietUntil = 0L
     private var poll: Job? = null
@@ -74,7 +76,8 @@ class SpeakerPlayer(
             Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS,
             Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_METADATA,
         )
-        if (device.hasVolume) {
+        // The system volume buttons and panel drive the speaker once its volume is known.
+        if (device.hasVolume && volumeKnown) {
             cmds.addAll(
                 Player.COMMAND_GET_DEVICE_VOLUME, Player.COMMAND_SET_DEVICE_VOLUME, Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS,
                 Player.COMMAND_ADJUST_DEVICE_VOLUME, Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS,
@@ -246,8 +249,19 @@ class SpeakerPlayer(
 
     override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int): ListenableFuture<*> {
         volume = deviceVolume.coerceIn(0, 100)
+        volumeKnown = true
         Casting.remoteVolume.value = volume
-        scope.launch { control("volume", volume.toDouble()) }
+        // Buttons and sliders send many steps: send the newest one, a few times a second at most.
+        if (volumeSend?.isActive != true) {
+            volumeSend = scope.launch {
+                var last = -1
+                while (volume != last) {
+                    last = volume
+                    control("volume", last.toDouble())
+                    delay(120)
+                }
+            }
+        }
         return Futures.immediateVoidFuture()
     }
 
@@ -310,7 +324,8 @@ class SpeakerPlayer(
                 if (i >= 0) index = i
             }
         }
-        st.volume?.let { volume = it; Casting.remoteVolume.value = it }
+        // Don't let an older answer undo a volume change that is still on its way.
+        if (volumeSend?.isActive != true) st.volume?.let { volume = it; volumeKnown = true; Casting.remoteVolume.value = it }
         if (st.state == "error") st.error?.let { Toasts.show(it) }
         when (st.state) {
             "playing" -> { playWhenReady = true; playbackState = Player.STATE_READY }

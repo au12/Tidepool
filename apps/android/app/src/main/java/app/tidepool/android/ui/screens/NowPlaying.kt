@@ -1,5 +1,6 @@
 package app.tidepool.android.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -237,6 +238,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     Icon(if (repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, "Repeat", tint = if (repeat == Player.REPEAT_MODE_OFF) Pool.ink.copy(alpha = 0.6f) else Pool.glass)
                 }
             }
+            val casting by Casting.remoteName.collectAsState()
+            AnimatedVisibility(casting != null) {
+                Box(Modifier.padding(top = 10.dp)) { CastCard(onDark = true) }
+            }
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 PanelButton(Icons.Rounded.Lyrics, "Lyrics", panel == Panel.LYRICS) { panel = if (panel == Panel.LYRICS) Panel.NONE else Panel.LYRICS }
                 SleepButton()
@@ -284,7 +289,6 @@ private fun SongInfo(song: Song?, fav: Boolean, records: Map<String, DownloadRec
                     artists.forEach { a -> DropdownMenuItem(text = { Text(a.name) }, onClick = { artistMenu = false; Nav.go("artist/${a.id}") }) }
                 }
             }
-            CastLine(14)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (song?.isRadio == true) Badge("LIVE", Pool.coral)
