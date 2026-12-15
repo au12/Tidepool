@@ -68,7 +68,7 @@ private struct PlaybackSettings: View {
 
 /// The menu bar, the mini player and keyboard shortcuts that work in any app.
 private struct ControlsSettings: View {
-    @AppStorage("mac.menuBar") private var menuBar = true
+    @AppStorage(StatusItemController.key) private var menuBar = true
     @AppStorage(MiniPlayerController.showOnMinimizeKey) private var miniOnMinimize = true
     @State private var hotKeys = GlobalHotKeys.shared
 

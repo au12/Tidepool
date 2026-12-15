@@ -171,10 +171,73 @@ struct MenuBarPlayer: View {
     }
 }
 
-/// The menu bar icon: a waveform while playing, a note otherwise.
-struct MenuBarLabel: View {
-    @State private var player = Player.shared
-    var body: some View {
-        Image(systemName: player.isPlaying ? "waveform" : "music.note")
+/// Tidepool in the menu bar: an icon (a waveform while playing) that opens the mini player
+/// controls in a popover. Plain AppKit rather than SwiftUI's MenuBarExtra, whose `isInserted`
+/// binding to a stored setting made the app hang at launch.
+@MainActor
+final class StatusItemController: NSObject {
+    static let shared = StatusItemController()
+    static let key = "mac.menuBar"
+
+    private var item: NSStatusItem?
+    private lazy var popover: NSPopover = {
+        let p = NSPopover()
+        p.behavior = .transient
+        p.contentViewController = NSHostingController(rootView: MenuBarPlayer()
+            .environment(Player.shared)
+            .environment(Favorites.shared)
+            .environment(Nav.shared))
+        return p
+    }()
+
+    func start() {
+        update()
+        // Settings → Controls changes the setting; follow it.
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { StatusItemController.shared.update() }
+        }
+        followPlayer()
+    }
+
+    private func update() {
+        let on = UserDefaults.standard.object(forKey: Self.key) as? Bool ?? true
+        if on, item == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            item.button?.target = self
+            item.button?.action = #selector(toggle(_:))
+            item.button?.toolTip = "Tidepool"
+            self.item = item
+            setIcon()
+        } else if !on, let item {
+            if popover.isShown { popover.performClose(nil) }
+            NSStatusBar.system.removeStatusItem(item)
+            self.item = nil
+        }
+    }
+
+    private func setIcon() {
+        let name = Player.shared.isPlaying ? "waveform" : "music.note"
+        item?.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "Tidepool")
+    }
+
+    /// Swaps the icon when playback starts or stops.
+    private func followPlayer() {
+        withObservationTracking {
+            _ = Player.shared.isPlaying
+        } onChange: {
+            Task { @MainActor in
+                StatusItemController.shared.setIcon()
+                StatusItemController.shared.followPlayer()
+            }
+        }
+    }
+
+    @objc private func toggle(_ sender: NSStatusBarButton) {
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
+        }
     }
 }

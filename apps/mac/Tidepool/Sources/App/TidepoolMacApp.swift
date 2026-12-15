@@ -4,7 +4,6 @@ import SwiftUI
 @main
 struct TidepoolMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @AppStorage("mac.menuBar") private var menuBar = true
 
     var body: some Scene {
         // One main window, like Music: closing it keeps the music playing, and clicking the
@@ -23,17 +22,6 @@ struct TidepoolMacApp: App {
         .defaultSize(width: 1280, height: 820)
         .windowToolbarStyle(.unified)
         .commands { TidepoolCommands() }
-
-        // Play, pause and skip from the menu bar (Settings → Controls turns it off).
-        MenuBarExtra(isInserted: $menuBar) {
-            MenuBarPlayer()
-                .environment(Player.shared)
-                .environment(Favorites.shared)
-                .environment(Nav.shared)
-        } label: {
-            MenuBarLabel()
-        }
-        .menuBarExtraStyle(.window)
 
         Settings {
             SettingsView()
@@ -66,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         MiniPlayerController.shared.start()
+        StatusItemController.shared.start()
         GlobalHotKeys.shared.start()
         // Tidepool Connect: show up as one of your devices, and take "play here" from the others.
         _ = Equalizer.shared
