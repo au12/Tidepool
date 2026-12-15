@@ -123,5 +123,8 @@ struct RootView: View {
             ToastOverlay()
         }
         .animation(.easeInOut(duration: 0.3), value: session.isSignedIn)
+        #if DEBUG
+        .task { await ScreenshotMode.apply() }
+        #endif
     }
 }

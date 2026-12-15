@@ -163,6 +163,17 @@ final class AppSession {
         }
     }
 
+    #if DEBUG
+    /// Screenshots in CI (`App/ScreenshotMode.swift`): signs in with a token made beforehand.
+    func debugSignIn(server: URL, token: String) {
+        serverURL = server
+        activeURL = server
+        self.token = token
+        UserDefaults.standard.set(server.absoluteString, forKey: "serverURL")
+        Keychain.set(token, for: "token")
+    }
+    #endif
+
     func signOut() {
         let api = self.api
         Task { _ = try? await api.data(api.request(api.url("/api/auth/logout"), method: "POST")) }

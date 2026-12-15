@@ -1,0 +1,110 @@
+name: App screenshots
+
+# Started by hand (Actions → App screenshots → Run workflow). Runs the iPhone app in the simulator and the
+# Android app in an emulator against the dev mock, and uploads one screenshot per page as artifacts.
+on:
+  workflow_dispatch:
+    inputs:
+      routes:
+        description: Pages to shoot (home search library discover settings player album:<id> artist:<id> playlist:<id>)
+        required: false
+        default: home search library discover album:ndbskt1d artist:nda230m9 playlist:ndp-seed-1 settings player
+
+permissions:
+  contents: read
+
+env:
+  ROUTES: ${{ inputs.routes || 'home search library discover album:ndbskt1d artist:nda230m9 playlist:ndp-seed-1 settings player' }}
+
+jobs:
+  ios:
+    name: iPhone screenshots
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund && npm run build
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Build for the simulator
+        working-directory: apps/ios
+        run: |
+          set -o pipefail
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -project Tidepool.xcodeproj -scheme Tidepool -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Screenshots
+        run: |
+          token=$(dev/scripts/app-shots-server.sh)
+          dev/scripts/ios-shots.sh apps/ios/build/Build/Products/Debug-iphonesimulator/Tidepool.app "$token" shots $ROUTES
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screens
+          path: |
+            shots/
+            server.log
+          retention-days: 14
+
+  android:
+    name: Android screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund && npm run build
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+      - name: Build debug APK
+        working-directory: apps/android
+        run: gradle --no-daemon assembleDebug
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Start the mock server
+        run: echo "TP_TOKEN=$(dev/scripts/app-shots-server.sh)" >> "$GITHUB_ENV"
+
+      - name: Screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          script: dev/scripts/android-shots.sh apps/android/app/build/outputs/apk/debug/app-debug.apk "$TP_TOKEN" shots $ROUTES
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screens
+          path: |
+            shots/
+            server.log
+          retention-days: 14
