@@ -44,155 +44,9 @@ struct SongTable: View {
     var body: some View {
         let rows = rows
         Table(rows, selection: $selection, sortOrder: $sortOrder, columnCustomization: $columns) {
-            Group {
-                TableColumn("#", value: \SongRow.id) { row in
-                    if player.current?.id == row.song.id {
-                        PlayingIndicator(playing: player.isPlaying)
-                    } else {
-                        Text(row.number).foregroundStyle(.secondary).monospacedDigit()
-                    }
-                }
-                .width(min: 24, ideal: 30, max: 60)
-                .customizationID(SongColumn.number.rawValue)
-                .defaultVisibility(shows(.number))
-
-                TableColumn(Text(Image(systemName: "photo")), value: \SongRow.album) { row in
-                    ZStack {
-                        ArtworkView(coverArt: row.song.coverArt, size: 22, radius: 3)
-                        if player.current?.id == row.song.id && !numberShown {
-                            Color.black.opacity(0.35).clipShape(RoundedRectangle(cornerRadius: 3))
-                            PlayingIndicator(playing: player.isPlaying).foregroundStyle(.white).font(.caption)
-                        }
-                    }
-                    .frame(width: 22, height: 22)
-                }
-                .width(26)
-                .customizationID(SongColumn.artwork.rawValue)
-                .defaultVisibility(shows(.artwork))
-
-                TableColumn("Title", value: \SongRow.title) { row in
-                    Text(row.song.title).fontWeight(player.current?.id == row.song.id ? .semibold : .regular)
-                }
-                .width(min: 120, ideal: 260)
-                .customizationID(SongColumn.title.rawValue)
-                .defaultVisibility(shows(.title))
-
-                TableColumn("Artist", value: \SongRow.artist) { row in Text(row.artist) }
-                    .width(min: 80, ideal: 170)
-                    .customizationID(SongColumn.artist.rawValue)
-                    .defaultVisibility(shows(.artist))
-
-                TableColumn("Album", value: \SongRow.album) { row in Text(row.album) }
-                    .width(min: 80, ideal: 190)
-                    .customizationID(SongColumn.album.rawValue)
-                    .defaultVisibility(shows(.album))
-
-                TableColumn("Album Artist", value: \SongRow.albumArtist) { row in Text(row.albumArtist) }
-                    .width(min: 80, ideal: 150)
-                    .customizationID(SongColumn.albumArtist.rawValue)
-                    .defaultVisibility(shows(.albumArtist))
-
-                TableColumn("Composer", value: \SongRow.composer) { row in Text(row.composer) }
-                    .width(min: 80, ideal: 150)
-                    .customizationID(SongColumn.composer.rawValue)
-                    .defaultVisibility(shows(.composer))
-
-                TableColumn("Genre", value: \SongRow.genre) { row in Text(row.genre) }
-                    .width(min: 60, ideal: 110)
-                    .customizationID(SongColumn.genre.rawValue)
-                    .defaultVisibility(shows(.genre))
-            }
-
-            Group {
-                TableColumn("Year", value: \SongRow.year) { row in Text(row.year > 0 ? String(row.year) : "").monospacedDigit() }
-                    .width(min: 36, ideal: 44, max: 70)
-                    .customizationID(SongColumn.year.rawValue)
-                    .defaultVisibility(shows(.year))
-
-                TableColumn("Time", value: \SongRow.duration) { row in
-                    Text(formatDuration(Double(row.duration))).monospacedDigit()
-                }
-                .width(min: 40, ideal: 48, max: 80)
-                .customizationID(SongColumn.time.rawValue)
-                .defaultVisibility(shows(.time))
-
-                TableColumn("Track", value: \SongRow.track) { row in Text(row.track > 0 ? String(row.track) : "").monospacedDigit() }
-                    .width(min: 30, ideal: 40, max: 70)
-                    .customizationID(SongColumn.track.rawValue)
-                    .defaultVisibility(shows(.track))
-
-                TableColumn("Disc", value: \SongRow.disc) { row in Text(row.disc > 0 ? String(row.disc) : "").monospacedDigit() }
-                    .width(min: 30, ideal: 36, max: 70)
-                    .customizationID(SongColumn.disc.rawValue)
-                    .defaultVisibility(shows(.disc))
-
-                TableColumn("Plays", value: \SongRow.plays) { row in Text(row.plays > 0 ? String(row.plays) : "").monospacedDigit() }
-                    .width(min: 34, ideal: 44, max: 80)
-                    .customizationID(SongColumn.plays.rawValue)
-                    .defaultVisibility(shows(.plays))
-
-                TableColumn("Last Played", value: \SongRow.lastPlayed) { row in Text(SongRow.shortDate(row.lastPlayed)) }
-                    .width(min: 70, ideal: 90)
-                    .customizationID(SongColumn.lastPlayed.rawValue)
-                    .defaultVisibility(shows(.lastPlayed))
-
-                TableColumn("Date Added", value: \SongRow.added) { row in Text(SongRow.shortDate(row.added)) }
-                    .width(min: 70, ideal: 90)
-                    .customizationID(SongColumn.added.rawValue)
-                    .defaultVisibility(shows(.added))
-
-                TableColumn("Rating", value: \SongRow.rating) { row in
-                    RatingStars(rating: ratings[row.song.id] ?? row.rating) { stars in rate(row.song, stars) }
-                        .disabled(row.song.isPreview || row.song.isRadio)
-                }
-                .width(min: 66, ideal: 70, max: 90)
-                .customizationID(SongColumn.rating.rawValue)
-                .defaultVisibility(shows(.rating))
-            }
-
-            Group {
-                TableColumn("Quality", value: \SongRow.quality) { row in Text(row.song.qualityLabel ?? "") }
-                    .width(min: 50, ideal: 84)
-                    .customizationID(SongColumn.quality.rawValue)
-                    .defaultVisibility(shows(.quality))
-
-                TableColumn("Kind", value: \SongRow.format) { row in Text(row.format) }
-                    .width(min: 36, ideal: 50, max: 90)
-                    .customizationID(SongColumn.format.rawValue)
-                    .defaultVisibility(shows(.format))
-
-                TableColumn("Bit Rate", value: \SongRow.bitRate) { row in Text(row.bitRate > 0 ? "\(row.bitRate) kbps" : "").monospacedDigit() }
-                    .width(min: 56, ideal: 72, max: 100)
-                    .customizationID(SongColumn.bitRate.rawValue)
-                    .defaultVisibility(shows(.bitRate))
-
-                TableColumn("Sample Rate", value: \SongRow.sampleRate) { row in Text(SongRow.sampleRateText(row.sampleRate, bits: row.song.bitDepth)).monospacedDigit() }
-                    .width(min: 60, ideal: 84, max: 120)
-                    .customizationID(SongColumn.sampleRate.rawValue)
-                    .defaultVisibility(shows(.sampleRate))
-
-                TableColumn("Size", value: \SongRow.size) { row in
-                    Text(row.size > 0 ? ByteCountFormatter.string(fromByteCount: row.size, countStyle: .file) : "").monospacedDigit()
-                }
-                .width(min: 50, ideal: 66, max: 100)
-                .customizationID(SongColumn.size.rawValue)
-                .defaultVisibility(shows(.size))
-
-                TableColumn("BPM", value: \SongRow.bpm) { row in Text(row.bpm > 0 ? String(row.bpm) : "").monospacedDigit() }
-                    .width(min: 30, ideal: 40, max: 70)
-                    .customizationID(SongColumn.bpm.rawValue)
-                    .defaultVisibility(shows(.bpm))
-
-                TableColumn("Comment", value: \SongRow.comment) { row in Text(row.comment) }
-                    .width(min: 80, ideal: 160)
-                    .customizationID(SongColumn.comment.rawValue)
-                    .defaultVisibility(shows(.comment))
-
-                TableColumn(Text(Image(systemName: "heart")), value: \SongRow.favorite) { row in HeartButton(id: row.song.id, song: row.song) }
-                    .width(22)
-                    .customizationID(SongColumn.favorite.rawValue)
-                    .defaultVisibility(shows(.favorite))
-            }
+            nameColumns
+            numberColumns
+            fileColumns
         }
         .contextMenu(forSelectionType: Int.self) { ids in
             let picked = picked(ids, in: rows)
@@ -210,6 +64,164 @@ struct SongTable: View {
             }
         }
         .modifier(FitRows(count: rows.count, on: fitsRows))
+    }
+
+    // The columns are in three groups so the compiler can check them quickly (one big Table body times out).
+
+    /// Title, artist, album and the other names.
+    @TableColumnBuilder<SongRow, KeyPathComparator<SongRow>>
+    private var nameColumns: some TableColumnContent<SongRow, KeyPathComparator<SongRow>> {
+        TableColumn("#", value: \SongRow.id) { row in
+            if player.current?.id == row.song.id {
+                PlayingIndicator(playing: player.isPlaying)
+            } else {
+                Text(row.number).foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+        .width(min: 24, ideal: 30, max: 60)
+        .customizationID(SongColumn.number.rawValue)
+        .defaultVisibility(shows(.number))
+
+        TableColumn(Text(Image(systemName: "photo")), value: \SongRow.album) { row in
+            ZStack {
+                ArtworkView(coverArt: row.song.coverArt, size: 22, radius: 3)
+                if player.current?.id == row.song.id && !numberShown {
+                    Color.black.opacity(0.35).clipShape(RoundedRectangle(cornerRadius: 3))
+                    PlayingIndicator(playing: player.isPlaying).foregroundStyle(.white).font(.caption)
+                }
+            }
+            .frame(width: 22, height: 22)
+        }
+        .width(26)
+        .customizationID(SongColumn.artwork.rawValue)
+        .defaultVisibility(shows(.artwork))
+
+        TableColumn("Title", value: \SongRow.title) { row in
+            Text(row.song.title).fontWeight(player.current?.id == row.song.id ? .semibold : .regular)
+        }
+        .width(min: 120, ideal: 260)
+        .customizationID(SongColumn.title.rawValue)
+        .defaultVisibility(shows(.title))
+
+        TableColumn("Artist", value: \SongRow.artist) { row in Text(row.artist) }
+            .width(min: 80, ideal: 170)
+            .customizationID(SongColumn.artist.rawValue)
+            .defaultVisibility(shows(.artist))
+
+        TableColumn("Album", value: \SongRow.album) { row in Text(row.album) }
+            .width(min: 80, ideal: 190)
+            .customizationID(SongColumn.album.rawValue)
+            .defaultVisibility(shows(.album))
+
+        TableColumn("Album Artist", value: \SongRow.albumArtist) { row in Text(row.albumArtist) }
+            .width(min: 80, ideal: 150)
+            .customizationID(SongColumn.albumArtist.rawValue)
+            .defaultVisibility(shows(.albumArtist))
+
+        TableColumn("Composer", value: \SongRow.composer) { row in Text(row.composer) }
+            .width(min: 80, ideal: 150)
+            .customizationID(SongColumn.composer.rawValue)
+            .defaultVisibility(shows(.composer))
+
+        TableColumn("Genre", value: \SongRow.genre) { row in Text(row.genre) }
+            .width(min: 60, ideal: 110)
+            .customizationID(SongColumn.genre.rawValue)
+            .defaultVisibility(shows(.genre))
+    }
+
+    /// Year, time, numbers, plays, dates and rating.
+    @TableColumnBuilder<SongRow, KeyPathComparator<SongRow>>
+    private var numberColumns: some TableColumnContent<SongRow, KeyPathComparator<SongRow>> {
+        TableColumn("Year", value: \SongRow.year) { row in Text(row.year > 0 ? String(row.year) : "").monospacedDigit() }
+            .width(min: 36, ideal: 44, max: 70)
+            .customizationID(SongColumn.year.rawValue)
+            .defaultVisibility(shows(.year))
+
+        TableColumn("Time", value: \SongRow.duration) { row in
+            Text(formatDuration(Double(row.duration))).monospacedDigit()
+        }
+        .width(min: 40, ideal: 48, max: 80)
+        .customizationID(SongColumn.time.rawValue)
+        .defaultVisibility(shows(.time))
+
+        TableColumn("Track", value: \SongRow.track) { row in Text(row.track > 0 ? String(row.track) : "").monospacedDigit() }
+            .width(min: 30, ideal: 40, max: 70)
+            .customizationID(SongColumn.track.rawValue)
+            .defaultVisibility(shows(.track))
+
+        TableColumn("Disc", value: \SongRow.disc) { row in Text(row.disc > 0 ? String(row.disc) : "").monospacedDigit() }
+            .width(min: 30, ideal: 36, max: 70)
+            .customizationID(SongColumn.disc.rawValue)
+            .defaultVisibility(shows(.disc))
+
+        TableColumn("Plays", value: \SongRow.plays) { row in Text(row.plays > 0 ? String(row.plays) : "").monospacedDigit() }
+            .width(min: 34, ideal: 44, max: 80)
+            .customizationID(SongColumn.plays.rawValue)
+            .defaultVisibility(shows(.plays))
+
+        TableColumn("Last Played", value: \SongRow.lastPlayed) { row in Text(SongRow.shortDate(row.lastPlayed)) }
+            .width(min: 70, ideal: 90)
+            .customizationID(SongColumn.lastPlayed.rawValue)
+            .defaultVisibility(shows(.lastPlayed))
+
+        TableColumn("Date Added", value: \SongRow.added) { row in Text(SongRow.shortDate(row.added)) }
+            .width(min: 70, ideal: 90)
+            .customizationID(SongColumn.added.rawValue)
+            .defaultVisibility(shows(.added))
+
+        TableColumn("Rating", value: \SongRow.rating) { row in
+            RatingStars(rating: ratings[row.song.id] ?? row.rating) { stars in rate(row.song, stars) }
+                .disabled(row.song.isPreview || row.song.isRadio)
+        }
+        .width(min: 66, ideal: 70, max: 90)
+        .customizationID(SongColumn.rating.rawValue)
+        .defaultVisibility(shows(.rating))
+    }
+
+    /// Quality, format, size and the rest, and the heart.
+    @TableColumnBuilder<SongRow, KeyPathComparator<SongRow>>
+    private var fileColumns: some TableColumnContent<SongRow, KeyPathComparator<SongRow>> {
+        TableColumn("Quality", value: \SongRow.quality) { row in Text(row.song.qualityLabel ?? "") }
+            .width(min: 50, ideal: 84)
+            .customizationID(SongColumn.quality.rawValue)
+            .defaultVisibility(shows(.quality))
+
+        TableColumn("Kind", value: \SongRow.format) { row in Text(row.format) }
+            .width(min: 36, ideal: 50, max: 90)
+            .customizationID(SongColumn.format.rawValue)
+            .defaultVisibility(shows(.format))
+
+        TableColumn("Bit Rate", value: \SongRow.bitRate) { row in Text(row.bitRate > 0 ? "\(row.bitRate) kbps" : "").monospacedDigit() }
+            .width(min: 56, ideal: 72, max: 100)
+            .customizationID(SongColumn.bitRate.rawValue)
+            .defaultVisibility(shows(.bitRate))
+
+        TableColumn("Sample Rate", value: \SongRow.sampleRate) { row in Text(SongRow.sampleRateText(row.sampleRate, bits: row.song.bitDepth)).monospacedDigit() }
+            .width(min: 60, ideal: 84, max: 120)
+            .customizationID(SongColumn.sampleRate.rawValue)
+            .defaultVisibility(shows(.sampleRate))
+
+        TableColumn("Size", value: \SongRow.size) { row in
+            Text(row.size > 0 ? ByteCountFormatter.string(fromByteCount: row.size, countStyle: .file) : "").monospacedDigit()
+        }
+        .width(min: 50, ideal: 66, max: 100)
+        .customizationID(SongColumn.size.rawValue)
+        .defaultVisibility(shows(.size))
+
+        TableColumn("BPM", value: \SongRow.bpm) { row in Text(row.bpm > 0 ? String(row.bpm) : "").monospacedDigit() }
+            .width(min: 30, ideal: 40, max: 70)
+            .customizationID(SongColumn.bpm.rawValue)
+            .defaultVisibility(shows(.bpm))
+
+        TableColumn("Comment", value: \SongRow.comment) { row in Text(row.comment) }
+            .width(min: 80, ideal: 160)
+            .customizationID(SongColumn.comment.rawValue)
+            .defaultVisibility(shows(.comment))
+
+        TableColumn(Text(Image(systemName: "heart")), value: \SongRow.favorite) { row in HeartButton(id: row.song.id, song: row.song) }
+            .width(22)
+            .customizationID(SongColumn.favorite.rawValue)
+            .defaultVisibility(shows(.favorite))
     }
 
     private var defaults: Set<SongColumn> { kind.visible.union(alsoShow) }
