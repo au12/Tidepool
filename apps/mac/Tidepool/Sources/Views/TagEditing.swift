@@ -366,7 +366,7 @@ struct GetInfoSheet: View {
 
     @ViewBuilder
     private func tick(_ key: String) -> some View {
-        if many {
+        if many && editable {
             Toggle("", isOn: Binding(get: { ticked.contains(key) || ticked.contains(siblingKey(key)) }, set: { on in
                 if on { ticked.insert(key) } else { ticked.remove(key); ticked.remove(siblingKey(key)) }
             }))
