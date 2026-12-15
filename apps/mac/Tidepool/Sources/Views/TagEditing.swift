@@ -158,7 +158,8 @@ final class TagEditor {
         }
     }
 
-    private func follow(_ op: LibraryOp, done: String, remember: Bool = true) {
+    /// Waits for a library change to finish, then says so and reloads the pages (remembered for Undo).
+    func follow(_ op: LibraryOp, done: String, remember: Bool = true) {
         saving = true
         Task {
             defer { saving = false }

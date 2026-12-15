@@ -14,13 +14,18 @@ enum ScreenshotMode {
     static func apply() async {
         let env = ProcessInfo.processInfo.environment
         guard let server = env["TP_SERVER"].flatMap(URL.init(string:)), let token = env["TP_TOKEN"] else { return }
+        NSLog("TPShot: signing in to %@ (token %d chars)", server.absoluteString, token.count)
         AppSession.shared.debugSignIn(server: server, token: token)
-        await AppSession.shared.refreshMe()
-        await Favorites.shared.refresh()
+        // Don't wait on the network for long: a stuck call must not stop the screenshot.
+        await withTimeout(8) { await AppSession.shared.refreshMe() }
+        NSLog("TPShot: me = %@, signed in = %d", AppSession.shared.me?.username ?? "nil", AppSession.shared.isSignedIn ? 1 : 0)
+        await withTimeout(8) { await Favorites.shared.refresh() }
         try? await Task.sleep(for: .seconds(1.5))
         if let route = env["TP_ROUTE"], !route.isEmpty { open(route) }
         try? await Task.sleep(for: .seconds(4))
-        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && !($0 is NSPanel) }) else { return }
+        let windows = NSApp.windows.map { "\(type(of: $0)) \($0.isVisible) \(Int($0.frame.width))x\(Int($0.frame.height))" }
+        NSLog("TPShot: windows %@", windows.joined(separator: ", "))
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain && $0.contentView != nil && !($0 is NSPanel) }) else { return }
         window.setFrame(NSRect(x: 40, y: 40, width: 1280, height: 800), display: true)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -36,6 +41,15 @@ enum ScreenshotMode {
             let screenTop = NSScreen.screens.first?.frame.maxY ?? window.frame.maxY
             let line = "\(window.windowNumber) \(Int(window.frame.minX)) \(Int(screenTop - window.frame.maxY))"
             try? line.write(toFile: path, atomically: true, encoding: .utf8)
+        }
+    }
+
+    private static func withTimeout(_ seconds: Double, _ work: @escaping @MainActor () async -> Void) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await work() }
+            group.addTask { try? await Task.sleep(for: .seconds(seconds)) }
+            await group.next()
+            group.cancelAll()
         }
     }
 
@@ -64,6 +78,7 @@ enum ScreenshotMode {
                 try? await Task.sleep(for: .seconds(2))
                 MiniPlayerController.shared.show()
             }
+        case "duplicates": nav.selection = .duplicates
         case "inspector": nav.selection = .songs; nav.showQueue = true; nav.inspectorTab = .info; Player.shared.shuffleAll()
         case "info", "infomany", "replace":
             nav.selection = .albums

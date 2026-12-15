@@ -10,6 +10,7 @@ enum SidebarItem: Hashable {
     case songs
     case favorites
     case playlists
+    case duplicates
     case playlist(String)
 
     var title: String {
@@ -21,6 +22,7 @@ enum SidebarItem: Hashable {
         case .songs: return "Songs"
         case .favorites: return "Favorites"
         case .playlists: return "Playlists"
+        case .duplicates: return "Duplicates"
         case .playlist: return "Playlist"
         }
     }
@@ -34,6 +36,7 @@ enum SidebarItem: Hashable {
         case .songs: return "music.note"
         case .favorites: return "heart"
         case .playlists: return "music.note.list"
+        case .duplicates: return "square.on.square"
         case .playlist: return "music.note.list"
         }
     }

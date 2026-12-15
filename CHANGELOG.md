@@ -46,6 +46,11 @@ Downloading a lot of songs as MP3 (or any converted format) no longer overwhelms
 - **Tidepool in the menu bar**: the same controls from the menu bar, plus Open Tidepool and Mini Player. Turn it off in Settings → Controls.
 - **Keyboard shortcuts that work in any app**: Play / Pause (⌃⌥⌘P), Next (⌃⌥⌘→), Previous (⌃⌥⌘←), Favorite the song playing (⌃⌥⌘L) and the mini player (⌃⌥⌘M), plus Volume Up / Down and Show Tidepool to set yourself. Change or clear any of them in Settings → Controls; a warning shows if another app already uses one.
 
+### Added (Mac library tools)
+- **Duplicate song finder** (Tools → Duplicates in the sidebar, admins): songs that are in a library more than once, with the same title, artist and length (within 1, 3 or 10 seconds; or only on albums of the same name). The best copy (lossless and higher resolution first) is marked Keep; pick another if you like, then remove the extra copies one song at a time or all at once. Removed files go to the library's trash and can be put back for 30 days, and stars, ratings and playlist spots move to the copy that stays. Copies in different libraries are never touched.
+- **Export a playlist** (right-click it, or the … on its page): as an M3U playlist file, or as a folder with a copy of every song (numbered in playlist order, original files) plus the playlist, ready for a USB stick in the car or another player.
+- Server: `GET /api/libtools/song-duplicates` and `POST /api/libtools/song-duplicates/remove` (admins).
+
 ## v3.2.0 — 2026-12-15
 
 The iPhone and Android apps now look and work like Tidepool in a phone's browser, with the web's Discover page, and picking several songs is a press and hold everywhere.
