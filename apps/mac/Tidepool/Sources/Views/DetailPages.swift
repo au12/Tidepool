@@ -33,7 +33,7 @@ struct AlbumDetailView: View {
                     Text("You have \(songs.count) of \(t.total) songs. Switch to Full album to get the rest.")
                         .font(.callout).foregroundStyle(.secondary).padding(.horizontal, 24).padding(.bottom, 10)
                 }
-                SongTable(songs: songs, context: "Album · \(album.name)", numbered: true, showAlbum: false, showArtist: hasGuests(album, songs))
+                SongTable(songs: songs, context: "Album · \(album.name)", kind: .album, alsoShow: hasGuests(album, songs) ? [.artist] : [])
             }
             .navigationTitle(album.name)
         }
@@ -101,7 +101,7 @@ struct ArtistDetailView: View {
                     if !page.top.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Top Songs").font(.title2.weight(.semibold))
-                            SongRows(songs: page.top, context: "Top songs · \(page.artist.name)")
+                            SongTable(songs: page.top, context: "Top songs · \(page.artist.name)", kind: .artistTop, fitsRows: true)
                         }
                     }
                     if !albums.isEmpty {
@@ -169,7 +169,7 @@ struct PlaylistDetailView: View {
                     }
                     .font(.callout).padding(.horizontal, 24).padding(.bottom, 10)
                 }
-                SongTable(songs: songs, context: "Playlist · \(p.name)")
+                SongTable(songs: songs, context: "Playlist · \(p.name)", kind: .playlist)
             }
             .navigationTitle(p.name)
         }
