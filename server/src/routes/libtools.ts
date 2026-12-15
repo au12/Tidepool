@@ -64,6 +64,22 @@ export function registerLibToolsRoutes(app: FastifyInstance, ctx: Ctx): void {
     return lt.editTags(auth.user, body.edits, body.summary);
   });
 
+  /* duplicate songs (the Mac app's Duplicates page) */
+  app.get<{ Querystring: { seconds?: string; byAlbum?: string } }>('/api/libtools/song-duplicates', async (req) => {
+    requireAdmin(req);
+    const seconds = Number(req.query.seconds ?? 3);
+    return lt.findDuplicateSongs({ seconds: Number.isFinite(seconds) ? seconds : 3, ignoreAlbum: req.query.byAlbum !== '1' });
+  });
+
+  app.post('/api/libtools/song-duplicates/remove', async (req) => {
+    const auth = requireAdmin(req);
+    const body = parse(
+      z.object({ groups: z.array(z.object({ keepId: z.string().min(1).max(100), removeIds: z.array(z.string().min(1).max(100)).min(1).max(50) }).strict()).min(1).max(2000) }).strict(),
+      req.body,
+    );
+    return lt.removeDuplicateSongs(auth.user, body.groups);
+  });
+
   /* duplicates */
   app.get<{ Querystring: { all?: string } }>('/api/libtools/duplicates', async (req) => {
     requireAdmin(req);

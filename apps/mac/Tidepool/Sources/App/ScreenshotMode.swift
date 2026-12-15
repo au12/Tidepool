@@ -64,6 +64,7 @@ enum ScreenshotMode {
                 try? await Task.sleep(for: .seconds(2))
                 MiniPlayerController.shared.show()
             }
+        case "duplicates": nav.selection = .duplicates
         case "inspector": nav.selection = .songs; nav.showQueue = true; nav.inspectorTab = .info; Player.shared.shuffleAll()
         case "info", "infomany", "replace":
             nav.selection = .albums

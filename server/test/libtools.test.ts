@@ -87,6 +87,7 @@ describe.skipIf(!hasFfmpeg)('library tools on real files', () => {
     n.allSongsSample = async (lib: number) => call('GET', '/api/song', { library_id: lib, _start: 0, _end: 6 });
     n.songsAtPath = async (lib: number, p: string) => call('GET', '/api/song', { library_id: lib, path: p });
     n.song = async (id: string) => call('GET', `/api/song/${id}`);
+    n.allSongs = async () => call('GET', '/api/song', { missing: 'false' });
     n.genres = async () => call('GET', '/api/genre');
     n.genreSongs = async (id: string) => call('GET', '/api/song', { genre_id: id, missing: 'false' });
     n.deleteMissing = async () => {};
@@ -173,6 +174,30 @@ describe.skipIf(!hasFfmpeg)('library tools on real files', () => {
     await lt.waitIdle();
     expect(readTags(file).title).toBe('Drift');
     expect(readTags(file).composers).toEqual([]);
+  });
+
+  it('finds songs that are in a library twice, and removes the extra copy with undo', async () => {
+    await lt.status();
+    const groups = await lt.findDuplicateSongs();
+    const g = groups.find((x) => x.title === 'Track 3')!;
+    expect(g).toBeTruthy();
+    expect(g.copies).toHaveLength(2);
+    expect(g.copies[0]!.path.endsWith('.flac')).toBe(true);
+    expect(g.keepId).toBe(g.copies[0]!.id);
+    // Allison's copies are their own library and never mix with these.
+    expect(groups.every((x) => x.copies.length === new Set(x.copies.map((c) => c.path)).size)).toBe(true);
+
+    const op = await lt.removeDuplicateSongs(null, [{ keepId: g.keepId, removeIds: [g.copies[1]!.id] }]);
+    await lt.waitIdle();
+    expect(lt.getOp(op.id).status).toBe('done');
+    const gone = path.join(root, 'Music', g.copies[1]!.path);
+    expect(existsSync(gone)).toBe(false);
+    expect(existsSync(path.join(root, 'Music', g.copies[0]!.path))).toBe(true);
+    expect((await lt.findDuplicateSongs()).some((x) => x.title === 'Track 3')).toBe(false);
+
+    await lt.undo(null, op.id);
+    await lt.waitIdle();
+    expect(existsSync(gone)).toBe(true);
   });
 
   it('cleans edits', () => {

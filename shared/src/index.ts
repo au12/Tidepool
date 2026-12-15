@@ -837,6 +837,32 @@ export interface DupGroup {
   targetId: string;
 }
 
+/** One copy of a song that's in the library more than once. */
+export interface DupSongCopy {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  albumId: string;
+  path: string;
+  quality: string;
+  duration: number;
+  size: number;
+  track: number;
+}
+
+/** The same song (title, artist and length) more than once in one library. */
+export interface DupSongGroup {
+  key: string;
+  libraryId: number;
+  libraryName: string;
+  title: string;
+  artist: string;
+  /** Best first: lossless and higher resolution, then the copy on a full album. */
+  copies: DupSongCopy[];
+  keepId: string;
+}
+
 export type MergeActionKind = 'move' | 'replace' | 'remove-duplicate';
 
 export interface MergeAction {

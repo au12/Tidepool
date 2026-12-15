@@ -156,6 +156,14 @@ struct PlaylistDetailView: View {
                         Button("Check for Duplicates") { Task { await removeDuplicates() } }
                             .controlSize(.large)
                     }
+                    Menu {
+                        PlaylistExportItems(playlistID: id)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Export")
                 }
                 .padding(24)
                 if session.me?.prefs?.carPlaylistId == id {

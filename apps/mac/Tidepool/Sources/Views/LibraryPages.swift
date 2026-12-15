@@ -186,6 +186,8 @@ struct PlaylistsView: View {
                     .contextMenu {
                         Button("Play") { Task { await PlaylistStore.play(p.id) } }
                         Button("Shuffle") { Task { await PlaylistStore.play(p.id, shuffle: true) } }
+                        Divider()
+                        PlaylistExportItems(playlistID: p.id)
                     }
                 }
             }

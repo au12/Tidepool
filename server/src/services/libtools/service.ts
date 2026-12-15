@@ -9,6 +9,7 @@ import type {
   TagEdit,
   TagEditPlan,
   DupGroup,
+  DupSongGroup,
   GenreOverview,
   GenreRule,
   GenreSuggestion,
@@ -938,6 +939,112 @@ export class LibraryToolsService {
     if (!changes.length) return;
     const op = this.startOp('genre', `Applied your genre rules to “${songs[0]?.album ?? 'an album'}”`, null, true);
     await this.exclusive(() => this.retagSongs(op.id, changes, (cur) => ({ genres: this.mapGenres(cur.genres) })));
+  }
+
+  /* ------------------------------------------------------------ duplicate songs */
+
+  /**
+   * Songs that are in one library more than once: same title and main artist, lengths within
+   * `seconds`. With `ignoreAlbum` false, only copies on albums of the same name count.
+   */
+  async findDuplicateSongs(opts: { seconds?: number; ignoreAlbum?: boolean } = {}): Promise<DupSongGroup[]> {
+    await this.requireReady();
+    const tolerance = Math.max(0, Math.min(30, opts.seconds ?? 3));
+    const songs = (await this.native.allSongs()).filter((s) => !s.missing);
+    const albumSize = new Map<string, number>();
+    for (const s of songs) albumSize.set(s.albumId, (albumSize.get(s.albumId) ?? 0) + 1);
+    const buckets = new Map<string, NnSong[]>();
+    for (const s of songs) {
+      const title = normText(s.title);
+      if (!title) continue;
+      const key = `${s.libraryId}|${normArtist(s.artist)}|${title}${opts.ignoreAlbum === false ? `|${normText(s.album)}` : ''}`;
+      const list = buckets.get(key);
+      if (list) list.push(s);
+      else buckets.set(key, [s]);
+    }
+    const out: DupSongGroup[] = [];
+    for (const [key, list] of buckets) {
+      if (list.length < 2) continue;
+      // Split by length: a live version or a remix of the same name isn't a duplicate.
+      list.sort((a, b) => a.duration - b.duration);
+      const runs: NnSong[][] = [];
+      for (const s of list) {
+        const run = runs[runs.length - 1];
+        if (run && Math.abs(s.duration - run[0]!.duration) <= tolerance) run.push(s);
+        else runs.push([s]);
+      }
+      runs.forEach((run, i) => {
+        if (run.length < 2) return;
+        const ranked = [...run].sort((a, b) => qualityScore(b) - qualityScore(a) || (albumSize.get(b.albumId) ?? 0) - (albumSize.get(a.albumId) ?? 0) || a.path.localeCompare(b.path));
+        const first = ranked[0]!;
+        out.push({
+          key: `${key}|${i}`,
+          libraryId: first.libraryId,
+          libraryName: first.libraryName ?? '',
+          title: first.title,
+          artist: first.artist,
+          copies: ranked.map((s) => ({ id: s.id, title: s.title, artist: s.artist, album: s.album, albumId: s.albumId, path: this.relPath(s), quality: fmtQuality(s), duration: s.duration, size: s.size, track: s.trackNumber })),
+          keepId: first.id,
+        });
+      });
+    }
+    return out.sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title));
+  }
+
+  /**
+   * Remove extra copies: each goes to its library's trash (undoable for 30 days), and everyone's
+   * stars, ratings and playlist spots move to the copy that stays. Never across libraries.
+   */
+  async removeDuplicateSongs(user: UserRow | null, groups: { keepId: string; removeIds: string[] }[]): Promise<LibOp> {
+    await this.requireReady();
+    const plan: { song: NnSong; keepId: string }[] = [];
+    for (const g of groups) {
+      const keep = await this.native.song(g.keepId).catch(() => null);
+      if (!keep || keep.missing) throw badRequest('The copy to keep is gone; look for duplicates again.');
+      for (const id of new Set(g.removeIds)) {
+        if (id === g.keepId) continue;
+        const s = await this.native.song(id).catch(() => null);
+        if (!s || s.missing) continue;
+        if (s.libraryId !== keep.libraryId) throw badRequest('Copies in different libraries are never merged.');
+        plan.push({ song: s, keepId: keep.id });
+      }
+    }
+    if (!plan.length) throw badRequest('Nothing to remove.');
+    const op = this.startOp('merge', plan.length === 1 ? `Removed a duplicate of “${plan[0]!.song.title}”` : `Removed ${plan.length} duplicate songs`, user, false);
+    void this.exclusive(async () => {
+      const ids = plan.map((p) => p.song.id);
+      const carries = await this.collectCarry(ids).catch(() => [] as Carry[]);
+      const replacement = new Map(plan.map((p) => [p.song.id, p.keepId]));
+      let seq = 0;
+      const errors: string[] = [];
+      const byLibrary = new Map<number, string[]>();
+      for (const { song } of plan) {
+        try {
+          const root = this.roots.rootFor(song.libraryId);
+          const from = this.abs(song);
+          if (!root || !existsSync(from)) continue;
+          const dest = await trashFile(from, root, op.id);
+          this.journal(op.id, seq++, { action: 'trash', library_id: song.libraryId, from_path: from, to_path: dest, before: null, after: null, song_id: song.id });
+          const lrc = sidecar(from);
+          if (lrc) {
+            const lrcDest = await trashFile(lrc, root, op.id);
+            this.journal(op.id, seq++, { action: 'trash', library_id: song.libraryId, from_path: lrc, to_path: lrcDest, before: null, after: null, song_id: null });
+          }
+          await pruneEmpty(path.dirname(from), root);
+          byLibrary.set(song.libraryId, [...(byLibrary.get(song.libraryId) ?? []), song.id]);
+        } catch (err) {
+          errors.push(`${song.title}: ${(err as Error).message}`);
+        }
+      }
+      if (seq) {
+        await this.scanAndWait();
+        for (const [libraryId] of byLibrary) await this.applyCarry(carries, libraryId, new Map(), replacement).catch(() => null);
+        await this.native.deleteMissing(ids).catch(() => {});
+      }
+      this.finishOp(op.id, errors.length && !seq ? 'failed' : 'done', { files: seq, errors: errors.slice(0, 20) });
+      void this.ctx.library.sync().catch(() => {});
+    });
+    return op;
   }
 
   /* ------------------------------------------------------------ Get Info (edit any song's tags) */

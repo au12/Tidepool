@@ -37,6 +37,7 @@ struct MainView: View {
                     .help("Show or hide Up Next (⌥⌘U)")
                 }
             }
+            ExportProgressBar()
             Divider()
             PlayerBar()
         }
@@ -67,6 +68,7 @@ struct MainView: View {
         case .songs: SongsView()
         case .favorites: FavoritesView()
         case .playlists: PlaylistsView()
+        case .duplicates: DuplicatesView()
         case .playlist(let id): PlaylistDetailView(id: id).id(id)
         }
     }
@@ -92,6 +94,7 @@ struct Sidebar: View {
     @Environment(Nav.self) private var nav
     @State private var playlists = PlaylistStore.shared
     @AppStorage("mac.sidebar.playlistsOpen") private var playlistsOpen = true
+    @State private var editor = TagEditor.shared
 
     var body: some View {
         @Bindable var nav = nav
@@ -110,6 +113,11 @@ struct Sidebar: View {
                 row(.favorites)
                 row(.playlists)
             }
+            if editor.canEdit {
+                Section("Tools") {
+                    row(.duplicates)
+                }
+            }
             Section("Playlists", isExpanded: $playlistsOpen) {
                 ForEach(playlists.items) { p in
                     Label(p.name, systemImage: p.isSmart ? "gearshape" : "music.note.list")
@@ -118,6 +126,8 @@ struct Sidebar: View {
                         .contextMenu {
                             Button("Play") { Task { await PlaylistStore.play(p.id) } }
                             Button("Shuffle") { Task { await PlaylistStore.play(p.id, shuffle: true) } }
+                            Divider()
+                            PlaylistExportItems(playlistID: p.id)
                         }
                 }
             }

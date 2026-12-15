@@ -48,6 +48,8 @@ struct Song: Codable, Identifiable, Hashable, Sendable {
     /// OpenSubsonic display names.
     var displayComposer: String?
     var displayAlbumArtist: String?
+    /// Where Navidrome says the file is (often made up from the tags, not the real path).
+    var path: String?
 
     var isPreview: Bool { externalURL != nil && !isRadio }
     /// An internet radio station, played through Tidepool's relay.
