@@ -64,6 +64,8 @@ class Library(private val app: TidepoolApp) {
     suspend fun starred(): Starred = fetch(serializer<StarredBody>(), "getStarred2").starred2 ?: Starred()
     suspend fun topSongs(artist: String): List<Song> = fetch(serializer<TopSongsBody>(), "getTopSongs", mapOf("artist" to artist, "count" to "10")).topSongs?.song.orEmpty()
     suspend fun similarSongs(id: String): List<Song> = similar(id, 50)
+    /** Every song, 100 at a time (Navidrome lists them all for an empty search). */
+    suspend fun allSongs(offset: Int): List<Song> = fetch(serializer<SearchBody>(), "search3", mapOf("query" to "", "songCount" to "100", "songOffset" to "$offset", "albumCount" to "0", "artistCount" to "0")).searchResult3?.song.orEmpty()
     suspend fun search(q: String): Starred = fetch(serializer<SearchBody>(), "search3", mapOf("query" to q, "songCount" to "25", "albumCount" to "12", "artistCount" to "8")).searchResult3 ?: Starred()
 
     suspend fun genres(): List<Genre> =

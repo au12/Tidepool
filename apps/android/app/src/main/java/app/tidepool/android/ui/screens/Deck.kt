@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
@@ -89,7 +90,7 @@ private enum class Verdict { LOVE, SKIP, GET }
  * Each song plays as its card comes up (Settings → Discover), from the catchy part if that's on.
  */
 @Composable
-fun DiscoverScreen() {
+fun DiscoverScreen(initialSource: String? = null) {
     val app = TidepoolApp.instance
     val connected by app.network.connected.collectAsState()
     val me by app.prefs.me.collectAsState()
@@ -101,7 +102,7 @@ fun DiscoverScreen() {
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
-    var source by rememberSaveable { mutableStateOf("foryou") }
+    var source by rememberSaveable { mutableStateOf(initialSource ?: "foryou") }
     var title by remember { mutableStateOf("For you") }
     val cards = remember { mutableStateListOf<TPDeckCard>() }
     var cursor by remember { mutableStateOf<String?>("0") }
@@ -191,7 +192,8 @@ fun DiscoverScreen() {
 
     PoolBackground(tint = tint, strength = 0.6f) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { Nav.back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Pool.ink) }
                 Box(Modifier.weight(1f)) {
                     Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable { picker = true }.padding(vertical = 6.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(title, style = MaterialTheme.typography.headlineSmall, color = Pool.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -203,7 +205,6 @@ fun DiscoverScreen() {
                         }
                     }
                 }
-                IconButton(onClick = { Nav.go("discoverBrowse") }) { Icon(Icons.Rounded.Search, "Search Tidal and fresh finds", tint = Pool.ink) }
             }
 
             if (!connected) {

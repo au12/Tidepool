@@ -84,6 +84,18 @@ import app.tidepool.android.ui.components.navArt
 import app.tidepool.android.ui.theme.Pool
 import app.tidepool.android.ui.theme.PoolBackground
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material3.HorizontalDivider
+import app.tidepool.android.core.Song
+import app.tidepool.android.ui.components.PageTitle
+import app.tidepool.android.ui.components.PillStyle
+import app.tidepool.android.ui.components.SelectionBar
+import app.tidepool.android.ui.components.ShelfHeader
+import app.tidepool.android.ui.components.TidepoolBar
+import app.tidepool.android.ui.components.WebPill
+import app.tidepool.android.ui.components.rememberSelection
 
 @Composable
 fun LibraryScreen() {
@@ -93,40 +105,96 @@ fun LibraryScreen() {
     val active = records.values.count { it.state == DownloadRecord.State.QUEUED || it.state == DownloadRecord.State.DOWNLOADING }
     val newest = rememberLoad(Unit) { app.library.albums("newest", 12) }
     PoolBackground(tint = Pool.glass, strength = 0.1f) {
-        LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.statusBarsPadding().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Library", style = MaterialTheme.typography.displaySmall, color = Pool.ink, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { Nav.go("settings") }) { Icon(Icons.Rounded.Settings, "Settings", tint = Pool.ink2) }
+        Column {
+            TidepoolBar()
+            LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                item(span = { GridItemSpan(maxLineSpan) }) { PageTitle("Library", Modifier.padding(top = 4.dp)) }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        LibRow("Playlists", Icons.AutoMirrored.Rounded.QueueMusic) { Nav.go("playlists") }
+                        LibRow("Albums", Icons.Rounded.Album) { Nav.albumList("alphabeticalByName", "Albums") }
+                        LibRow("Artists", Icons.Rounded.Mic) { Nav.go("artists") }
+                        LibRow("Songs", Icons.Rounded.MusicNote) { Nav.go("songs") }
+                        LibRow("Genres", Icons.Rounded.Category) { Nav.go("genres") }
+                        LibRow("Favorites", Icons.Rounded.FavoriteBorder, if (favs.isEmpty()) null else "${favs.size}") { Nav.go("favorites") }
+                        LibRow("Family", Icons.Rounded.Groups) { Nav.go("family") }
+                        LibRow("Radio", Icons.Rounded.Radio) { Nav.go("radio") }
+                        LibRow("Downloads", Icons.Rounded.DownloadForOffline, if (active > 0) "$active in progress" else null, last = true) { Nav.go("downloads") }
+                    }
+                }
+                if (!newest.value.isNullOrEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(Modifier.padding(top = 16.dp)) { ShelfHeader("Recently added") { Nav.albumList("newest", "Recently added") } }
+                }
+                itemsIndexed(newest.value.orEmpty(), key = { _, a -> a.id }) { i, a ->
+                    Box(Modifier.padding(start = if (i % 2 == 0) 16.dp else 0.dp, end = if (i % 2 == 1) 16.dp else 0.dp)) { AlbumCard(a, width = null) }
                 }
             }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column {
-                    LibRow("Playlists", Icons.AutoMirrored.Rounded.QueueMusic) { Nav.go("playlists") }
-                    LibRow("Artists", Icons.Rounded.Mic) { Nav.go("artists") }
-                    LibRow("Albums", Icons.Rounded.Album) { Nav.albumList("alphabeticalByName", "Albums") }
-                    LibRow("Genres", Icons.Rounded.Category) { Nav.go("genres") }
-                    LibRow("Favorites", Icons.Rounded.Favorite, if (favs.isEmpty()) null else "${favs.size}") { Nav.go("favorites") }
-                    LibRow("Family", Icons.Rounded.Groups) { Nav.go("family") }
-                    LibRow("Radio", Icons.Rounded.Radio) { Nav.go("radio") }
-                    LibRow("Downloads", Icons.Rounded.DownloadForOffline, if (active > 0) "$active in progress" else null) { Nav.go("downloads") }
-                }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) { Text("Recently added", style = MaterialTheme.typography.titleLarge, color = Pool.ink, modifier = Modifier.padding(top = 8.dp)) }
-            items(newest.value.orEmpty(), key = { it.id }) { AlbumCard(it, width = null) }
         }
     }
 }
 
 @Composable
-private fun LibRow(title: String, icon: ImageVector, detail: String? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = Pool.glass, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.width(16.dp))
-        Text(title, color = Pool.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-        detail?.let { Text(it, color = Pool.ink3, fontSize = 14.sp) }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Pool.ink3)
+private fun LibRow(title: String, icon: ImageVector, detail: String? = null, last: Boolean = false, onClick: () -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth().height(56.dp).clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = Pool.ink, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(16.dp))
+            Text(title, color = Pool.ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            detail?.let { Text(it, color = Pool.ink3, fontSize = 14.sp, modifier = Modifier.padding(end = 6.dp)) }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Pool.ink3)
+        }
+        if (!last) HorizontalDivider(color = Pool.line)
+    }
+}
+
+/** Every song in the library, a page at a time. Hold a song to pick several. */
+@Composable
+fun SongsScreen() {
+    val app = TidepoolApp.instance
+    val songs = remember { mutableStateListOf<Song>() }
+    var loading by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val state = rememberLazyListState()
+    val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 10 } }
+    val sel = rememberSelection()
+
+    LaunchedEffect(nearEnd, songs.size) {
+        if (loading || done || (!nearEnd && songs.isNotEmpty())) return@LaunchedEffect
+        loading = true
+        try {
+            val page = app.library.allSongs(songs.size)
+            songs += page.filter { s -> songs.none { it.id == s.id } }
+            done = page.size < 100
+        } catch (e: Exception) {
+            error = e.message; done = true
+        }
+        loading = false
+    }
+
+    PoolBackground(tint = Pool.glass, strength = 0.08f) {
+      Box(Modifier.fillMaxSize()) {
+        Column {
+            TopBar()
+            LazyColumn(state = state, contentPadding = PaddingValues(bottom = if (sel.on) 150.dp else 24.dp)) {
+                item { PageTitle("Songs") }
+                item {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        WebPill("Shuffle all", Icons.Rounded.Shuffle, PillStyle.Lume) { PlayerConnection.shuffleAll() }
+                    }
+                }
+                itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
+                    SongRow(s, selecting = sel.on, selected = i in sel.picked, onLongPress = { sel.hold(i) }) {
+                        if (sel.on) sel.toggle(i) else PlayerConnection.play(songs.toList(), i, context = "Songs")
+                    }
+                }
+                if (loading) item { StateBox(loading = true) }
+                if (error != null && songs.isEmpty()) item { StateBox(error = error) }
+            }
+        }
+        if (sel.on) Box(Modifier.align(Alignment.BottomCenter)) { SelectionBar(sel, songs) }
+      }
     }
 }
 
@@ -260,7 +328,9 @@ fun FavoritesScreen() {
     val records by app.downloads.records.collectAsState()
     val progress by app.downloads.progress.collectAsState()
     LaunchedEffect(Unit) { app.favorites.refresh() }
+    val sel = rememberSelection()
     PoolBackground(tint = Pool.coral, strength = 0.22f) {
+      Box(Modifier.fillMaxSize()) {
         Column {
             TopBar("Favorites")
             LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -272,10 +342,16 @@ fun FavoritesScreen() {
                         TideDownloadButton(app.downloads.groupProgress(songs, records, progress), 42.dp) { app.downloads.download(songs) }
                     }
                 }
-                itemsIndexed(songs, key = { _, s -> s.id }) { i, s -> SongRow(s) { PlayerConnection.play(songs, i, context = "Favorites") } }
+                itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
+                    SongRow(s, selecting = sel.on, selected = i in sel.picked, onLongPress = { sel.hold(i) }) {
+                        if (sel.on) sel.toggle(i) else PlayerConnection.play(songs, i, context = "Favorites")
+                    }
+                }
                 if (songs.isEmpty()) item { StateBox(empty = "Tap the heart on any song to keep it here.") }
             }
         }
+        if (sel.on) Box(Modifier.align(Alignment.BottomCenter)) { SelectionBar(sel, songs) }
+      }
     }
 }
 

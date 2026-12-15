@@ -72,6 +72,11 @@ import app.tidepool.android.ui.screens.EqualizerScreen
 import app.tidepool.android.ui.screens.FamilyPlaylistScreen
 import app.tidepool.android.ui.screens.FamilyScreen
 import app.tidepool.android.ui.screens.RadioScreen
+import app.tidepool.android.ui.screens.BrowseScreen
+import app.tidepool.android.ui.screens.SongsScreen
+import app.tidepool.android.ui.screens.TidalArtistScreen
+import app.tidepool.android.ui.screens.TidalTracksScreen
+import app.tidepool.android.ui.screens.TodayScreen
 
 private data class TabItem(val route: String, val label: String, val icon: ImageVector)
 
@@ -150,7 +155,15 @@ private fun MainScaffold() {
                 composable("home") { HomeScreen() }
                 composable("search") { SearchScreen() }
                 composable("library") { LibraryScreen() }
-                composable("discover") { DiscoverScreen() }
+                composable("discover") { TodayScreen() }
+                composable("deck?source={source}", listOf(navArgument("source") { type = NavType.StringType; nullable = true; defaultValue = null })) {
+                    DiscoverScreen(it.arguments?.getString("source"))
+                }
+                composable("browse/{path}/{title}") { BrowseScreen(it.arguments?.getString("path") ?: "explore", it.arguments?.getString("title") ?: "") }
+                composable("tidalPlaylist/{id}") { TidalTracksScreen("playlist", it.arguments?.getString("id") ?: "") }
+                composable("tidalMix/{id}") { TidalTracksScreen("mix", it.arguments?.getString("id") ?: "") }
+                composable("tidalArtist/{id}") { TidalArtistScreen(it.arguments?.getString("id") ?: "") }
+                composable("songs") { SongsScreen() }
                 composable("album/{id}") { AlbumScreen(it.arguments?.getString("id") ?: "") }
                 composable("artist/{id}") { ArtistScreen(it.arguments?.getString("id") ?: "") }
                 composable("playlist/{id}") { PlaylistScreen(it.arguments?.getString("id") ?: "") }

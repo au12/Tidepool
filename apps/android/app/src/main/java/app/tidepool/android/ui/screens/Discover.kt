@@ -67,6 +67,7 @@ import app.tidepool.android.ui.Nav
 import app.tidepool.android.ui.components.ArtRef
 import app.tidepool.android.ui.components.Artwork
 import app.tidepool.android.ui.components.Badge
+import app.tidepool.android.ui.components.WebDetailHeader
 import app.tidepool.android.ui.components.SectionTitle
 import app.tidepool.android.ui.components.StateBox
 import app.tidepool.android.ui.components.TideDownloadButton
@@ -102,10 +103,14 @@ object DiscoverActions {
         }
     }
 
-    fun play(track: TPTrack) {
-        TidepoolApp.instance.scope.launch {
+    /** Plays from the library when we have it, otherwise a full-length preview; [catchy] starts at the good part when that setting is on. */
+    fun play(track: TPTrack, catchy: Boolean = false) {
+        val app = TidepoolApp.instance
+        app.scope.launch {
             val s = song(track) ?: return@launch
-            PlayerConnection.play(listOf(s), context = if (s.id.startsWith("tidal-")) "Discover preview" else "Discover")
+            val skip = catchy && (app.prefs.me.value?.prefs?.skipIntro ?: true)
+            val at = if (skip) goodPart(track.duration) else 0
+            PlayerConnection.play(listOf(s), context = if (s.id.startsWith("tidal-")) "Discover preview" else "Discover", force = at > 0, startMs = at * 1000L)
         }
     }
 
@@ -289,9 +294,9 @@ fun DiscoverAlbumScreen(albumId: String) {
                 if (d == null) item { StateBox(loading = data.loading, error = data.error, retry = data.reload) }
                 else {
                     item {
-                        DetailHeader(art, d.album.title, d.album.artistLine,
+                        WebDetailHeader(art, tidalKind(d.album.type), d.album.title, d.album.artistLine,
                             meta = listOfNotNull(d.album.releaseDate?.take(4), "${d.album.numberOfTracks} songs").joinToString(" · "),
-                            badge = d.album.quality?.uppercase()) {
+                            chips = listOfNotNull(d.album.quality?.uppercase())) {
                             val nd = d.album.lib?.navidromeId
                             val s = status ?: d.album.req?.status
                             Box(
@@ -311,6 +316,7 @@ fun DiscoverAlbumScreen(albumId: String) {
                                     color = Pool.glassInk, fontWeight = FontWeight.Bold,
                                 )
                             }
+                            Spacer(Modifier.height(10.dp))
                         }
                     }
                     items(d.tracks, key = { it.id }) { TPTrackRow(it) }
@@ -362,4 +368,11 @@ private fun statusText(r: TPDownloadRequest) = when (r.status) {
     "denied" -> "Not approved"
     "canceled" -> "Canceled"
     else -> r.status
+}
+
+/** "Album", "EP" or "Single", from Tidal's album type. */
+fun tidalKind(type: String): String = when (type.uppercase()) {
+    "EP" -> "EP"
+    "SINGLE" -> "Single"
+    else -> "Album"
 }
