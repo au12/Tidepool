@@ -26,6 +26,10 @@ Downloading a lot of songs as MP3 (or any converted format) no longer overwhelms
 - **The sidebar works.** Clicking Home, Albums, Songs, a playlist or anything else in the Mac app's sidebar did nothing; now it opens that page.
 - **New Playlist moved to the bottom of the sidebar**, like Music and iTunes, instead of a cramped + at the far right of the Playlists heading. It's also File → New Playlist (⌘N) and a + on the Playlists page. The Playlists section folds away, and smart playlists show a gear.
 
+### Added (Mac)
+- **Song lists with columns you choose, like iTunes.** Every list of songs on the Mac (Songs, Favorites, albums, playlists, search results and an artist's top songs) is a table whose columns you can show or hide (right-click the column headings, or the Columns button in the toolbar), drag into a different order and resize. Click a heading to sort by it; click # to go back to album or playlist order. New columns: Album Artist, Composer, Genre, Year, Track and Disc Number, Plays, Last Played, Date Added, Rating (click the stars to rate), Quality, Kind, Bit Rate, Sample Rate, Size, BPM and Comment. Each kind of list remembers its own columns and sort.
+- Double-clicking a song in a sorted list plays the list in the order you see it.
+
 ## v3.2.0 — 2026-12-15
 
 The iPhone and Android apps now look and work like Tidepool in a phone's browser, with the web's Discover page, and picking several songs is a press and hold everywhere.

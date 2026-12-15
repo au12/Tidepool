@@ -198,7 +198,7 @@ struct FavoritesView: View {
                 if songs.isEmpty {
                     ContentUnavailableView("No favorite songs yet", systemImage: "heart", description: Text("Click the heart beside a song to add it here."))
                 } else {
-                    SongTable(songs: songs, context: "Favorites")
+                    SongTable(songs: songs, context: "Favorites", kind: .favorites)
                 }
             }
         }
@@ -277,7 +277,7 @@ private struct SearchResults: View {
                     if !songs.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Songs").font(.title2.weight(.semibold))
-                            SongRows(songs: songs, context: "Search · \(query)")
+                            SongTable(songs: songs, context: "Search · \(query)", kind: .search, fitsRows: true)
                         }
                     }
                     if !artists.isEmpty {

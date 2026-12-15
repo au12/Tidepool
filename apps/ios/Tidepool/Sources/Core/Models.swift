@@ -39,6 +39,15 @@ struct Song: Codable, Identifiable, Hashable, Sendable {
     var userRating: Int?
     var genre: String?
     var playCount: Int?
+    /// When the song was added to the library (ISO 8601).
+    var created: String?
+    /// When it was last played (OpenSubsonic, ISO 8601).
+    var played: String?
+    var bpm: Int?
+    var comment: String?
+    /// OpenSubsonic display names.
+    var displayComposer: String?
+    var displayAlbumArtist: String?
 
     var isPreview: Bool { externalURL != nil && !isRadio }
     /// An internet radio station, played through Tidepool's relay.
