@@ -1,12 +1,7 @@
 name: Android app
 
+# Only for releases (called by build.yml) and runs started by hand, never on pull requests or pushes.
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
-    paths: ['apps/android/**', '.github/workflows/android.yml']
-  pull_request:
-    paths: ['apps/android/**', '.github/workflows/android.yml']
   workflow_dispatch:
   # Called by build.yml when a new version is released.
   workflow_call:
@@ -16,7 +11,7 @@ on:
         required: true
 
 concurrency:
-  # github.workflow is the caller's name when called, so a release build doesn't cancel a push build.
+  # github.workflow is the caller's name when called, so a release build doesn't cancel a run started by hand.
   group: android-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 

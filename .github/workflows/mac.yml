@@ -1,24 +1,7 @@
 name: Mac app
 
+# Only for releases (called by build.yml) and runs started by hand, never on pull requests or pushes.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'apps/mac/**'
-      # The iPhone engine files the Mac app compiles (listed in apps/mac/project.yml).
-      - 'apps/ios/Tidepool/Sources/Core/**'
-      - 'apps/ios/Tidepool/Sources/Playback/**'
-      - 'apps/ios/Tidepool/Sources/Downloads/**'
-      - 'apps/ios/Tidepool/Sources/Design/**'
-      - '.github/workflows/mac.yml'
-  pull_request:
-    paths:
-      - 'apps/mac/**'
-      - 'apps/ios/Tidepool/Sources/Core/**'
-      - 'apps/ios/Tidepool/Sources/Playback/**'
-      - 'apps/ios/Tidepool/Sources/Downloads/**'
-      - 'apps/ios/Tidepool/Sources/Design/**'
-      - '.github/workflows/mac.yml'
   workflow_dispatch:
   # Called by build.yml when a new version is released.
   workflow_call:
@@ -31,7 +14,7 @@ on:
         value: ${{ jobs.build.outputs.notarized }}
 
 concurrency:
-  # github.workflow is the caller's name when called, so a release build doesn't cancel a push build.
+  # github.workflow is the caller's name when called, so a release build doesn't cancel a run started by hand.
   group: mac-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
@@ -96,10 +79,8 @@ jobs:
         if: failure()
         run: grep -E "error:" -A3 test.log | head -200 || true
 
-      # Signing and notarizing only for releases and runs started by hand: notarizing takes
-      # minutes, and pull requests only need to prove the app builds and its tests pass.
+      # Releases and runs started by hand (the only ways this workflow runs) are signed and notarized.
       - name: Developer ID certificates
-        if: inputs.version != '' || github.event_name == 'workflow_dispatch'
         run: bash scripts/apple-sign.sh setup
 
       - name: Build the app

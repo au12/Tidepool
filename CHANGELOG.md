@@ -9,6 +9,9 @@ Downloading a lot of songs as MP3 (or any converted format) no longer overwhelms
 - **Failed downloads try again by themselves.** A busy server or a dropped connection gets three more tries (after 10 s, 30 s and 90 s) before a song shows as failed, and the error now says what the server said.
 - **The server keeps Navidrome safe for every device.** Tidepool lets at most four conversions run at once for everyone together, and downloads can use only two of those, so music that's playing always goes first. Anything that waits too long is told to try again shortly, which the apps do.
 
+### Changed
+- **Builds run only for releases.** Pull requests and everyday pushes no longer start the iPhone, Android, Mac or server builds; a release still builds everything, attaches the apps to the GitHub release, publishes the image and uploads to TestFlight. The `latest` image now changes only when there's a release. Any build can still be started by hand from GitHub Actions.
+
 ## v3.2.0 — 2026-12-15
 
 The iPhone and Android apps now look and work like Tidepool in a phone's browser, with the web's Discover page, and picking several songs is a press and hold everywhere.

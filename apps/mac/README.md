@@ -23,7 +23,7 @@ Coming next: Discover and requests, lyrics, editing playlists by dragging, smart
 
 Each [release](https://github.com/au12/Tidepool/releases/latest) has `Tidepool-<version>-mac.zip` (Apple silicon and Intel, macOS 15 or later). Unzip it and drag Tidepool to Applications.
 
-Until the release is signed and notarized (see below), macOS stops it the first time: open **System Settings, Privacy & Security**, and click **Open Anyway** beside the message about Tidepool. Builds between releases are in the "Tidepool-macOS" artifact of each "Mac app" workflow run.
+Until the release is signed and notarized (see below), macOS stops it the first time: open **System Settings, Privacy & Security**, and click **Open Anyway** beside the message about Tidepool. For a build between releases, start the "Mac app" workflow by hand (Actions, Run workflow) and download its "Tidepool-macOS" artifact.
 
 ## Signing
 
