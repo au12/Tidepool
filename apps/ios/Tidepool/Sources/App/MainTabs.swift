@@ -51,12 +51,24 @@ struct MainTabs: View {
     }
 }
 
-/// iOS 26 shows the mini player as a glass accessory above the tab bar; older versions inset it.
+/// Where the mini player goes. iOS 26's tab bar accessory only shows on iPhone with the new (Liquid Glass) design;
+/// the app opts out of that design (`UIDesignRequiresCompatibility`), and then iPhone never draws the accessory.
+/// So iPhone in that mode, and iOS 18, put the mini player above the tab bar themselves; iPad keeps the accessory.
+enum MiniPlayerPlacement {
+    static let usesAccessory: Bool = {
+        guard #available(iOS 26.0, *) else { return false }
+        if UIDevice.current.userInterfaceIdiom == .pad { return true }
+        let classic = Bundle.main.object(forInfoDictionaryKey: "UIDesignRequiresCompatibility") as? Bool ?? false
+        return !classic
+    }()
+}
+
+/// The tab bar accessory, where it shows (see `MiniPlayerPlacement`).
 private struct BottomAccessory: ViewModifier {
     @Environment(Player.self) private var player
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, *), MiniPlayerPlacement.usesAccessory {
             // Applied unconditionally: toggling it would rebuild the TabView and lose navigation.
             content.tabViewBottomAccessory { MiniPlayer(style: .accessory) }
         } else {
@@ -75,15 +87,11 @@ extension View {
 private struct MiniPlayerInset: ViewModifier {
     @Environment(Player.self) private var player
     func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if MiniPlayerPlacement.usesAccessory {
             content
         } else {
             inset(content)
         }
-        #else
-        inset(content)
-        #endif
     }
 
     @ViewBuilder private func inset(_ content: Content) -> some View {

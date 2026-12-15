@@ -8,6 +8,7 @@ Downloading a lot of songs as MP3 (or any converted format) no longer overwhelms
 - **Downloads go a few at a time.** The iPhone, Mac and Android apps used to ask for a whole album or playlist at once. When the songs needed converting (FLAC to MP3 320, say), Navidrome started an ffmpeg for every one of them and could crash. Now the apps convert two songs at a time (four at a time when no converting is needed) and work through the rest in order.
 - **Failed downloads try again by themselves.** A busy server or a dropped connection gets three more tries (after 10 s, 30 s and 90 s) before a song shows as failed, and the error now says what the server said.
 - **The server keeps Navidrome safe for every device.** Tidepool lets at most four conversions run at once for everyone together, and downloads can use only two of those, so music that's playing always goes first. Anything that waits too long is told to try again shortly, which the apps do.
+- **The now playing bar is back on iPhone.** Since the apps went back to the classic iOS look, iPhone stopped showing the bar above the tabs (iPad was fine). It now sits above the tabs again on every page.
 
 ## v3.2.0 — 2026-12-15
 
