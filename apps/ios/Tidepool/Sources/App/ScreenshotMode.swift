@@ -16,7 +16,7 @@ enum ScreenshotMode {
         open(route)
     }
 
-    /// `home`, `search`, `library`, `discover`, `settings`, `player`, `album:<id>`, `artist:<id>`, `playlist:<id>`.
+    /// `home`, `search`, `library`, `discover`, `settings`, `player`, `playing` (Home with music playing), `album:<id>`, `artist:<id>`, `playlist:<id>`.
     static func open(_ route: String) {
         let router = Router.shared
         let parts = route.split(separator: ":", maxSplits: 1).map(String.init)
@@ -29,6 +29,9 @@ enum ScreenshotMode {
         case "album": router.tab = .library; router.go(.album(arg))
         case "artist": router.tab = .library; router.go(.artist(arg))
         case "playlist": router.tab = .library; router.go(.playlist(arg))
+        case "playing":
+            router.tab = .home
+            Player.shared.shuffleAll()
         case "player":
             Task {
                 Player.shared.shuffleAll()

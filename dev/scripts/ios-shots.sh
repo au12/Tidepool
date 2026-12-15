@@ -15,6 +15,8 @@ for route in "$@"; do
   SIMCTL_CHILD_TP_SERVER=http://localhost:8433 SIMCTL_CHILD_TP_TOKEN="$token" SIMCTL_CHILD_TP_ROUTE="$route" \
     xcrun simctl launch "$udid" com.au12.tidepool > /dev/null
   sleep 9
+  # "playing" starts music after signing in; give it time so the shot shows what happens once it plays.
+  if [ "$route" = playing ]; then sleep 15; fi
   name=$(echo "$route" | tr ':/' '--')
   xcrun simctl io "$udid" screenshot "$out/ios-$name.png" > /dev/null
   echo "shot $name"
