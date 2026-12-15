@@ -1,48 +1,49 @@
 import SwiftUI
 
+/// The Library tab, like the web's: a list of places, then what was added lately.
 struct LibraryView: View {
     @Environment(Downloads.self) private var downloads
     @Environment(Favorites.self) private var favorites
 
     var body: some View {
-        List {
-            Section {
-                row("Playlists", "music.note.list", .playlists)
-                row("Artists", "music.mic", .artists)
-                row("Albums", "square.stack", .albumList(type: "alphabeticalByName", title: "Albums"))
-                row("Genres", "guitars", .genres)
-                row("Favorites", "heart", .favorites, detail: favorites.songs.isEmpty ? nil : "\(favorites.songs.count)")
-                row("Family", "person.2", .family)
-                row("Radio", "dot.radiowaves.left.and.right", .radio)
-                row("Downloads", "arrow.down.circle", .downloads, detail: downloads.activeCount > 0 ? "\(downloads.activeCount) in progress" : nil)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                PageTitle(text: "Library").padding(.bottom, 14)
+                VStack(spacing: 0) {
+                    row("Playlists", "music.note.list", .playlists)
+                    row("Albums", "square.stack", .albumList(type: "alphabeticalByName", title: "Albums"))
+                    row("Artists", "music.mic", .artists)
+                    row("Songs", "music.note", .songs)
+                    row("Genres", "guitars", .genres)
+                    row("Favorites", "heart", .favorites, detail: favorites.songs.isEmpty ? nil : "\(favorites.songs.count)")
+                    row("Family", "person.2", .family)
+                    row("Radio", "dot.radiowaves.left.and.right", .radio)
+                    row("Downloads", "arrow.down.circle", .downloads, detail: downloads.activeCount > 0 ? "\(downloads.activeCount) in progress" : nil, last: true)
+                }
+                .padding(.horizontal, 16)
+                RecentlyAddedGrid().padding(.top, 34)
             }
-            .listRowBackground(Theme.surface.opacity(0.6))
-            Section("Recently added") {
-                RecentlyAddedGrid()
-                    .listRowInsets(EdgeInsets(top: 12, leading: 0, bottom: 12, trailing: 0))
-                    .listRowBackground(Color.clear)
-            }
+            .padding(.top, 4)
+            .padding(.bottom, 24)
         }
-        .scrollContentBackground(.hidden)
         .background(PoolBackground(tint: Theme.glass, strength: 0.1))
-        .navigationTitle("Library")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(value: Route.settings) { Image(systemName: "gearshape").foregroundStyle(Theme.ink2) }
-            }
-        }
+        .tidepoolBar()
     }
 
-    private func row(_ title: String, _ icon: String, _ route: Route, detail: String? = nil) -> some View {
+    private func row(_ title: String, _ icon: String, _ route: Route, detail: String? = nil, last: Bool = false) -> some View {
         NavigationLink(value: route) {
-            HStack(spacing: 14) {
-                Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.glass).frame(width: 28)
-                Text(title).font(.body.weight(.medium)).foregroundStyle(Theme.ink)
+            HStack(spacing: 16) {
+                Image(systemName: icon).font(.system(size: 19, weight: .regular)).foregroundStyle(Theme.ink).frame(width: 28)
+                Text(title).font(.title3.weight(.semibold)).foregroundStyle(Theme.ink)
                 Spacer()
                 if let detail { Text(detail).font(.subheadline).foregroundStyle(Theme.ink3) }
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink3)
             }
-            .padding(.vertical, 6)
+            .frame(height: 56)
+            .contentShape(Rectangle())
+            .overlay(alignment: .bottom) { if !last { Rectangle().fill(Theme.line).frame(height: 1) } }
         }
+        .buttonStyle(RowStyle())
     }
 }
 
@@ -50,15 +51,70 @@ private struct RecentlyAddedGrid: View {
     @State private var albums: [Album] = []
     private let cols = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
     var body: some View {
-        LazyVGrid(columns: cols, spacing: 18) {
-            ForEach(albums) { AlbumCard(album: $0, width: nil) }
+        VStack(alignment: .leading, spacing: 12) {
+            if !albums.isEmpty {
+                ShelfHeader(title: "Recently added", onAction: { Router.shared.go(.albumList(type: "newest", title: "Recently added")) })
+            }
+            LazyVGrid(columns: cols, spacing: 18) {
+                ForEach(albums) { AlbumCard(album: $0, width: nil) }
+            }
+            .padding(.horizontal, 16)
         }
-        .padding(.horizontal, 4)
         .task { albums = (try? await Library.albums("newest", size: 12)) ?? [] }
     }
 }
 
-/// A paged album grid with sorting.
+/// Every song in the library, a page at a time.
+struct SongsView: View {
+    @Environment(Player.self) private var player
+    @State private var songs: [Song] = []
+    @State private var loading = false
+    @State private var done = false
+    @State private var error: String?
+    @State private var selection = SelectionState()
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                PageTitle(text: "Songs").padding(.bottom, 12)
+                HStack(spacing: 10) {
+                    WebPill(title: "Shuffle all", systemImage: "shuffle", style: .lume) { player.shuffleAll() }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+                ForEach(Array(songs.enumerated()), id: \.element.id) { i, s in
+                    SongRow(song: s, selecting: selection.on, selected: selection.picked.contains(i), onHold: { selection.hold(i) }) {
+                        if selection.on { selection.toggle(i) } else { player.play(songs, startAt: i, context: "Songs") }
+                    }
+                    .onAppear { if i == songs.count - 1 { Task { await more() } } }
+                }
+                if loading { ProgressView().tint(Theme.glass).frame(maxWidth: .infinity).padding() }
+                if let error, songs.isEmpty { StateView(error: error) { Task { await more() } } }
+            }
+            .padding(.vertical, 8)
+        }
+        .background(PoolBackground(tint: Theme.glass, strength: 0.08))
+        .navigationBarTitleDisplayMode(.inline)
+        .selectionBar($selection, all: songs)
+        .task { if songs.isEmpty { await more() } }
+    }
+
+    private func more() async {
+        guard !loading, !done else { return }
+        loading = true
+        defer { loading = false }
+        do {
+            let page = try await Library.allSongs(offset: songs.count)
+            songs += page
+            done = page.count < 100
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+            done = true
+        }
+    }
+}
+
 struct AlbumGridView: View {
     let type: String
     let title: String
@@ -216,6 +272,7 @@ struct FavoritesView: View {
     @Environment(Favorites.self) private var favorites
     @Environment(Player.self) private var player
     @Environment(Downloads.self) private var downloads
+    @State private var selection = SelectionState()
 
     var body: some View {
         ScrollView {
@@ -232,7 +289,9 @@ struct FavoritesView: View {
                 .disabled(favorites.songs.isEmpty)
                 LazyVStack(spacing: 0) {
                     ForEach(Array(favorites.songs.enumerated()), id: \.element.id) { i, s in
-                        SongRow(song: s) { player.play(favorites.songs, startAt: i, context: "Favorites") }
+                        SongRow(song: s, selecting: selection.on, selected: selection.picked.contains(i), onHold: { selection.hold(i) }) {
+                            if selection.on { selection.toggle(i) } else { player.play(favorites.songs, startAt: i, context: "Favorites") }
+                        }
                     }
                 }
                 if favorites.songs.isEmpty {
@@ -243,6 +302,7 @@ struct FavoritesView: View {
         }
         .background(PoolBackground(tint: Theme.coral, strength: 0.22))
         .navigationTitle("Favorites")
+        .selectionBar($selection, all: favorites.songs)
         .refreshable { await favorites.refresh() }
     }
 }

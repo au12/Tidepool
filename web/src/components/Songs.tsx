@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { Check, CheckSquare, Disc3, Download, Heart, ListEnd, ListMusic, ListPlus, MoreHorizontal, Play, Plus, Radio, Star, Trash2, UserRound, Users, X } from 'lucide-react';
+import { Check, Disc3, Download, Heart, ListEnd, ListMusic, ListPlus, MoreHorizontal, Play, Plus, Radio, Star, Trash2, UserRound, Users, X } from 'lucide-react';
 import type { PlaylistMembership, Track } from '@tidepool/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Artwork } from './Artwork';
@@ -236,7 +236,7 @@ export function Stars({ value, onChange, size = 'md' }: { value: number; onChang
 }
 
 /** Everything you can do with a library song. Tidal-only songs get the discovery menu instead. */
-export function SongMenu({ track, open, onClose, extra = [], onSelect }: { track: Track; open: boolean; onClose: () => void; extra?: SongMenuExtra[]; onSelect?: () => void }) {
+export function SongMenu({ track, open, onClose, extra = [] }: { track: Track; open: boolean; onClose: () => void; extra?: SongMenuExtra[] }) {
   const navigate = useNavigate();
   const star = useStar();
   const rate = useRate();
@@ -280,7 +280,6 @@ export function SongMenu({ track, open, onClose, extra = [], onSelect }: { track
           <Item icon={<ListEnd className="h-5 w-5" />} label="Add to queue" onClick={() => { p().addToQueue([track]); toast.success('Added to the queue'); onClose(); }} />
           <Item icon={<ListMusic className="h-5 w-5" />} label="Add to a playlist" onClick={() => setPicker(true)} />
           <Item icon={<Users className="h-5 w-5" />} label="Add to a family playlist" onClick={() => setFamily(true)} />
-          {onSelect && <Item icon={<CheckSquare className="h-5 w-5" />} label="Select songs" onClick={() => { onClose(); onSelect(); }} />}
           <Item
             icon={<Heart className={`h-5 w-5 ${starred ? 'text-coral' : ''}`} fill={starred ? 'currentColor' : 'none'} />}
             label={starred ? 'Remove from Favorites' : 'Add to Favorites'}
@@ -491,16 +490,20 @@ export function SongRow({
     if (current) s.toggle();
     else s.playList(tracks, { start: index, context });
   };
-  // Long-press on touch screens starts selecting, like most music apps.
-  const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
+  // Press and hold (finger or mouse) starts selecting, like most music apps. Moving cancels it, so scrolling doesn't.
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean; x: number; y: number } | null>(null);
   const pressStart = (e: React.PointerEvent) => {
-    if (e.pointerType === 'mouse' || !onSelect) return;
-    const p = { fired: false, timer: setTimeout(() => {
+    if (!onSelect || e.button !== 0) return;
+    const p = { fired: false, x: e.clientX, y: e.clientY, timer: setTimeout(() => {
       p.fired = true;
       navigator.vibrate?.(10);
       onSelect(false);
     }, 450) };
     press.current = p;
+  };
+  const pressMove = (e: React.PointerEvent) => {
+    const p = press.current;
+    if (p && !p.fired && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) clearTimeout(p.timer);
   };
   const pressEnd = () => {
     if (press.current) clearTimeout(press.current.timer);
@@ -535,6 +538,7 @@ export function SongRow({
         type="button"
         onClick={onRowClick}
         onPointerDown={pressStart}
+        onPointerMove={pressMove}
         onPointerUp={pressEnd}
         onPointerLeave={pressEnd}
         onPointerCancel={pressEnd}
@@ -592,7 +596,7 @@ export function SongRow({
       <IconButton label="More" onClick={() => setMenu(true)} className="-mr-1 h-9 w-9">
         <MoreHorizontal className="h-5 w-5" />
       </IconButton>
-      <SongMenu track={track} open={menu} onClose={() => setMenu(false)} extra={extra} onSelect={onSelect && !selecting ? () => onSelect(false) : undefined} />
+      <SongMenu track={track} open={menu} onClose={() => setMenu(false)} extra={extra} />
     </div>
   );
 }

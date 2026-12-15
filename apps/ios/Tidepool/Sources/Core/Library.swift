@@ -120,6 +120,11 @@ enum Library {
         return try await AppSession.shared.api.subsonic(PlaylistBody.self, "createPlaylist", items: items).playlist
     }
 
+    /// Every song, 100 at a time (Navidrome lists them all for an empty search).
+    static func allSongs(offset: Int) async throws -> [Song] {
+        try await fetch(SearchBody.self, "search3", ["query": "", "songCount": "100", "songOffset": String(offset), "albumCount": "0", "artistCount": "0"]).searchResult3?.song ?? []
+    }
+
     static func search(_ q: String) async throws -> SearchBody.Result {
         try await fetch(SearchBody.self, "search3", ["query": q, "songCount": "25", "albumCount": "12", "artistCount": "8"]).searchResult3 ?? SearchBody.Result()
     }

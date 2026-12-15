@@ -379,12 +379,126 @@ struct TPArtist: Codable, Identifiable, Hashable, Sendable {
     var id: String
     var name: String
     var picture: String?
+    var lib: TPLibraryStatus?
 }
 
 struct TPSearchResults: Decodable {
     var tracks: [TPTrack]
     var albums: [TPAlbum]
     var artists: [TPArtist]
+    var playlists: [TPPlaylist]?
+    var top: [TPCatalogItem]?
+}
+
+/// The best match at the top of search results: a song, album or artist.
+enum TPCatalogItem: Decodable, Hashable {
+    case track(TPTrack), album(TPAlbum), artist(TPArtist), other
+
+    private enum K: String, CodingKey { case kind, item }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        switch try c.decode(String.self, forKey: .kind) {
+        case "track": self = .track(try c.decode(TPTrack.self, forKey: .item))
+        case "album": self = .album(try c.decode(TPAlbum.self, forKey: .item))
+        case "artist": self = .artist(try c.decode(TPArtist.self, forKey: .item))
+        default: self = .other
+        }
+    }
+}
+
+/// A Tidal playlist (editors' picks and the like).
+struct TPPlaylist: Codable, Identifiable, Hashable, Sendable {
+    var id: String
+    var title: String
+    var description: String?
+    var image: String?
+    var numberOfTracks: Int
+    var creator: String?
+    var editorial: Bool?
+    var byLine: String { creator.map { "By \($0)" } ?? (editorial == true ? "By TIDAL" : "\(numberOfTracks) songs") }
+}
+
+struct TPMix: Codable, Identifiable, Hashable, Sendable {
+    var id: String
+    var title: String
+    var subtitle: String?
+    var image: String?
+}
+
+/// A genre or mood to browse.
+struct TPBrowseLink: Codable, Hashable, Sendable {
+    var title: String
+    var path: String
+    var image: String?
+}
+
+/// One shelf of a Tidal browse page (genre, mood, explore).
+enum TPBrowseSection: Decodable, Identifiable {
+    case albums(String, String, [TPAlbum])
+    case tracks(String, String, [TPTrack])
+    case playlists(String, String, [TPPlaylist])
+    case artists(String, String, [TPArtist])
+    case mixes(String, String, [TPMix])
+    case links(String, String, [TPBrowseLink])
+    case other(String)
+
+    var id: String {
+        switch self {
+        case .albums(let i, _, _), .tracks(let i, _, _), .playlists(let i, _, _), .artists(let i, _, _), .mixes(let i, _, _), .links(let i, _, _): return i
+        case .other(let i): return i
+        }
+    }
+
+    private enum K: String, CodingKey { case id, title, kind, items }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        let id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        let title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        switch try c.decode(String.self, forKey: .kind) {
+        case "albums": self = .albums(id, title, try c.decode([TPAlbum].self, forKey: .items))
+        case "tracks": self = .tracks(id, title, try c.decode([TPTrack].self, forKey: .items))
+        case "playlists": self = .playlists(id, title, try c.decode([TPPlaylist].self, forKey: .items))
+        case "artists": self = .artists(id, title, try c.decode([TPArtist].self, forKey: .items))
+        case "mixes": self = .mixes(id, title, try c.decode([TPMix].self, forKey: .items))
+        case "links": self = .links(id, title, try c.decode([TPBrowseLink].self, forKey: .items))
+        default: self = .other(id)
+        }
+    }
+}
+
+struct TPBrowsePage: Decodable {
+    var path: String
+    var title: String
+    var sections: [TPBrowseSection]
+    var links: [TPBrowseLink] {
+        for s in sections { if case .links(_, _, let l) = s { return l } }
+        return []
+    }
+    var playlists: (title: String, items: [TPPlaylist])? {
+        for s in sections { if case .playlists(_, let t, let l) = s { return (t, l) } }
+        return nil
+    }
+}
+
+struct TPArtistDetail: Decodable {
+    var artist: TPArtist
+    var bio: String?
+    var topTracks: [TPTrack]
+    var albums: [TPAlbum]
+    var singles: [TPAlbum]
+    var appearsOn: [TPAlbum]
+    var similar: [TPArtist]
+}
+
+struct TPPlaylistDetail: Decodable { var playlist: TPPlaylist; var tracks: [TPTrack] }
+struct TPMixDetail: Decodable { var mix: TPMix; var tracks: [TPTrack] }
+
+/// What a pasted link turned out to be.
+struct TPResolveResult: Decodable {
+    var kind: String
+    var id: String?
+    var query: String?
+    var url: String?
 }
 
 struct TPAlbumDetail: Decodable {
@@ -412,9 +526,11 @@ struct TPFindReason: Codable, Hashable, Sendable {
 struct TPFindItem: Decodable, Hashable { var track: TPTrack; var reason: TPFindReason }
 
 struct TPForYou: Decodable {
+    struct Rail: Decodable, Hashable { var title: String; var seed: TPArtist?; var tracks: [TPTrack] }
     var greetingName: String
     var finds: [TPFindItem]
     var newReleases: [TPAlbum]
+    var rails: [Rail]?
     var warming: Bool
 }
 

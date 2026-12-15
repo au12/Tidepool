@@ -190,10 +190,13 @@ enum DiscoverActions {
 
     /// Plays from the library when we have it, otherwise a full-length preview from Tidal.
     @MainActor
-    static func play(_ track: TPTrack, queue: [TPTrack]) {
+    static func play(_ track: TPTrack, queue: [TPTrack], catchy: Bool = false) {
         Task {
             guard let song = await song(for: track) else { return }
-            Player.shared.play(song, context: song.id.hasPrefix("tidal-") ? "Discover preview" : "Discover")
+            let context = song.id.hasPrefix("tidal-") ? "Discover preview" : "Discover"
+            let skip = catchy && (AppSession.shared.me?.prefs?.skipIntro ?? true)
+            let at = skip ? goodPart(track.duration) : 0
+            if at > 0 { Player.shared.play([song], context: context, position: Double(at), force: true) } else { Player.shared.play(song, context: context) }
         }
     }
 

@@ -126,7 +126,6 @@ fun AlbumScreen(albumId: String) {
         Column {
             TopBar {
                 AlbumSourceSwitch(onLibrary = true, libraryId = albumId, tidalId = tidal.value?.tidalId)
-                SelectAction(sel)
             }
             LazyColumn(contentPadding = PaddingValues(bottom = if (sel.on) 150.dp else 30.dp)) {
                 item {
@@ -160,7 +159,7 @@ fun AlbumScreen(albumId: String) {
                     if (discs.size > 1 && (i == 0 || songs[i - 1].discNumber != s.discNumber)) {
                         Text("Disc ${s.discNumber ?: 1}", color = Pool.ink3, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
                     }
-                    SongRow(s, showArt = false, number = s.track ?: (i + 1), selecting = sel.on, selected = i in sel.picked, onLongPress = { sel.start(i) }) {
+                    SongRow(s, showArt = false, number = s.track ?: (i + 1), selecting = sel.on, selected = i in sel.picked, onLongPress = { sel.hold(i) }) {
                         if (sel.on) sel.toggle(i) else PlayerConnection.play(songs, i, context = name)
                     }
                 }
@@ -169,13 +168,6 @@ fun AlbumScreen(albumId: String) {
         }
         if (sel.on) Box(Modifier.align(Alignment.BottomCenter)) { SelectionBar(sel, songs) }
       }
-    }
-}
-
-@Composable
-private fun SelectAction(sel: Selection) {
-    androidx.compose.material3.TextButton(onClick = { if (sel.on) sel.end() else sel.start() }) {
-        Text(if (sel.on) "Done" else "Select", color = Pool.glass, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -210,7 +202,6 @@ fun PlaylistScreen(playlistId: String) {
       Box(Modifier.fillMaxSize()) {
         Column {
             TopBar {
-                SelectAction(sel)
                 if (editable && p != null) PlaylistMenu(p) { data.reload() }
             }
             LazyColumn(contentPadding = PaddingValues(bottom = if (sel.on) 150.dp else 30.dp)) {
@@ -230,7 +221,7 @@ fun PlaylistScreen(playlistId: String) {
                 p?.comment?.takeIf { it.isNotBlank() }?.let { c -> item { Text(c, color = Pool.ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) } }
                 if (p != null) item { PlaylistNotes(p, editable) { data.reload() } }
                 itemsIndexed(songs) { i, s ->
-                    SongRow(s, selecting = sel.on, selected = i in sel.picked, onLongPress = { sel.start(i) }) {
+                    SongRow(s, selecting = sel.on, selected = i in sel.picked, onLongPress = { sel.hold(i) }) {
                         if (sel.on) sel.toggle(i) else PlayerConnection.play(songs, i, context = p?.name)
                     }
                 }

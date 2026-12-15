@@ -142,9 +142,8 @@ struct AlbumView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { AlbumSourceSwitch(current: .library, libraryID: albumID, tidalID: tidal?.tidalId) }
-            ToolbarItem(placement: .topBarTrailing) { SelectButton(state: $selection) }
         }
-        .safeAreaInset(edge: .bottom) { if selection.on { SelectionBar(state: $selection, all: songs) } }
+        .selectionBar($selection, all: songs)
         .task { await load() }
         .task { if !net.offline { tidal = try? await Playlists.tidalAlbum(albumID) } }
     }
@@ -170,7 +169,7 @@ struct AlbumView: View {
                     Text("Disc \(s.discNumber ?? 1)").font(.footnote.weight(.bold)).foregroundStyle(Theme.ink3)
                         .padding(.horizontal, 20).padding(.top, i == 0 ? 0 : 16).padding(.bottom, 6)
                 }
-                SongRow(song: s, showArt: false, number: s.track ?? (i + 1), selecting: selection.on, selected: selection.picked.contains(i)) {
+                SongRow(song: s, showArt: false, number: s.track ?? (i + 1), selecting: selection.on, selected: selection.picked.contains(i), onHold: { selection.hold(i) }) {
                     if selection.on { selection.toggle(i) } else { player.play(songs, startAt: i, context: album?.name) }
                 }
             }
@@ -268,7 +267,7 @@ struct PlaylistView: View {
                 }
                 LazyVStack(spacing: 0) {
                     ForEach(Array(songs.enumerated()), id: \.offset) { i, s in
-                        SongRow(song: s, selecting: selection.on, selected: selection.picked.contains(i)) {
+                        SongRow(song: s, selecting: selection.on, selected: selection.picked.contains(i), onHold: { selection.hold(i) }) {
                             if selection.on { selection.toggle(i) } else { player.play(songs, startAt: i, context: playlist?.name) }
                         }
                     }
@@ -280,7 +279,6 @@ struct PlaylistView: View {
         .modifier(ArtTint(source: source))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { SelectButton(state: $selection) }
             if editable {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -291,7 +289,7 @@ struct PlaylistView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom) { if selection.on { SelectionBar(state: $selection, all: songs) } }
+        .selectionBar($selection, all: songs)
         .refreshable { await load() }
         .task { await load() }
         .sheet(isPresented: $editing) {
