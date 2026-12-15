@@ -61,6 +61,16 @@ final class Nav {
     var showQueue = UserDefaults.standard.object(forKey: "mac.showQueue") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showQueue, forKey: "mac.showQueue") }
     }
+    /// What the right-hand panel shows.
+    var inspectorTab = InspectorTab(rawValue: UserDefaults.standard.string(forKey: "mac.inspectorTab") ?? "") ?? .queue {
+        didSet { UserDefaults.standard.set(inspectorTab.rawValue, forKey: "mac.inspectorTab") }
+    }
+
+    /// Shows the right-hand panel on this tab, or hides it if it's already showing that tab.
+    func togglePanel(_ tab: InspectorTab) {
+        if showQueue && inspectorTab == tab { showQueue = false } else { inspectorTab = tab; showQueue = true }
+    }
+
     /// Set to ask for a new playlist's name (with these songs in it).
     var newPlaylistSongs: [Song]?
     /// Set to open Add to Playlist for these songs.

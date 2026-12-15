@@ -22,15 +22,19 @@ struct MainView: View {
             .searchable(text: $nav.searchText, placement: .sidebar, prompt: "Search")
             .searchFocused($searchFocused)
             .inspector(isPresented: $nav.showQueue) {
-                QueueInspector()
+                RightPanel()
                     .inspectorColumnWidth(min: 260, ideal: 300, max: 440)
             }
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { nav.showQueue.toggle() } label: {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button { nav.togglePanel(.info) } label: {
+                        Label("Info", systemImage: "info.circle")
+                    }
+                    .help("Show or hide the selected song's details (⌥⌘I)")
+                    Button { nav.togglePanel(.queue) } label: {
                         Label("Up Next", systemImage: "list.bullet")
                     }
-                    .help(nav.showQueue ? "Hide Up Next (⌥⌘U)" : "Show Up Next (⌥⌘U)")
+                    .help("Show or hide Up Next (⌥⌘U)")
                 }
             }
             Divider()
