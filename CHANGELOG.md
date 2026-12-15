@@ -1,6 +1,6 @@
 # Changelog
 
-## v3.2.1 — 2026-12-15
+## Unreleased
 
 Downloading a lot of songs as MP3 (or any converted format) no longer overwhelms Navidrome.
 
