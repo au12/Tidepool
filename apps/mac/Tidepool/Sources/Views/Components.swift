@@ -10,6 +10,8 @@ struct Loader<Value, Content: View>: View {
     @State private var value: Value?
     @State private var error: String?
     @State private var attempt = 0
+    /// Pages load again (keeping what they show meanwhile) after tags change.
+    @State private var library = LibraryEvents.shared
 
     var body: some View {
         Group {
@@ -31,7 +33,7 @@ struct Loader<Value, Content: View>: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task(id: attempt) {
+        .task(id: "\(attempt)-\(library.version)") {
             error = nil
             do { value = try await load() } catch is CancellationError {} catch { self.error = error.localizedDescription }
         }

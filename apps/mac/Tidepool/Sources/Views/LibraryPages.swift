@@ -98,6 +98,21 @@ struct AlbumsView: View {
         }
     }
 
+    private func reload(_ count: Int) async {
+        guard !loading else { return }
+        loading = true
+        defer { loading = false }
+        var all: [Song] = []
+        while all.count < count {
+            let page = (try? await AppSession.shared.api.subsonic(SearchBody.self, "search3", [
+                "query": "", "songCount": "500", "songOffset": String(all.count), "albumCount": "0", "artistCount": "0",
+            ]).searchResult3?.song) ?? []
+            all += page
+            if page.count < 500 { done = true; break }
+        }
+        songs = all
+    }
+
     private func more() async {
         guard !loading, !done else { return }
         loading = true
@@ -151,6 +166,7 @@ struct SongsView: View {
     @State private var songs: [Song] = []
     @State private var loading = false
     @State private var done = false
+    @State private var library = LibraryEvents.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -170,6 +186,11 @@ struct SongsView: View {
         }
         .navigationTitle("Songs")
         .task { if songs.isEmpty { await more() } }
+        .onChange(of: library.version) { _, _ in
+            // Tags changed: load the same number of songs again.
+            let count = max(songs.count, 500)
+            Task { await reload(count) }
+        }
     }
 
     private func more() async {

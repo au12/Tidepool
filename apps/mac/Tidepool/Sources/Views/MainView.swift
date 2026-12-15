@@ -44,6 +44,12 @@ struct MainView: View {
         .sheet(item: Binding(get: { nav.addToPlaylistSongs.map(SongBatch.init) }, set: { nav.addToPlaylistSongs = $0?.songs })) { batch in
             AddToPlaylistSheet(songs: batch.songs).environment(nav)
         }
+        .sheet(item: Binding(get: { nav.getInfoSongs.map(SongBatch.init) }, set: { nav.getInfoSongs = $0?.songs })) { batch in
+            GetInfoSheet(songs: batch.songs).environment(nav)
+        }
+        .sheet(item: Binding(get: { nav.findReplaceSongs.map(SongBatch.init) }, set: { nav.findReplaceSongs = $0?.songs })) { batch in
+            FindReplaceSheet(songs: batch.songs).environment(nav)
+        }
         .task { await playlists.refresh() }
     }
 

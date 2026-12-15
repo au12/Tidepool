@@ -6,6 +6,12 @@ struct TidepoolCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Playlist…") { Nav.shared.newPlaylistSongs = [] }
                 .keyboardShortcut("n")
+            Divider()
+            SongInfoItems()
+        }
+
+        CommandGroup(after: .undoRedo) {
+            UndoTagEditItem()
         }
 
         // Replaces the text system's Find menu, which has nothing to find in here.
@@ -84,6 +90,31 @@ private struct ControlsMenu: View {
             }
             Button("End of This Song") { player.sleepAfterThisSong() }
         }
+    }
+}
+
+/// File → Get Info (⌘I) and Find and Replace for the songs selected in the list on screen.
+private struct SongInfoItems: View {
+    @State private var nav = Nav.shared
+    @State private var editor = TagEditor.shared
+
+    var body: some View {
+        Button("Get Info") { nav.getInfoSongs = nav.selectedSongs }
+            .keyboardShortcut("i")
+            .disabled(nav.selectedSongs.isEmpty)
+        Button("Find and Replace in Tags…") { nav.findReplaceSongs = nav.selectedSongs }
+            .keyboardShortcut("f", modifiers: [.command, .option])
+            .disabled(nav.selectedSongs.isEmpty || !editor.canEdit)
+    }
+}
+
+/// Edit → Undo for the last tag edit (the files are put back as they were).
+private struct UndoTagEditItem: View {
+    @State private var editor = TagEditor.shared
+
+    var body: some View {
+        Button(editor.lastOp.map { "Undo \($0.summary)" } ?? "Undo Tag Edit") { editor.undoLast() }
+            .disabled(editor.lastOp?.canUndo != true || editor.saving)
     }
 }
 
