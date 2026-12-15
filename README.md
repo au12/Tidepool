@@ -43,7 +43,7 @@ It's built for the people in your house who just want to find music, not manage 
 - Play on your speakers, receivers (Denon and other UPnP/DLNA gear), Chromecasts and AirPlay, from the web and the apps. [More](docs/casting.md)
 - **Tidepool Connect**: see what your other devices are playing, control them, and move the music between your phone, the web and the Mac in one tap.
 - Song, album and artist mixes, and **Autoplay**: when the queue runs out, similar songs keep it going (marked ∞ in Up next).
-- Tap any of a song's artists, artist pages grouped into albums, EPs, singles, live, compilations and appears-on, and select several songs at once to queue, add to a playlist or download.
+- Tap any of a song's artists, artist pages grouped into albums, EPs, singles, live, compilations and appears-on, and press and hold a song to pick several at once to queue, add to a playlist or download.
 - Word-by-word lyrics where Navidrome has them, quality details for every song (format, bit depth, sample rate, bitrate, what you're actually streaming), save the queue as a playlist, and a warning before a tap replaces a queue you built.
 - Long tracks (audiobooks, DJ sets, anything over 10 minutes) resume where you stopped, on any device.
 - **Internet radio**: find stations by name or genre and play them next to your music.
@@ -149,11 +149,12 @@ Native apps for iPhone and Android live in `apps/ios` (SwiftUI) and `apps/androi
 - Streaming quality for Wi-Fi and for mobile data, and a separate download quality: Original, FLAC, MP3 (320/256/192/128), AAC (256/192/128), plus Opus on Android.
 - Offline downloads for songs, albums and playlists, Wi-Fi only by default, with a storage limit, auto-download Favorites and an offline mode.
 - Synced lyrics, volume leveling (ReplayGain), sleep timer, play counts sent to Navidrome (queued while offline), and the queue picks up where you left off.
+- Laid out like Tidepool in a phone browser: the same Home, Search (with Paste link), Library and Discover pages, and press and hold a song to pick several. [More](docs/phone-apps.md)
 - The web's four themes (or match the phone), shared with the web so one choice applies everywhere.
-- Discover opens on the swipe deck: each song plays as its card comes up. Today's finds, Tidal search and the Get button are a tap away.
+- Discover is the web's Today page, with Dive in for the swipe deck: each song plays as its card comes up.
 - Flip any album between the songs you have and the full album on Tidal; see which playlists already have a song before you add it; check a playlist for duplicates; edit, reorder and delete playlists; genres, star ratings and a Home you can rearrange.
 - Android Auto with Home, Library, Playlists and Discover, Shuffle on every artist, album and playlist, and Favorite, Shuffle and Add to car playlist on Now Playing; plus a home-screen widget. [More](docs/phone-apps.md)
-- Tidepool Connect, Autoplay and mixes, family playlists and Blend, internet radio, multi-select, and long tracks that resume.
+- Tidepool Connect, Autoplay and mixes, family playlists and Blend, internet radio, and long tracks that resume.
 - An equalizer with a 10-band custom curve or a correction profile for your headphones from AutoEq (thousands of models).
 - Downloaded playlists keep themselves up to date, the next few songs are saved ahead on Wi-Fi so a dead zone doesn't stop the music, and favorites made offline are sent later.
 - Uses Tidepool's home address on your Wi-Fi and the public one away (Admin → Settings → Home address).
