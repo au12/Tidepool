@@ -59,9 +59,27 @@ final class Downloads {
         return FileManager.default.fileExists(atPath: f.path) ? f : nil
     }
 
+    /// Downloads run a few at a time, never a whole album at once. Each song that needs converting
+    /// (FLAC to MP3, say) starts an ffmpeg on the Navidrome server, and a dozen of those at once can
+    /// take Navidrome down. Songs downloaded as they are only cost disk reads, so more of those may run.
+    static let maxConverting = 2
+    static let maxRunning = 4
+    /// Waits before trying a failed song again (busy server, dropped Wi-Fi). Then it shows as failed.
+    static let retryDelays: [TimeInterval] = [10, 30, 90]
+
+    /// Songs handed to the download session and not finished yet.
+    @ObservationIgnored private var inFlight: Set<String> = []
+    @ObservationIgnored private var attempts: [String: Int] = [:]
+    @ObservationIgnored private var notBefore: [String: Date] = [:]
+    /// False until we know what the session is already running (it carries on across launches).
+    @ObservationIgnored private var reconciled = false
+    /// Songs whose task ended while we were still asking the session what it runs.
+    @ObservationIgnored private var endedEarly: Set<String> = []
+
     private init() {
         load()
         DownloadSession.shared.attach()
+        reconcile()
     }
 
     // MARK: Queries
@@ -126,10 +144,12 @@ final class Downloads {
                 continue
             }
             records[s.id] = DownloadRecord(song: s, quality: settings.downloadQuality)
-            DownloadSession.shared.start(song: s, quality: settings.downloadQuality)
+            attempts[s.id] = nil
+            notBefore[s.id] = nil
             added += 1
         }
         save()
+        pump()
         if added > 0 {
             Haptics.soft()
             if NetworkMonitor.shared.isExpensive && !settings.downloadOverCellular {
@@ -149,7 +169,10 @@ final class Downloads {
 
     func remove(_ songIDs: [String]) {
         for id in songIDs {
+            inFlight.remove(id)
             DownloadSession.shared.cancel(songID: id)
+            attempts[id] = nil
+            notBefore[id] = nil
             if let name = records[id]?.fileName {
                 try? FileManager.default.removeItem(at: Downloads.filesDir.appendingPathComponent(name))
             }
@@ -161,6 +184,7 @@ final class Downloads {
             collections[k] = c.songIDs.isEmpty ? nil : c
         }
         save()
+        pump()
     }
 
     func removeCollection(_ id: String) {
@@ -178,6 +202,9 @@ final class Downloads {
 
     func removeAll() {
         DownloadSession.shared.cancelAll()
+        inFlight = []
+        attempts = [:]
+        notBefore = [:]
         try? FileManager.default.removeItem(at: Downloads.filesDir)
         try? FileManager.default.createDirectory(at: Downloads.filesDir, withIntermediateDirectories: true)
         records = [:]
@@ -205,10 +232,10 @@ final class Downloads {
             var r = DownloadRecord(song: s, quality: quality)
             r.cached = true
             records[s.id] = r
-            DownloadSession.shared.start(song: s, quality: quality)
             added = true
         }
         guard added else { return }
+        defer { pump() }
         // Make room: the oldest cached songs that aren't coming up go first.
         let upcoming = Set(songs.map(\.id))
         let cachedOnes = records.values.filter { $0.cached == true && !upcoming.contains($0.id) }.sorted { $0.addedAt < $1.addedAt }
@@ -259,13 +286,46 @@ final class Downloads {
         if !missing.isEmpty { download(missing) }
     }
 
-    /// Re-queue anything the system dropped (app was force-quit mid-download).
+    /// Picks up anything the system dropped (app was force-quit mid-download) and starts what's waiting.
     func resumePending() {
+        if reconciled { pump() } else { reconcile() }
+    }
+
+    /// Learns which songs the session is still fetching (it outlives the app), once per launch.
+    private func reconcile() {
         Task {
             let running = await DownloadSession.shared.runningSongIDs()
-            for r in records.values where (r.state == .queued || r.state == .downloading) && !running.contains(r.id) {
-                DownloadSession.shared.start(song: r.song, quality: r.quality)
+            guard !reconciled else { pump(); return }
+            for id in running where records[id] == nil { DownloadSession.shared.cancel(songID: id) }
+            inFlight.formUnion(running.filter { records[$0] != nil && !endedEarly.contains($0) })
+            endedEarly = []
+            for (id, r) in records where r.state == .downloading && !inFlight.contains(id) {
+                records[id]?.state = .queued
             }
+            reconciled = true
+            pump()
+        }
+    }
+
+    /// Hands waiting songs to the session, a few at a time. Songs coming up in the queue go first,
+    /// then the oldest requests.
+    private func pump() {
+        guard reconciled else { return }
+        let now = Date()
+        var converting = inFlight.filter { id in records[id].map { $0.quality.transcodes($0.song) } ?? false }.count
+        var running = inFlight.count
+        guard running < Downloads.maxRunning else { return }
+        let waiting = records.values
+            .filter { $0.state == .queued && !inFlight.contains($0.id) && (notBefore[$0.id] ?? .distantPast) <= now }
+            .sorted { ($0.cached == true ? 0 : 1, $0.addedAt) < ($1.cached == true ? 0 : 1, $1.addedAt) }
+        for r in waiting {
+            guard running < Downloads.maxRunning else { break }
+            let converts = r.quality.transcodes(r.song)
+            if converts && converting >= Downloads.maxConverting { continue }
+            inFlight.insert(r.id)
+            running += 1
+            if converts { converting += 1 }
+            DownloadSession.shared.start(song: r.song, quality: r.quality)
         }
     }
 
@@ -278,6 +338,11 @@ final class Downloads {
     }
 
     func didFinish(_ songID: String, fileName: String, bytes: Int64) {
+        inFlight.remove(songID)
+        if !reconciled { endedEarly.insert(songID) }
+        attempts[songID] = nil
+        notBefore[songID] = nil
+        defer { pump() }
         guard records[songID] != nil else {
             try? FileManager.default.removeItem(at: Downloads.filesDir.appendingPathComponent(fileName))
             return
@@ -290,8 +355,27 @@ final class Downloads {
         save()
     }
 
-    func didFail(_ songID: String, message: String) {
+    /// `retry` is false for answers that won't change (the song is gone, the sign-in expired).
+    func didFail(_ songID: String, message: String, retry: Bool = true) {
+        inFlight.remove(songID)
+        if !reconciled { endedEarly.insert(songID) }
+        defer { pump() }
         guard records[songID] != nil else { return }
+        let tries = attempts[songID] ?? 0
+        if retry, tries < Downloads.retryDelays.count {
+            let wait = Downloads.retryDelays[tries]
+            attempts[songID] = tries + 1
+            notBefore[songID] = Date().addingTimeInterval(wait)
+            records[songID]?.state = .queued
+            progress[songID] = nil
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(wait))
+                self?.pump()
+            }
+            return
+        }
+        attempts[songID] = nil
+        notBefore[songID] = nil
         records[songID]?.state = .failed
         records[songID]?.error = message
         progress[songID] = nil

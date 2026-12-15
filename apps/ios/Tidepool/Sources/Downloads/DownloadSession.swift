@@ -42,6 +42,8 @@ final class DownloadSession: NSObject, URLSessionDownloadDelegate, @unchecked Se
         let url = api.subsonicURL(quality == .original || !quality.transcodes(song) ? "download" : "stream", params)
         var req = URLRequest(url: url)
         for (k, v) in api.headers { req.setValue(v, forHTTPHeaderField: k) }
+        // Lets the server put playback ahead of downloads when Navidrome is busy converting.
+        req.setValue("download", forHTTPHeaderField: "X-Tidepool-Purpose")
         let session = AppSettings.shared.downloadOverCellular ? any! : wifi!
         let task = session.downloadTask(with: req)
         task.taskDescription = "\(song.id)|\(quality.fileExtension(for: song))"
@@ -87,17 +89,20 @@ final class DownloadSession: NSObject, URLSessionDownloadDelegate, @unchecked Se
         guard let p = parts(downloadTask) else { return }
         let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
-            Task { @MainActor in Downloads.shared.didFail(p.id, message: "Server returned \(status)") }
+            // Busy or briefly down (5xx, 429) is worth another try; a missing song or expired sign-in isn't.
+            let retry = status >= 500 || status == 429 || status == 408 || status == 0
+            Task { @MainActor in Downloads.shared.didFail(p.id, message: "Server returned \(status)", retry: retry) }
             return
         }
         // Navidrome reports failures as JSON with a 200; real audio never starts with "{".
-        let firstByte: Data? = {
+        let head: Data? = {
             guard let h = try? FileHandle(forReadingFrom: location) else { return nil }
             defer { try? h.close() }
-            return try? h.read(upToCount: 1)
+            return try? h.read(upToCount: 4096)
         }()
-        if firstByte == Data("{".utf8) {
-            Task { @MainActor in Downloads.shared.didFail(p.id, message: "This format isn't available on the server") }
+        if let head, head.first == UInt8(ascii: "{") {
+            let message = Self.subsonicError(head) ?? "The server couldn't send this song"
+            Task { @MainActor in Downloads.shared.didFail(p.id, message: message) }
             return
         }
         let safe = p.id.replacingOccurrences(of: "/", with: "_")
@@ -112,6 +117,15 @@ final class DownloadSession: NSObject, URLSessionDownloadDelegate, @unchecked Se
         } catch {
             Task { @MainActor in Downloads.shared.didFail(p.id, message: error.localizedDescription) }
         }
+    }
+
+    /// The message from a Subsonic error body, e.g. ffmpeg failing on a busy server.
+    private static func subsonicError(_ data: Data) -> String? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let resp = obj["subsonic-response"] as? [String: Any],
+              let err = resp["error"] as? [String: Any],
+              let message = err["message"] as? String, !message.isEmpty else { return nil }
+        return message.count > 160 ? String(message.prefix(160)) + "…" : message
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
