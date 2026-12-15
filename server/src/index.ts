@@ -19,6 +19,7 @@ import { RequestService } from './services/requests.js';
 import { CatalogService } from './services/catalog.js';
 import { PreviewService } from './services/preview.js';
 import { ImageService } from './services/images.js';
+import { ArtistImageService } from './services/artistImages.js';
 import { PushService } from './services/push.js';
 import { DiscoveryService } from './services/discovery.js';
 import { FollowService } from './services/follows.js';
@@ -93,6 +94,7 @@ async function main(): Promise<void> {
     playlistSongs: new PlaylistSongs(ctx),
   } satisfies Partial<Ctx>);
   ctx.libtools = new LibraryToolsService(ctx);
+  ctx.artistImages = new ArtistImageService(ctx);
   ctx.backups = new BackupService(ctx);
   ctx.household = new HouseholdService(ctx);
   ctx.radio = new RadioService(ctx);

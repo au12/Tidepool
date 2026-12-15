@@ -596,6 +596,7 @@ export interface AdminSettings {
   autoGenreRules: AdminSettingField<boolean>;
   libraryTidarrs: AdminSettingField;
   fillLyrics: AdminSettingField<boolean>;
+  fillArtistImages: AdminSettingField<boolean>;
   autoGrabMonthlyCap: AdminSettingField<number>;
   homeUrl: AdminSettingField;
   autoBackups: AdminSettingField<boolean>;
@@ -788,6 +789,17 @@ export interface LibFolder {
   folder: string | null;
   detected: boolean;
   songs: number;
+}
+
+/** Admin → Status: filling missing Navidrome artist pictures from Tidal. */
+export interface ArtistPicturesStatus {
+  enabled: boolean;
+  running: boolean;
+  done: number;
+  total: number;
+  added: number;
+  lastRun: string | null;
+  message: string | null;
 }
 
 export interface LibToolsStatus {

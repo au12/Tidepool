@@ -17,6 +17,7 @@ import type { RequestService } from './services/requests.js';
 import type { CatalogService } from './services/catalog.js';
 import type { PreviewService } from './services/preview.js';
 import type { ImageService } from './services/images.js';
+import type { ArtistImageService } from './services/artistImages.js';
 import type { Scheduler } from './lib/scheduler.js';
 import type { PushService } from './services/push.js';
 import type { DiscoveryService } from './services/discovery.js';
@@ -59,6 +60,7 @@ export interface Ctx {
   catalog: CatalogService;
   preview: PreviewService;
   images: ImageService;
+  artistImages: ArtistImageService;
   push: PushService;
   discovery: DiscoveryService;
   follows: FollowService;

@@ -75,6 +75,7 @@ It's built for the people in your house who just want to find music, not manage 
 - Merge albums that show up twice (tidarr's single-song albums next to the full album), with a preview, quality-aware duplicate handling and automatic merging after downloads.
 - Clean up genres: suggested merges of spellings, rename, and genres for albums that have none, applied to new music too.
 - Complete albums you only have part of, upgrade lossy albums to lossless, and fill in missing lyrics from LRCLIB.
+- Artists with no picture in Navidrome get their photo from Tidal, nightly and after downloads (Navidrome 0.61+; nothing is added to your music folders).
 - Every change can be undone for 30 days. [More](docs/library-tools.md)
 
 **Downloads and playlists**

@@ -4,6 +4,9 @@
 
 Downloading a lot of songs as MP3 (or any converted format) no longer overwhelms Navidrome.
 
+### Added
+- **Artist pictures from Tidal.** Artists with no picture in Navidrome get their photo from Tidal (through tidarr), every night and a few minutes after each download, so they stop showing as blank in Navidrome, Tidepool and every other app. The picture is uploaded to Navidrome the way its own Upload button does it, so nothing is added to your music folders and no scan is needed. Pictures someone uploaded by hand are never replaced. Needs Navidrome 0.61 or newer and the Navidrome service account. Turn it off in Admin, Settings, Library; see how it went (or run it now) under Admin, Status, Artist pictures.
+
 ### Fixed
 - **Downloads go a few at a time.** The iPhone, Mac and Android apps used to ask for a whole album or playlist at once. When the songs needed converting (FLAC to MP3 320, say), Navidrome started an ffmpeg for every one of them and could crash. Now the apps convert two songs at a time (four at a time when no converting is needed) and work through the rest in order.
 - **Failed downloads try again by themselves.** A busy server or a dropped connection gets three more tries (after 10 s, 30 s and 90 s) before a song shows as failed, and the error now says what the server said.

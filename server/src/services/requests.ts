@@ -591,6 +591,10 @@ export class RequestService {
       const album = row.kind === 'album' ? (meta.album?.title ?? row.title) : meta.track?.albumTitle;
       const artist = row.kind === 'album' ? (meta.album?.artists?.[0]?.name ?? row.subtitle ?? '') : (meta.track?.artists?.[0]?.name ?? row.subtitle ?? '');
       if (album && artist) void this.ctx.libtools?.afterDownload(artist, album).catch((err) => this.ctx.log.debug({ err }, 'library tidy-up after download failed'));
+      const artists = row.kind === 'album' ? (meta.album?.artists ?? []) : (meta.track?.artists ?? []);
+      this.ctx.artistImages?.afterDownload(artists.length ? artists : [{ name: artist }]);
+    } else if (row.kind === 'artist') {
+      this.ctx.artistImages?.afterDownload([{ id: row.tidal_id, name: row.title }]);
     }
     const updated = this.update(row.id, { status: 'available', completed_at: nowIso(), navidrome_id: navidromeId, reason: note, error: null });
     // Everyone who joined this download is done too.
