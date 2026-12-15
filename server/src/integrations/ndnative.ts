@@ -62,6 +62,24 @@ export interface NnGenre {
   songCount?: number;
 }
 
+/** An artist row from Navidrome's own API. The image fields only exist on newer Navidrome. */
+export interface NnArtist {
+  id: string;
+  name: string;
+  albumCount?: number;
+  songCount?: number;
+  missing?: boolean;
+  /** File name of a picture someone uploaded (Navidrome 0.61+). */
+  uploadedImage?: string;
+  /** Set once Navidrome has found a picture (artwork pipeline, late 2026). */
+  imageHash?: string;
+  /** Navidrome looked everywhere and found no picture. */
+  imageAbsent?: boolean;
+  smallImageUrl?: string;
+  mediumImageUrl?: string;
+  largeImageUrl?: string;
+}
+
 export interface NnLibrary {
   id: number;
   name: string;
@@ -120,7 +138,13 @@ export class NavidromeNative {
     return body.token;
   }
 
-  private async request(method: string, path: string, query?: Record<string, string | number | (string | number)[] | undefined>, retry = true): Promise<Response> {
+  private async request(
+    method: string,
+    path: string,
+    query?: Record<string, string | number | (string | number)[] | undefined>,
+    retry = true,
+    body?: { data: FormData; timeoutMs?: number },
+  ): Promise<Response> {
     const token = this.token ?? (await this.login());
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(query ?? {})) {
@@ -131,15 +155,16 @@ export class NavidromeNative {
     const res = await http(`${this.url()}${path}${q.size ? `?${q}` : ''}`, {
       method,
       headers: { accept: 'application/json', 'x-nd-authorization': `Bearer ${token}` },
+      body: body?.data,
       service: 'navidrome',
-      timeoutMs: 60_000,
+      timeoutMs: body?.timeoutMs ?? 60_000,
     });
     const fresh = res.headers.get('x-nd-authorization');
     if (fresh?.startsWith('Bearer ')) this.token = fresh.slice(7);
     if (res.status === 401 && retry) {
       await res.body?.cancel().catch(() => {});
       this.token = null;
-      return this.request(method, path, query, false);
+      return this.request(method, path, query, false, body);
     }
     if (!res.ok) {
       await res.body?.cancel().catch(() => {});
@@ -211,6 +236,34 @@ export class NavidromeNative {
     for (let i = 0; i < ids.length; i += 100) {
       const res = await this.request('DELETE', '/api/missing', { id: ids.slice(i, i + 100) }).catch(() => null);
       await res?.body?.cancel().catch(() => {});
+    }
+  }
+
+  artists(): Promise<NnArtist[]> {
+    return this.all<NnArtist>('/api/artist', { _sort: 'name', _order: 'ASC' });
+  }
+
+  artist(id: string): Promise<NnArtist> {
+    return this.get<NnArtist>(`/api/artist/${encodeURIComponent(id)}`);
+  }
+
+  /**
+   * Give an artist a picture, the same way the Upload button on Navidrome's artist page does
+   * (Navidrome 0.61+). It is kept in Navidrome's data folder, not with the music.
+   * Returns false when this Navidrome has no picture upload.
+   */
+  async uploadArtistImage(id: string, image: Buffer, type: string): Promise<boolean> {
+    const ext = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : 'jpg';
+    const form = new FormData();
+    form.append('image', new Blob([new Uint8Array(image)], { type }), `artist.${ext}`);
+    try {
+      const res = await this.request('POST', `/api/artist/${encodeURIComponent(id)}/image`, undefined, true, { data: form, timeoutMs: 30_000 });
+      await res.body?.cancel().catch(() => {});
+      return true;
+    } catch (err) {
+      // Older Navidrome: the route doesn't exist (404/405), or the app shell answers.
+      if (err instanceof UpstreamError && [404, 405].includes(err.upstreamStatus)) return false;
+      throw err;
     }
   }
 

@@ -432,6 +432,25 @@ async function navidromeNative(req, res, p) {
   if (!who) return json(res, { error: 'Not authenticated' }, 401);
   res.setHeader('x-nd-authorization', `Bearer ${auth}`);
   const native = (pl) => ({ id: pl.id, name: pl.name, comment: pl.comment ?? '', public: !!pl.public, ownerId: USERS[pl.owner]?.id, ownerName: pl.owner, songCount: pl.entry.length, duration: 0, rules: pl.rules ?? null, evaluatedAt: null });
+  // Artists, with Navidrome 0.61+ picture upload (kept in memory; served by getCoverArt ar-<id>).
+  if (p === '/navidrome/api/artist' && req.method === 'GET') return json(res, mockNdArtists());
+  const am = /^\/navidrome\/api\/artist\/([^/]+)(\/image)?$/.exec(p);
+  if (am) {
+    const id = decodeURIComponent(am[1]);
+    const a = mockNdArtists().find((x) => x.id === id);
+    if (!a) return json(res, { error: 'not found' }, 404);
+    if (!am[2] && req.method === 'GET') return json(res, a);
+    if (am[2] && req.method === 'POST') {
+      if (process.env.MOCK_ND_OLD === '1') return json(res, { error: 'not found' }, 404);
+      const raw = await readBodyBuffer(req);
+      const type = /multipart\/form-data; boundary=(.+)$/.exec(String(req.headers['content-type'] || ''));
+      if (!type || !raw.includes('name="image"')) return json(res, { error: 'missing image file' }, 400);
+      const start = raw.indexOf('\r\n\r\n') + 4;
+      const end = raw.lastIndexOf(`\r\n--${type[1]}`);
+      artistUploads.set(id, raw.subarray(start, end));
+      return json(res, { status: 'ok' });
+    }
+  }
   if (p === '/navidrome/api/user' && req.method === 'GET') return json(res, Object.entries(USERS).map(([userName, u]) => ({ id: u.id, userName, name: u.name, isAdmin: u.isAdmin })));
   if (p === '/navidrome/api/playlist' && req.method === 'GET') return json(res, [...playlistsNd.values()].filter((pl) => USERS[who].isAdmin || pl.owner === who || pl.public).map(native));
   if (p === '/navidrome/api/playlist' && req.method === 'POST') {
@@ -461,6 +480,21 @@ async function navidromeNative(req, res, p) {
     }
   }
   return json(res, { error: 'mock: not found' }, 404);
+}
+
+const artistUploads = new Map(); // nd artist id -> image bytes
+function mockNdArtists() {
+  const map = new Map();
+  for (const s of library.values()) {
+    const a = map.get(s.artistId) ?? { id: s.artistId, name: s.displayAlbumArtist, albumCount: 0, songCount: 0, missing: false, _al: new Set() };
+    a._al.add(s.albumId);
+    a.albumCount = a._al.size;
+    a.songCount++;
+    map.set(s.artistId, a);
+  }
+  return [...map.values()].map(({ _al, ...a }) =>
+    artistUploads.has(a.id) ? { ...a, uploadedImage: `${a.id}.jpg`, imageHash: createHash('md5').update(artistUploads.get(a.id)).digest('hex') } : { ...a, imageAbsent: true },
+  );
 }
 
 function navidromeRest(method, params, res, req) {
@@ -686,6 +720,11 @@ function navidromeRest(method, params, res, req) {
     }
     case 'getCoverArt': {
       const id = String(params.get('id') || 'x');
+      const up = artistUploads.get(id.replace(/^ar-/, ''));
+      if (up) {
+        res.writeHead(200, { 'content-type': up[0] === 0x89 ? 'image/png' : 'image/jpeg', 'content-length': up.length });
+        return res.end(up);
+      }
       const seed = createHash('md5').update(id).digest('hex').slice(0, 20).replace(/(.{4})(?=.)/g, '$1/');
       const png = coverPng(seed, Math.min(Number(params.get('size') || 300), 640));
       res.writeHead(200, { 'content-type': 'image/png', 'content-length': png.length });
@@ -772,6 +811,13 @@ function readBody(req) {
     let b = '';
     req.on('data', (c) => (b += c));
     req.on('end', () => resolve(b));
+  });
+}
+function readBodyBuffer(req) {
+  return new Promise((resolve) => {
+    const parts = [];
+    req.on('data', (c) => parts.push(c));
+    req.on('end', () => resolve(Buffer.concat(parts)));
   });
 }
 function serveAudio(req, res, trackId) {

@@ -41,6 +41,7 @@ const settingsBody = z
     autoGenreRules: z.boolean(),
     libraryTidarrs: z.string().max(4000),
     fillLyrics: z.boolean(),
+    fillArtistImages: z.boolean(),
     autoGrabMonthlyCap: z.number().int().min(0).max(1000),
     homeUrl: urlish,
     autoBackups: z.boolean(),
@@ -186,6 +187,17 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: Ctx): void {
     ctx.audit.log({ userId: auth.user.id, username: auth.user.username, ip: req.ip, action: 'library.sync' });
     void ctx.scheduler.run('library-sync');
     return { ok: true };
+  });
+
+  app.get('/api/admin/artist-pictures', async (req) => {
+    requireAdmin(req);
+    return ctx.artistImages.status;
+  });
+
+  app.post('/api/admin/artist-pictures/run', async (req) => {
+    requireAdmin(req);
+    void ctx.artistImages.fill().catch((err) => ctx.log.warn({ err }, 'artist pictures failed'));
+    return ctx.artistImages.status;
   });
 
   app.post('/api/admin/jobs/:name/run', async (req) => {

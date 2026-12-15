@@ -82,6 +82,10 @@ export function registerJobs(ctx: Ctx): void {
     await ctx.libtools.lyrics.fill();
   }, { runOnStart: true, startDelayMs: 10 * 60_000 });
 
+  s.add('artist-pictures', '10 3 * * *', async () => {
+    await ctx.artistImages.fill();
+  }, { runOnStart: true, startDelayMs: 12 * 60_000 });
+
   s.add('housekeeping', '20 3 * * *', async () => {
     ctx.sessions.purgeExpired();
     ctx.audit.prune();

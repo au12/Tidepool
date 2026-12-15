@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Wrench, Check, CircleAlert, CircleCheck, Lock, Play, Plus, RefreshCw, Search, Speaker, Trash2, X } from 'lucide-react';
-import type { AdminSettings, CastDevice, CastDiscovery, Me, TidarrInstance } from '@tidepool/shared';
+import { Wrench, Check, ImageIcon, CircleAlert, CircleCheck, Lock, Play, Plus, RefreshCw, Search, Speaker, Trash2, X } from 'lucide-react';
+import type { AdminSettings, ArtistPicturesStatus, CastDevice, CastDiscovery, Me, TidarrInstance } from '@tidepool/shared';
 import { PageTitle } from '../components/Shell';
 import { Artwork } from '../components/Artwork';
 import { Button, Chip, Empty, ErrorNote, Pills, Spinner, Switch } from '../components/ui';
@@ -87,6 +87,8 @@ const JOB_NAMES: Record<string, string> = {
   mirrors: 'Update kept playlists',
   'playlist-appends': 'Add songs to playlists',
   digest: 'Send weekly finds',
+  'artist-pictures': 'Add artist pictures from Tidal',
+  'library-completion': 'Check albums and lyrics',
   housekeeping: 'Tidy up',
 };
 
@@ -118,6 +120,7 @@ function Status() {
           </Button>
         </div>
       </div>
+      <ArtistPictures />
       <div>
         <h2 className="mb-2 text-xl font-[720]">Background jobs</h2>
         <div className="divide-y divide-line rounded-3xl bg-surface">
@@ -138,6 +141,45 @@ function Status() {
         </div>
       </div>
       <p className="text-xs text-ink-3">Tidepool {s.version}</p>
+    </div>
+  );
+}
+
+function ArtistPictures() {
+  const q = useQuery({
+    queryKey: ['admin-artist-pictures'],
+    queryFn: () => get<ArtistPicturesStatus>('/api/admin/artist-pictures'),
+    refetchInterval: (s) => (s.state.data?.running ? 3000 : false),
+  });
+  const s = q.data;
+  if (!s) return null;
+  const line = s.running
+    ? `Looking… ${s.done} of ${s.total}, ${plural(s.added, 'picture')} added.`
+    : !s.enabled
+      ? 'Off. Turn it on in Settings, under Library.'
+      : s.lastRun
+        ? `Last run ${relative(s.lastRun)}${s.total ? `: ${plural(s.added, 'picture')} added for ${plural(s.total, 'artist')} without one` : ', every artist has a picture'}.`
+        : 'Runs every night and after each download.';
+  return (
+    <div className="rounded-3xl bg-surface p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">Artist pictures</p>
+          <p className="text-sm text-ink-2">Artists with no picture in Navidrome get their photo from Tidal. {line}</p>
+          {s.message && <p className="mt-1 text-sm text-coral">{s.message}</p>}
+        </div>
+        <Button
+          size="sm"
+          disabled={!s.enabled}
+          loading={s.running}
+          onClick={async () => {
+            await post('/api/admin/artist-pictures/run').catch((e) => toast.error(errorMessage(e)));
+            void q.refetch();
+          }}
+        >
+          <ImageIcon className="h-4 w-4" /> Find pictures now
+        </Button>
+      </div>
     </div>
   );
 }
@@ -163,6 +205,17 @@ const GROUPS: { title: string; note?: string; fields: Field[] }[] = [
       { key: 'memberDailyRequests', label: 'Ask first after this many downloads a day', type: 'number' },
       { key: 'memberArtistNeedsApproval', label: 'Ask first for whole discographies', type: 'bool' },
       { key: 'autoGrabMonthlyCap', label: 'Most automatic downloads a month (followed artists)', type: 'number', hint: 'New releases and back-catalog fills stop here for the month; after that you get a notification instead. 0 turns automatic downloads off.' },
+    ],
+  },
+  {
+    title: 'Library',
+    fields: [
+      {
+        key: 'fillArtistImages',
+        label: 'Give artists without a picture their photo from Tidal',
+        type: 'bool',
+        hint: 'Nightly and after each download. Pictures are uploaded to Navidrome (0.61 or newer), so nothing is added to your music folders.',
+      },
     ],
   },
   {
@@ -237,7 +290,7 @@ function SettingsForm() {
               if (f.type === 'bool') {
                 return (
                   <div key={f.key}>
-                    <Switch checked={!!v} onChange={(val) => setDraft({ ...draft, [f.key]: val })} label={f.label} disabled={meta.locked} />
+                    <Switch checked={!!v} onChange={(val) => setDraft({ ...draft, [f.key]: val })} label={f.label} description={f.hint} disabled={meta.locked} />
                     {lockedNote}
                   </div>
                 );

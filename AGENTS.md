@@ -31,6 +31,7 @@
 - Album switch (In my library / Full album) uses `GET /api/library/album/:id/tidal`, cached with Fix library's Tidal matches.
 - Android art for the system (lock screen, notification, widget, Android Auto) goes through `ArtProvider` content URIs, because those callers can't send the bearer token.
 - The phones' swipe deck (`/api/deck`): autoplay is a local setting, the catchy part follows the server pref `skipIntro`.
+- Artist pictures (`server/src/services/artistImages.ts`): artists Navidrome has no picture for (newer Navidrome: `imageAbsent`; older: no outside image URL) get Tidal's artist photo, uploaded through Navidrome's native `POST /api/artist/:id/image` (0.61+) as the service account. Never written to the music folders (Adam syncs them to an iPod), never over a hand-uploaded picture. Exact name match only; namesakes are told apart by shared album titles, and downloads leave a hint with the real Tidal artist id. Setting `fillArtistImages`; nightly job `artist-pictures` and 3 minutes after downloads.
 - Long tracks (10 min+) save Navidrome bookmarks; Autoplay appends `getSimilarSongs` when the queue ends (pref `autoplay`, on by default).
 
 ## Releases

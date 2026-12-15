@@ -36,6 +36,7 @@ export const SETTING_DEFS = {
   autoGenreRules: { kind: 'bool', default: true },
   libraryTidarrs: { kind: 'string', default: '' },
   fillLyrics: { kind: 'bool', default: true },
+  fillArtistImages: { kind: 'bool', default: true },
   autoGrabMonthlyCap: { kind: 'int', default: 30, min: 0, max: 1000 },
   homeUrl: { kind: 'string', default: '' },
   autoBackups: { kind: 'bool', default: true },

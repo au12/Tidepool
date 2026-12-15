@@ -329,6 +329,18 @@ export class TidalCatalog {
     return mapArtist(await this.get<RawArtist>(`/v1/artists/${encodeURIComponent(id)}`, {}, 60 * 60_000));
   }
 
+  /** Artists whose name matches a search, with their own photo only (no album-cover stand-in). */
+  async artistPhotos(query: string, limit = 10): Promise<{ id: string; name: string; picture: string | null }[]> {
+    const r = await this.get<{ artists?: Paged<RawArtist> }>('/v2/search', { query, limit, offset: 0 }, 2 * 60_000);
+    return unwrapItems<RawArtist>(r.artists?.items ?? []).map((a) => ({ id: String(a.id), name: a.name, picture: a.picture ?? null }));
+  }
+
+  /** One artist's own photo, or null when Tidal has none. */
+  async artistPhoto(id: string): Promise<string | null> {
+    const raw = await this.get<RawArtist>(`/v1/artists/${encodeURIComponent(id)}`, {}, 60 * 60_000);
+    return raw.picture ?? null;
+  }
+
   async artistBio(id: string): Promise<string | null> {
     try {
       const r = await this.get<{ text?: string }>(`/v1/artists/${encodeURIComponent(id)}/bio`, {}, 24 * 3600_000);
