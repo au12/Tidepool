@@ -1,5 +1,22 @@
 # Changelog
 
+## v3.2.0 — 2026-12-15
+
+The iPhone and Android apps now look and work like Tidepool in a phone's browser, with the web's Discover page, and picking several songs is a press and hold everywhere.
+
+### Changed
+- **Phone apps laid out like the web.** The Tidepool bar with your account button on every tab; Home with a greeting, Jump back in and the web's shelves (Recently added, Recently played, Your playlists, On repeat, Favorite albums, Today's finds, Rediscover) and Find something new; Library as a list of places (now with Songs) and Recently added; album, artist and playlist pages with the web's Play, Shuffle and Mix buttons and Favorite, Play next, Add to queue, Add to playlist and Download underneath.
+- **Discover on the phones is the web's Discover page.** Your greeting and today's finds with Dive in (the swipe deck) and a play button, On its way, New from your artists, "Because you like…" rows with More like this, Moods and genres, and editors' picks. Tidal artists, playlists and mixes open in the app.
+- **Search like the web's.** One box for your library and Tidal, a Top result, **Paste link** for Spotify, Apple Music, YouTube and Tidal links, recent searches, and moods and genres to browse.
+- **Press and hold to pick several songs**, on the web (finger or mouse), iPhone and Android. Tap more songs to add them, and the ✕ on the bar or unpicking the last song stops. The Select buttons are gone. The Mac app keeps the usual click, Shift-click and Command-click.
+
+### Added
+- **Songs** in the phones' Library: every song, with Shuffle all.
+- Picking several songs also works in Favorites, search results and an artist's top songs on the phones.
+
+### Notes
+- Built in CI and checked on the iPhone simulator and Android emulator against the simulated Navidrome; not yet tried on a real phone.
+
 ## v3.1.0 — 2026-12-14
 
 The phone apps catch up with the web: the same themes, the swipe deck, playlist tools and a much better Android Auto. Playlists also never hold the same song twice anymore, on any device.
