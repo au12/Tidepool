@@ -24,7 +24,7 @@ for spec in "$@"; do
   for _ in $(seq 1 30); do [ -s /tmp/tp-window ] && break; sleep 1; done
   sleep 2
   if [ -s /tmp/tp-window ]; then
-    read -r wid left top < /tmp/tp-window
+    read -r wid left top < /tmp/tp-window || true  # no newline at the end
     if [ -n "$click" ]; then
       x=$(( left + ${click%,*} )); y=$(( top + ${click#*,} ))
       cliclick "c:$x,$y" || echo "couldn't click at $x,$y"
