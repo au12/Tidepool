@@ -1,31 +1,5 @@
 import SwiftUI
 
-/// The Discover tab opens on the swipe deck; search and the Fresh finds list are a tap away.
-struct DiscoverView: View {
-    @Environment(NetworkMonitor.self) private var net
-    @State private var tint: Color = Theme.coral
-
-    var body: some View {
-        Group {
-            if net.offline {
-                VStack { OfflineBanner(); StateView(emptyTitle: "Discover needs a connection.", emptySystemImage: "wifi.slash") }
-            } else {
-                DeckView(tint: $tint)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PoolBackground(tint: tint, strength: 0.6))
-        .navigationTitle("Discover")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(value: Route.discoverBrowse) { Image(systemName: "magnifyingglass") }
-                    .accessibilityLabel("Search Tidal and fresh finds")
-            }
-        }
-    }
-}
-
 /// Find new music on Tidal and get it into the library, using Tidepool's own features.
 struct DiscoverBrowseView: View {
     @Environment(NetworkMonitor.self) private var net
@@ -351,16 +325,17 @@ struct DiscoverAlbumView: View {
         ScrollView {
             VStack(spacing: 22) {
                 if let d = detail {
-                    DetailHeader(art: source, title: d.album.title, subtitle: d.album.artistLine,
-                                 meta: [d.album.releaseDate.map { String($0.prefix(4)) }, "\(d.album.numberOfTracks) songs"].compactMap { $0 }.joined(separator: " · "),
-                                 badge: d.album.quality?.uppercased()) {
-                        HStack(spacing: 16) {
+                    WebDetailHeader(art: source, kind: Self.kind(d.album.type),
+                                    chips: [d.album.quality?.uppercased()].compactMap { $0 },
+                                    title: d.album.title, subtitle: d.album.artistLine,
+                                    subtitleRoute: d.album.artists.first.map { Route.tidalArtist($0.id) },
+                                    meta: [d.album.releaseDate.map { String($0.prefix(4)) }, "\(d.album.numberOfTracks) songs"].compactMap { $0 }.joined(separator: " · ")) {
+                        HStack(spacing: 10) {
+                            WebPill(title: "Play", systemImage: "play.fill", style: .lume) {
+                                if let first = d.tracks.first { DiscoverActions.play(first, queue: d.tracks) }
+                            }
                             if let nd = d.album.lib?.navidromeId, d.album.lib?.state == "full" {
-                                NavigationLink(value: Route.album(nd)) {
-                                    Label("Open in library", systemImage: "square.stack").font(.headline)
-                                        .padding(.horizontal, 20).frame(height: 46)
-                                        .foregroundStyle(Theme.glassInk).background(Theme.glass, in: Capsule())
-                                }
+                                WebPill(title: "Open in library", systemImage: "square.stack") { Router.shared.go(.album(nd)) }
                             } else {
                                 GetAlbumButton(album: d.album)
                             }
@@ -386,6 +361,14 @@ struct DiscoverAlbumView: View {
         .task { await load() }
     }
 
+    static func kind(_ type: String) -> String {
+        switch type.uppercased() {
+        case "EP": return "EP"
+        case "SINGLE": return "Single"
+        default: return "Album"
+        }
+    }
+
     private func load() async {
         do { detail = try await AppSession.shared.api.send(TPAlbumDetail.self, "/api/album/\(albumID)"); error = nil } catch { self.error = error.localizedDescription }
     }
@@ -400,7 +383,7 @@ private struct GetAlbumButton: View {
             Task { if let r = await DiscoverActions.get(kind: "album", id: album.id) { status = r.status } }
         } label: {
             Label(s == nil ? (album.lib?.state == "partial" ? "Get the rest" : "Get album") : "On its way", systemImage: s == nil ? "arrow.down" : "water.waves")
-                .font(.headline).padding(.horizontal, 22).frame(height: 46)
+                .font(.body.weight(.bold)).padding(.horizontal, 20).frame(height: 44)
                 .foregroundStyle(Theme.glassInk).background(Theme.glass, in: Capsule())
         }
         .buttonStyle(SquishStyle())

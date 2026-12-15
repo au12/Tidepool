@@ -19,7 +19,7 @@ struct MainTabs: View {
                 .miniPlayerInset()
                 .tabItem { Label("Library", systemImage: "square.stack.fill") }
                 .tag(Tab.library)
-            NavigationStack(path: $router.discover) { DiscoverView().routes() }
+            NavigationStack(path: $router.discover) { TodayView().routes() }
                 .miniPlayerInset()
                 .tabItem { Label("Discover", systemImage: "sparkles") }
                 .tag(Tab.discover)
