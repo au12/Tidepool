@@ -18,6 +18,10 @@ on:
         description: Which apps (any of ios android mac)
         required: false
         default: ios android mac
+      branch:
+        description: Branch to put the screenshots on (each run replaces it)
+        required: false
+        default: app-screens
 
 permissions:
   contents: write
@@ -174,6 +178,8 @@ jobs:
         with:
           path: art
       - name: Push
+        env:
+          SHOTS_BRANCH: ${{ inputs.branch || 'app-screens' }}
         run: |
           set -euo pipefail
           mkdir site
@@ -185,4 +191,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git commit -qm "App screenshots from ${GITHUB_REF_NAME} ($(date -u +%F))"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" app-screens
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "app-screens:${SHOTS_BRANCH}"
