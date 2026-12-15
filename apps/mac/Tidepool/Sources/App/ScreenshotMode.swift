@@ -40,7 +40,8 @@ enum ScreenshotMode {
     }
 
     /// `home`, `search:<text>`, `albums`, `artists`, `songs`, `favorites`, `playlists`, `player`,
-    /// `album:<id>`, `artist:<id>`, `playlist:<id>`.
+    /// `album:<id>`, `artist:<id>`, `playlist:<id>`; `info:<album id>` (Get Info for its first song),
+    /// `infomany:<album id>` (for all its songs), `replace:<album id>` (Find and Replace).
     static func open(_ route: String) {
         let nav = Nav.shared
         let parts = route.split(separator: ":", maxSplits: 1).map(String.init)
@@ -56,6 +57,18 @@ enum ScreenshotMode {
         case "album": nav.selection = .albums; nav.open(.album(arg))
         case "artist": nav.selection = .artists; nav.open(.artist(arg))
         case "player": nav.selection = .songs; Player.shared.shuffleAll()
+        case "info", "infomany", "replace":
+            nav.selection = .albums
+            nav.open(.album(arg))
+            Task {
+                let songs = (try? await Library.album(arg).song) ?? []
+                try? await Task.sleep(for: .seconds(1))
+                switch parts[0] {
+                case "info": nav.getInfoSongs = Array(songs.prefix(1))
+                case "infomany": nav.getInfoSongs = songs
+                default: nav.findReplaceSongs = songs
+                }
+            }
         default: nav.selection = .home
         }
     }

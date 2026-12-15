@@ -65,6 +65,12 @@ final class Nav {
     var newPlaylistSongs: [Song]?
     /// Set to open Add to Playlist for these songs.
     var addToPlaylistSongs: [Song]?
+    /// Set to open Get Info (⌘I) for these songs.
+    var getInfoSongs: [Song]?
+    /// Set to open Find and Replace for these songs' tags.
+    var findReplaceSongs: [Song]?
+    /// The songs selected in the song list on screen (for ⌘I and the menus).
+    var selectedSongs: [Song] = []
     /// Bumped by Find (⌘F) to put the cursor in the search field.
     var focusSearch = 0
 

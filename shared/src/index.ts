@@ -860,6 +860,48 @@ export interface MergePlan {
   warnings: string[];
 }
 
+/** The tags Get Info can change, as they are in the file. */
+export interface EditableTags {
+  title: string;
+  artists: string[];
+  album: string;
+  albumArtists: string[];
+  year: number;
+  genres: string[];
+  track: number;
+  trackCount: number;
+  disc: number;
+  discCount: number;
+  composers: string[];
+  comment: string;
+  bpm: number;
+  label: string;
+}
+
+/** One song's tags read from its file (Get Info). */
+export interface SongTags {
+  id: string;
+  /** Path inside its library folder. */
+  path: string;
+  tags: EditableTags | null;
+  /** Why the file couldn't be read, when tags is null. */
+  error: string | null;
+}
+
+/** A change to some songs' tags: each song with only the fields to change. */
+export interface TagEdit {
+  id: string;
+  patch: Partial<EditableTags>;
+}
+
+/** What an edit would do, song by song (only songs that would change). */
+export interface TagEditPlan {
+  songs: { id: string; title: string; path: string; changes: { field: keyof EditableTags; before: unknown; after: unknown }[] }[];
+  unchanged: number;
+  /** Songs whose files couldn't be found or read. */
+  problems: string[];
+}
+
 export interface LibOp {
   id: string;
   kind: 'merge' | 'genre' | 'retag' | 'upgrade' | 'undo';

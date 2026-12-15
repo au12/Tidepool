@@ -56,6 +56,8 @@ struct SongTable: View {
         } primaryAction: { ids in
             play(ids, in: rows)
         }
+        .onChange(of: selection) { _, ids in Nav.shared.selectedSongs = picked(ids, in: rows) }
+        .onDisappear { Nav.shared.selectedSongs = [] }
         .onChange(of: columns) { _, c in SongColumnStore.save(c, for: kind) }
         .onChange(of: sortOrder) { _, s in SongColumnStore.save(s, for: kind) }
         .toolbar {

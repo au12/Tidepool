@@ -4,6 +4,10 @@ import path from 'node:path';
 import type {
   AlbumGenreRow,
   DupAlbum,
+  EditableTags,
+  SongTags,
+  TagEdit,
+  TagEditPlan,
   DupGroup,
   GenreOverview,
   GenreRule,
@@ -60,6 +64,30 @@ interface Carry {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const EDITABLE: (keyof EditableTags)[] = ['title', 'artists', 'album', 'albumArtists', 'year', 'genres', 'track', 'trackCount', 'disc', 'discCount', 'composers', 'comment', 'bpm', 'label'];
+const LIST_FIELDS = new Set<keyof EditableTags>(['artists', 'albumArtists', 'genres', 'composers']);
+
+function pickEditable(t: TagSet): EditableTags {
+  const out = {} as Record<string, unknown>;
+  for (const k of EDITABLE) out[k] = t[k];
+  return out as unknown as EditableTags;
+}
+
+/** Only editable fields, trimmed; lists without blanks or repeats; numbers as whole numbers from 0. */
+export function cleanPatch(patch: Partial<EditableTags>): TagPatch {
+  const out: Record<string, unknown> = {};
+  for (const k of EDITABLE) {
+    const v = patch[k];
+    if (v === undefined) continue;
+    if (LIST_FIELDS.has(k)) {
+      const seen = new Set<string>();
+      out[k] = (v as string[]).map((x) => x.trim()).filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
+    } else if (typeof v === 'number') out[k] = Math.max(0, Math.round(v));
+    else out[k] = String(v).trim();
+  }
+  return out as TagPatch;
+}
 
 function sidecarPath(audio: string): string {
   return path.join(path.dirname(audio), `${path.basename(audio, path.extname(audio))}.lrc`);
@@ -912,8 +940,86 @@ export class LibraryToolsService {
     await this.exclusive(() => this.retagSongs(op.id, changes, (cur) => ({ genres: this.mapGenres(cur.genres) })));
   }
 
+  /* ------------------------------------------------------------ Get Info (edit any song's tags) */
+
+  /** Each song's tags as they are in its file. */
+  async readSongTags(ids: string[]): Promise<SongTags[]> {
+    await this.requireReady();
+    const out: SongTags[] = [];
+    for (const id of ids) {
+      const s = await this.native.song(id).catch(() => null);
+      if (!s || s.missing) {
+        out.push({ id, path: '', tags: null, error: 'Navidrome has no file for this song.' });
+        continue;
+      }
+      const rel = this.relPath(s);
+      try {
+        out.push({ id, path: rel, tags: pickEditable(readTags(this.abs(s))), error: null });
+      } catch (err) {
+        out.push({ id, path: rel, tags: null, error: (err as Error).message });
+      }
+    }
+    return out;
+  }
+
+  private async editTargets(edits: TagEdit[]): Promise<{ song: NnSong; patch: TagPatch }[]> {
+    const out: { song: NnSong; patch: TagPatch }[] = [];
+    const seen = new Set<string>();
+    for (const e of edits) {
+      if (seen.has(e.id)) continue;
+      seen.add(e.id);
+      const song = await this.native.song(e.id).catch(() => null);
+      if (song && !song.missing) out.push({ song, patch: cleanPatch(e.patch) });
+      else out.push({ song: { id: e.id, missing: true } as NnSong, patch: {} });
+    }
+    return out;
+  }
+
+  /** What an edit would change, before anything is written. */
+  async planTagEdit(edits: TagEdit[]): Promise<TagEditPlan> {
+    await this.requireReady();
+    const plan: TagEditPlan = { songs: [], unchanged: 0, problems: [] };
+    for (const { song, patch } of await this.editTargets(edits)) {
+      if (song.missing) {
+        plan.problems.push(`${song.id}: Navidrome has no file for this song.`);
+        continue;
+      }
+      try {
+        const cur = readTags(this.abs(song));
+        const d = diffPatch(cur, patch);
+        const fields = Object.keys(d) as (keyof EditableTags)[];
+        if (!fields.length) {
+          plan.unchanged++;
+          continue;
+        }
+        plan.songs.push({
+          id: song.id,
+          title: cur.title || song.title,
+          path: this.relPath(song),
+          changes: fields.map((f) => ({ field: f, before: cur[f], after: d[f] })),
+        });
+      } catch (err) {
+        plan.problems.push(`${song.title}: ${(err as Error).message}`);
+      }
+    }
+    return plan;
+  }
+
+  /** Write the edit (logged, undoable for 30 days), then have Navidrome rescan. */
+  async editTags(user: UserRow | null, edits: TagEdit[], summary?: string): Promise<LibOp> {
+    await this.requireReady();
+    const targets = (await this.editTargets(edits)).filter((t) => !t.song.missing);
+    if (!targets.length) throw badRequest('None of these songs have files Tidepool can reach.');
+    const patches = new Map(targets.map((t) => [t.song.id, t.patch]));
+    const first = targets[0]!.song;
+    const text = summary?.trim().slice(0, 200) || (targets.length === 1 ? `Edited “${first.title}”` : `Edited ${targets.length} songs`);
+    const op = this.startOp('retag', text, user, false);
+    void this.exclusive(() => this.retagSongs(op.id, targets.map((t) => t.song), (_cur, s) => patches.get(s.id) ?? null));
+    return op;
+  }
+
   /** Rewrite tags in place (paths don't change, so Navidrome keeps every id), then rescan. */
-  private async retagSongs(opId: string, songs: NnSong[], fn: (cur: TagSet) => TagPatch | null): Promise<void> {
+  private async retagSongs(opId: string, songs: NnSong[], fn: (cur: TagSet, song: NnSong) => TagPatch | null): Promise<void> {
     let seq = 0;
     const errors: string[] = [];
     for (const s of songs) {
@@ -921,7 +1027,7 @@ export class LibraryToolsService {
         const p = this.abs(s);
         if (!existsSync(p)) continue;
         const cur = readTags(p);
-        const want = fn(cur);
+        const want = fn(cur, s);
         if (!want) continue;
         const d = diffPatch(cur, want);
         if (!Object.keys(d).length) continue;
