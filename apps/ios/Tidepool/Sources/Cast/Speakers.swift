@@ -51,7 +51,7 @@ private struct StateEnvelope: Decodable { var state: CastState? }
 private struct PlayBody: Encodable { var queue: [String]; var index: Int; var position: Double? }
 private struct QueueBody: Encodable { var queue: [String]; var index: Int }
 private struct ControlBody: Encodable { var action: String; var value: Double? }
-private struct EmptyBody: Encodable {}
+private struct ScanBody: Encodable {}
 
 /// Plays the queue on a speaker through `/api/cast/devices/:id`. Tidepool fetches the music,
 /// handles gapless hand-offs, waking the receiver from standby, and scrobbling.
@@ -239,7 +239,7 @@ final class CastHub {
         guard !scanning else { return }
         scanning = true
         defer { scanning = false }
-        if let list = try? await AppSession.shared.api.send([CastDevice].self, "/api/cast/scan", method: "POST", body: EmptyBody()) {
+        if let list = try? await AppSession.shared.api.send([CastDevice].self, "/api/cast/scan", method: "POST", body: ScanBody()) {
             speakers = list
             error = nil
         }
