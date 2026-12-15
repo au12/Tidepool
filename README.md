@@ -172,7 +172,9 @@ The apps sign in to Tidepool (two-step sign-in rules still apply) and stream thr
 
 ## Mac app
 
-A native Mac app lives in `apps/mac` (SwiftUI, sharing the iPhone app's player engine): a sidebar, Up Next you reorder by dragging, a player bar, menus and keyboard shortcuts, media keys and AirPlay, in the traditional macOS look. It's early and not yet tried on a real Mac. Each release has `Tidepool-<version>-mac.zip`; see [apps/mac/README.md](apps/mac/README.md) for what works, installing and signing.
+A native Mac app lives in `apps/mac` (SwiftUI, sharing the iPhone app's player engine), in the traditional macOS look: a sidebar, iTunes-style song tables with the columns you choose, a column browser, Get Info and tag editing for one song or many, find and replace, a duplicate finder, playlist export, Up Next and a track inspector, a mini player, menu bar controls and shortcuts that work in any app. It's not yet tried on a real Mac. Each release has `Tidepool-<version>-mac.zip`; see [apps/mac/README.md](apps/mac/README.md) for what works, installing and signing.
+
+<img src="docs/screenshots/mac-songs.png" alt="Tidepool for Mac: Songs with the column browser" width="800">
 
 ## Settings
 

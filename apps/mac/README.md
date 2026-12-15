@@ -2,14 +2,20 @@
 
 A native Mac app for your Navidrome library, through your Tidepool server. It's a proper Mac app: a sidebar, the page you're on, Up Next on the right, and a player bar along the bottom, with menus and keyboard shortcuts. It follows the system's light or dark appearance and keeps the traditional macOS look.
 
-**Status: early.** This is the first part of the app. It builds and its tests pass in CI, but it hasn't been tried on a real Mac yet.
+**Status:** it builds and its tests pass in CI, and its screens are checked against a simulated server, but it hasn't been tried on a real Mac yet.
 
 What works now:
 
 - Sign in with your Tidepool address and music account (two-step codes included). The app gets its own token, listed with your other devices in Tidepool.
 - Home (recently played, recently added, most played, rediscover), Albums with sorting, Artists, Songs, Favorites, Playlists, and Search from the sidebar's search field (⌘F).
 - Album, artist and playlist pages, with Play, Shuffle and Radio.
-- Song tables: double-click or Return plays from that song, right-click for Play Next, Add to Up Next, Start Radio, Favorites, Add to Playlist, Go to Album and Go to Artist.
+- Song tables like iTunes everywhere songs are listed: show, hide, drag and resize columns (right-click the headings or the Columns button), click a heading to sort. Each kind of list remembers its columns. Double-click or Return plays from that song, right-click for Play Next, Add to Up Next, Start Radio, Favorites, Add to Playlist, Get Info, Find and Replace, Go to Album and Go to Artist.
+- Column browser on Songs (Genres, Artists, Albums; ⌘B).
+- Get Info (⌘I) for one song or many, with tag editing, and Find and Replace in tags (⌥⌘F, regular expressions too). Every change is previewed, logged in Fix library and can be undone for 30 days (Edit → Undo). Needs a Tidepool admin and Fix library's music folders; others see Get Info read-only.
+- Track inspector beside Up Next (⌥⌘I).
+- Duplicate song finder (Tools → Duplicates, admins) and playlist export to M3U or a folder of copies.
+- Mini player (opens when you minimize the window, or ⌥⌘M), menu bar controls, and shortcuts that work in any app (Settings → Controls).
+- Play on for speakers and receivers.
 - Gapless playback, the same engine as the iPhone app, with streaming quality, ReplayGain and scrobbling in Settings (⌘,).
 - Up Next on the right (⌥⌘U): drag songs to reorder them, Delete removes them, double-click jumps to one.
 - Media keys, Control Center and the menu bar's Now Playing, AirPlay from the player bar, and a Dock menu.
@@ -17,7 +23,7 @@ What works now:
 
 Keyboard: Space plays and pauses, ⌘→ and ⌘← skip, ⌘↑ and ⌘↓ change the volume, ⌥⌘S shuffles, ⌘L goes to the song that's playing, ⌘1 to ⌘6 open Home, Albums, Artists, Songs, Playlists and Favorites.
 
-Coming next: Discover and requests, lyrics, editing playlists by dragging, smart playlists, casting, downloads for offline listening, Check for Updates, and a mini player.
+Coming next: Discover and requests, lyrics, editing playlists by dragging, smart playlists, downloads for offline listening and Check for Updates.
 
 ## Installing
 

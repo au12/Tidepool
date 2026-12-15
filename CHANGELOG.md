@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## v3.3.0 — 2026-12-15
 
-Downloading a lot of songs as MP3 (or any converted format) no longer overwhelms Navidrome.
+The Mac app works like a proper music library app, in the spirit of iTunes and Swinsian: song tables with the columns you choose, a column browser, Get Info and tag editing for one song or many, find and replace, a duplicate finder, playlist export, a mini player, menu bar controls and shortcuts that work in any app. Also: downloads no longer overwhelm Navidrome, artists get their pictures from Tidal, speakers find themselves and receivers switch off when casting stops.
 
 ### Added
 - **Artist pictures from Tidal.** Artists with no picture in Navidrome get their photo from Tidal (through tidarr), every night and a few minutes after each download, so they stop showing as blank in Navidrome, Tidepool and every other app. The picture is uploaded to Navidrome the way its own Upload button does it, so nothing is added to your music folders and no scan is needed. Pictures someone uploaded by hand are never replaced. Needs Navidrome 0.61 or newer and the Navidrome service account. Turn it off in Admin, Settings, Library; see how it went (or run it now) under Admin, Status, Artist pictures.
@@ -50,6 +50,9 @@ Downloading a lot of songs as MP3 (or any converted format) no longer overwhelms
 - **Duplicate song finder** (Tools → Duplicates in the sidebar, admins): songs that are in a library more than once, with the same title, artist and length (within 1, 3 or 10 seconds; or only on albums of the same name). The best copy (lossless and higher resolution first) is marked Keep; pick another if you like, then remove the extra copies one song at a time or all at once. Removed files go to the library's trash and can be put back for 30 days, and stars, ratings and playlist spots move to the copy that stays. Copies in different libraries are never touched.
 - **Export a playlist** (right-click it, or the … on its page): as an M3U playlist file, or as a folder with a copy of every song (numbered in playlist order, original files) plus the playlist, ready for a USB stick in the car or another player.
 - Server: `GET /api/libtools/song-duplicates` and `POST /api/libtools/song-duplicates/remove` (admins).
+
+### Notes
+- The Mac app builds and its tests pass in CI, and its screens were checked against the simulated Navidrome; it hasn't been tried on a real Mac or a real library yet. Tag editing, Find and Replace and the duplicate finder change music files, so try them on a few songs first (everything can be undone for 30 days in Fix library).
 
 ## v3.2.0 — 2026-12-15
 
