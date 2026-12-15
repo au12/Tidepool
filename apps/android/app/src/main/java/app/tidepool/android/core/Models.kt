@@ -317,8 +317,67 @@ data class TPAlbum(
     val artistLine get() = artists.joinToString(", ") { it.name }
 }
 
-@Serializable data class TPArtist(val id: String, val name: String, val picture: String? = null)
-@Serializable data class TPSearchResults(val tracks: List<TPTrack> = emptyList(), val albums: List<TPAlbum> = emptyList(), val artists: List<TPArtist> = emptyList())
+@Serializable data class TPArtist(val id: String, val name: String, val picture: String? = null, val lib: TPLibraryStatus? = null)
+@Serializable data class TPSearchResults(
+    val tracks: List<TPTrack> = emptyList(),
+    val albums: List<TPAlbum> = emptyList(),
+    val artists: List<TPArtist> = emptyList(),
+    val playlists: List<TPPlaylist> = emptyList(),
+    val top: List<TPCatalogItem> = emptyList(),
+)
+
+/** The best match at the top of search results. [item] is a track, album or artist depending on [kind]. */
+@Serializable data class TPCatalogItem(val kind: String, val item: kotlinx.serialization.json.JsonObject) {
+    val track get() = if (kind == "track") runCatching { json.decodeFromJsonElement(TPTrack.serializer(), item) }.getOrNull() else null
+    val album get() = if (kind == "album") runCatching { json.decodeFromJsonElement(TPAlbum.serializer(), item) }.getOrNull() else null
+    val artist get() = if (kind == "artist") runCatching { json.decodeFromJsonElement(TPArtist.serializer(), item) }.getOrNull() else null
+}
+
+/** A Tidal playlist (editors' picks and the like). */
+@Serializable data class TPPlaylist(
+    val id: String,
+    val title: String,
+    val description: String? = null,
+    val image: String? = null,
+    val numberOfTracks: Int = 0,
+    val creator: String? = null,
+    val editorial: Boolean = false,
+) {
+    val byLine get() = creator?.let { "By $it" } ?: if (editorial) "By TIDAL" else "$numberOfTracks songs"
+}
+
+@Serializable data class TPMix(val id: String, val title: String, val subtitle: String? = null, val image: String? = null)
+@Serializable data class TPBrowseLink(val title: String, val path: String, val image: String? = null)
+
+/** One shelf of a Tidal browse page; [items] are decoded by [kind]. */
+@Serializable data class TPBrowseSection(val id: String = "", val title: String = "", val kind: String = "", val items: List<kotlinx.serialization.json.JsonObject> = emptyList()) {
+    private fun <T> decode(s: kotlinx.serialization.KSerializer<T>) = items.mapNotNull { runCatching { json.decodeFromJsonElement(s, it) }.getOrNull() }
+    val albums get() = if (kind == "albums") decode(TPAlbum.serializer()) else emptyList()
+    val tracks get() = if (kind == "tracks") decode(TPTrack.serializer()) else emptyList()
+    val playlists get() = if (kind == "playlists") decode(TPPlaylist.serializer()) else emptyList()
+    val artists get() = if (kind == "artists") decode(TPArtist.serializer()) else emptyList()
+    val mixes get() = if (kind == "mixes") decode(TPMix.serializer()) else emptyList()
+    val links get() = if (kind == "links") decode(TPBrowseLink.serializer()) else emptyList()
+}
+
+@Serializable data class TPBrowsePage(val path: String = "", val title: String = "", val sections: List<TPBrowseSection> = emptyList()) {
+    val links get() = sections.firstOrNull { it.kind == "links" }?.links.orEmpty()
+    val picks get() = sections.firstOrNull { it.kind == "playlists" }
+}
+
+@Serializable data class TPArtistDetail(
+    val artist: TPArtist,
+    val bio: String? = null,
+    val topTracks: List<TPTrack> = emptyList(),
+    val albums: List<TPAlbum> = emptyList(),
+    val singles: List<TPAlbum> = emptyList(),
+    val appearsOn: List<TPAlbum> = emptyList(),
+    val similar: List<TPArtist> = emptyList(),
+)
+@Serializable data class TPPlaylistDetail(val playlist: TPPlaylist, val tracks: List<TPTrack> = emptyList())
+@Serializable data class TPMixDetail(val mix: TPMix, val tracks: List<TPTrack> = emptyList())
+/** What a pasted link turned out to be. */
+@Serializable data class TPResolveResult(val kind: String, val id: String? = null, val query: String? = null, val url: String? = null)
 @Serializable data class TPAlbumDetail(val album: TPAlbum, val tracks: List<TPTrack> = emptyList())
 
 @Serializable
@@ -337,7 +396,8 @@ data class TPFindReason(val type: String, val seed: String? = null) {
 }
 
 @Serializable data class TPFindItem(val track: TPTrack, val reason: TPFindReason)
-@Serializable data class TPForYou(val greetingName: String = "", val finds: List<TPFindItem> = emptyList(), val newReleases: List<TPAlbum> = emptyList(), val warming: Boolean = false)
+@Serializable data class TPRail(val title: String, val seed: TPArtist? = null, val tracks: List<TPTrack> = emptyList())
+@Serializable data class TPForYou(val greetingName: String = "", val finds: List<TPFindItem> = emptyList(), val newReleases: List<TPAlbum> = emptyList(), val rails: List<TPRail> = emptyList(), val warming: Boolean = false)
 
 @Serializable
 data class TPDownloadRequest(

@@ -101,31 +101,34 @@ struct AlbumView: View {
         let source: ImagePipeline.Source? = (album?.coverArt ?? songs.first?.coverArt).map { .navidrome($0) }
         ScrollView {
             VStack(spacing: 22) {
-                DetailHeader(
+                WebDetailHeader(
                     art: source,
+                    kind: kindLabel,
+                    chips: [songs.first?.qualityLabel, album?.genre].compactMap { $0?.nilIfEmpty },
                     title: album?.name ?? songs.first?.album ?? "",
                     subtitle: album?.artist ?? songs.first?.artist,
                     subtitleRoute: (album?.artistId).map { Route.artist($0) },
-                    meta: meta,
-                    badge: songs.first?.qualityLabel
+                    meta: meta
                 ) {
-                    HStack(spacing: 18) {
-                        CircleIcon(systemImage: favorites.contains(albumID) ? "heart.fill" : "heart", tint: favorites.contains(albumID) ? Theme.coral : Theme.ink) {
-                            favorites.toggle(albumID, kind: .album)
-                        }
-                        CircleIcon(systemImage: "shuffle") { player.play(songs, shuffle: true, context: album?.name) }
-                        BigPlayButton(isPlaying: isPlayingThis, size: 76) {
-                            if isPlayingThis { player.togglePlayPause() } else { player.play(songs, context: album?.name) }
-                        }
-                        TideDownloadButton(progress: downloads.groupProgress(album?.song ?? []), size: 44) { toggleDownload() }
-                        Menu {
-                            if let album {
-                                Button { player.playMix(seed: album.id, title: album.name) } label: { Label("Album Mix", systemImage: "wand.and.stars") }
-                                AlbumMenuItems(album: album)
+                    VStack(spacing: 14) {
+                        HStack(spacing: 10) {
+                            WebPill(title: isPlayingThis ? "Pause" : "Play", systemImage: isPlayingThis ? "pause.fill" : "play.fill", style: .lume) {
+                                if isPlayingThis { player.togglePlayPause() } else { player.play(songs, context: album?.name) }
                             }
-                        } label: {
-                            Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.ink)
-                                .frame(width: 44, height: 44).background(Theme.surface2.opacity(0.9), in: Circle())
+                            WebPill(title: "Shuffle", systemImage: "shuffle") { player.play(songs, shuffle: true, context: album?.name) }
+                            if album != nil, !net.offline {
+                                WebPill(title: "Mix", systemImage: "wand.and.stars") { player.playMix(seed: albumID, title: album?.name ?? "Album") }
+                            }
+                        }
+                        HStack(spacing: 14) {
+                            let loved = favorites.contains(albumID)
+                            RoundAction(systemImage: loved ? "heart.fill" : "heart", label: loved ? "Remove from Favorites" : "Favorite", tint: loved ? Theme.coral : Theme.ink) {
+                                favorites.toggle(albumID, kind: .album)
+                            }
+                            RoundAction(systemImage: "text.line.first.and.arrowtriangle.forward", label: "Play next") { player.playNext(songs) }
+                            RoundAction(systemImage: "text.line.last.and.arrowtriangle.forward", label: "Add to queue") { player.append(songs, announce: true) }
+                            RoundAction(systemImage: "music.note.list", label: "Add to a playlist") { PlaylistActions.pick(songs) }
+                            TideDownloadButton(progress: downloads.groupProgress(album?.song ?? []), size: 44) { toggleDownload() }
                         }
                     }
                 }
@@ -142,15 +145,24 @@ struct AlbumView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { AlbumSourceSwitch(current: .library, libraryID: albumID, tidalID: tidal?.tidalId) }
-            ToolbarItem(placement: .topBarTrailing) { SelectButton(state: $selection) }
         }
-        .safeAreaInset(edge: .bottom) { if selection.on { SelectionBar(state: $selection, all: songs) } }
+        .selectionBar($selection, all: songs)
         .task { await load() }
         .task { if !net.offline { tidal = try? await Playlists.tidalAlbum(albumID) } }
     }
 
     private var isPlayingThis: Bool {
         player.isPlaying && player.current?.albumId == albumID && player.contextTitle == album?.name
+    }
+
+    private var kindLabel: String {
+        switch (album?.releaseTypes?.first ?? "album").lowercased() {
+        case "ep": return "EP"
+        case "single": return "Single"
+        case "compilation": return "Compilation"
+        case "live": return "Live album"
+        default: return "Album"
+        }
     }
 
     private var meta: String? {
@@ -170,7 +182,7 @@ struct AlbumView: View {
                     Text("Disc \(s.discNumber ?? 1)").font(.footnote.weight(.bold)).foregroundStyle(Theme.ink3)
                         .padding(.horizontal, 20).padding(.top, i == 0 ? 0 : 16).padding(.bottom, 6)
                 }
-                SongRow(song: s, showArt: false, number: s.track ?? (i + 1), selecting: selection.on, selected: selection.picked.contains(i)) {
+                SongRow(song: s, showArt: false, number: s.track ?? (i + 1), selecting: selection.on, selected: selection.picked.contains(i), onHold: { selection.hold(i) }) {
                     if selection.on { selection.toggle(i) } else { player.play(songs, startAt: i, context: album?.name) }
                 }
             }
@@ -235,11 +247,17 @@ struct PlaylistView: View {
         let source: ImagePipeline.Source? = playlist?.coverArt.map { .navidrome($0) }
         ScrollView {
             VStack(spacing: 22) {
-                DetailHeader(art: source, title: playlist?.name ?? "", subtitle: playlist?.owner, meta: meta) {
-                    HStack(spacing: 18) {
-                        CircleIcon(systemImage: "shuffle") { player.play(songs, shuffle: true, context: playlist?.name) }
-                        BigPlayButton(isPlaying: player.isPlaying && player.contextTitle == playlist?.name, size: 76) {
-                            if player.isPlaying && player.contextTitle == playlist?.name { player.togglePlayPause() } else { player.play(songs, context: playlist?.name) }
+                WebDetailHeader(art: source, kind: playlist?.isSmart == true ? "Smart playlist" : "Playlist",
+                                lockChip: playlist?.public == false ? "Private" : nil,
+                                title: playlist?.name ?? "", subtitle: nil, meta: meta) {
+                    HStack(spacing: 10) {
+                        let playing = player.isPlaying && player.contextTitle == playlist?.name
+                        WebPill(title: playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill", style: .lume) {
+                            if playing { player.togglePlayPause() } else { player.play(songs, context: playlist?.name) }
+                        }
+                        WebPill(title: "Shuffle", systemImage: "shuffle") { player.play(songs, shuffle: true, context: playlist?.name) }
+                        if editable {
+                            RoundAction(systemImage: "pencil", label: "Edit playlist") { editing = true }
                         }
                         TideDownloadButton(progress: downloads.groupProgress(playlist?.entry ?? []), size: 44) { toggleDownload() }
                     }
@@ -268,7 +286,7 @@ struct PlaylistView: View {
                 }
                 LazyVStack(spacing: 0) {
                     ForEach(Array(songs.enumerated()), id: \.offset) { i, s in
-                        SongRow(song: s, selecting: selection.on, selected: selection.picked.contains(i)) {
+                        SongRow(song: s, selecting: selection.on, selected: selection.picked.contains(i), onHold: { selection.hold(i) }) {
                             if selection.on { selection.toggle(i) } else { player.play(songs, startAt: i, context: playlist?.name) }
                         }
                     }
@@ -280,7 +298,6 @@ struct PlaylistView: View {
         .modifier(ArtTint(source: source))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { SelectButton(state: $selection) }
             if editable {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -291,7 +308,7 @@ struct PlaylistView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom) { if selection.on { SelectionBar(state: $selection, all: songs) } }
+        .selectionBar($selection, all: songs)
         .refreshable { await load() }
         .task { await load() }
         .sheet(isPresented: $editing) {
@@ -325,7 +342,11 @@ struct PlaylistView: View {
 
     private var meta: String? {
         guard let p = playlist else { return nil }
-        return "\(p.songCount ?? songs.count) songs" + (p.duration.map { " · \(formatLongDuration($0))" } ?? "")
+        var parts: [String] = []
+        if let o = p.owner, o.lowercased() != session.me?.username.lowercased() { parts.append("By \(o)") }
+        parts.append("\(p.songCount ?? songs.count) songs")
+        if let d = p.duration { parts.append(formatLongDuration(d)) }
+        return parts.joined(separator: " · ")
     }
 
     private func toggleDownload() {
@@ -350,39 +371,43 @@ struct ArtistView: View {
     @State private var artist: Artist?
     @State private var top: [Song] = []
     @State private var error: String?
+    @State private var selection = SelectionState()
     private let cols = [GridItem(.adaptive(minimum: 150), spacing: 16)]
 
     var body: some View {
         let source: ImagePipeline.Source? = artist?.coverArt.map { .navidrome($0) }
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                DetailHeader(art: source, title: artist?.name ?? "", meta: artist?.albumCount.map { "\($0) album\($0 == 1 ? "" : "s")" }, round: true) {
-                    HStack(spacing: 18) {
-                        CircleIcon(systemImage: favorites.contains(artistID) ? "heart.fill" : "heart", tint: favorites.contains(artistID) ? Theme.coral : Theme.ink) {
+                WebDetailHeader(art: source, round: true, kind: "Artist", title: artist?.name ?? "",
+                                meta: artist?.albumCount.map { "\($0) album\($0 == 1 ? "" : "s")" }) {
+                    VStack(spacing: 14) {
+                        HStack(spacing: 10) {
+                            WebPill(title: "Play", systemImage: "play.fill", style: .lume) { playAll(shuffle: false) }
+                            WebPill(title: "Shuffle", systemImage: "shuffle") { playAll(shuffle: true) }
+                            WebPill(title: "Mix", systemImage: "wand.and.stars") { player.playMix(seed: artistID, title: artist?.name ?? "Artist") }
+                        }
+                        let loved = favorites.contains(artistID)
+                        RoundAction(systemImage: loved ? "heart.fill" : "heart", label: loved ? "Remove from Favorites" : "Favorite", tint: loved ? Theme.coral : Theme.ink) {
                             favorites.toggle(artistID, kind: .artist)
                         }
-                        BigPlayButton(isPlaying: false, size: 76) { playAll(shuffle: false) }
-                        CircleIcon(systemImage: "shuffle") { playAll(shuffle: true) }
-                        CircleIcon(systemImage: "wand.and.stars") { player.playMix(seed: artistID, title: artist?.name ?? "Artist") }
-                            .accessibilityLabel("Artist mix")
                     }
                 }
                 .frame(maxWidth: .infinity)
                 if !top.isEmpty {
-                    Text("Top songs").font(Theme.display(22)).foregroundStyle(Theme.ink).padding(.horizontal, 20)
+                    ShelfHeader(title: "Top songs")
                     VStack(spacing: 0) {
-                        ForEach(Array(top.prefix(5).enumerated()), id: \.element.id) { i, s in
-                            SongRow(song: s) { player.play(top, startAt: i, context: artist?.name) }
+                        ForEach(Array(top.prefix(10).enumerated()), id: \.element.id) { i, s in
+                            SongRow(song: s, selecting: selection.on, selected: selection.picked.contains(i), onHold: { selection.hold(i) }) {
+                                if selection.on { selection.toggle(i) } else { player.play(top, startAt: i, context: artist?.name) }
+                            }
                         }
                     }
                 }
                 if let albums = artist?.album, !albums.isEmpty {
                     ForEach(ReleaseGroup.group(albums, artistID: artistID), id: \.title) { g in
-                        Text(g.title).font(Theme.display(22)).foregroundStyle(Theme.ink).padding(.horizontal, 20)
-                        LazyVGrid(columns: cols, spacing: 20) {
-                            ForEach(g.albums) { AlbumCard(album: $0, width: nil) }
+                        Shelf(title: g.title) {
+                            ForEach(g.albums) { AlbumCard(album: $0) }
                         }
-                        .padding(.horizontal, 20)
                     }
                 }
                 if artist == nil { StateView(loading: error == nil, error: error) { Task { await load() } } }
@@ -391,6 +416,7 @@ struct ArtistView: View {
         }
         .modifier(ArtTint(source: source))
         .navigationBarTitleDisplayMode(.inline)
+        .selectionBar($selection, all: Array(top.prefix(10)))
         .task { await load() }
     }
 

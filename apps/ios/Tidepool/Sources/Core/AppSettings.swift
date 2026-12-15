@@ -49,14 +49,16 @@ final class AppSettings {
 
 /// The rails on Home, which people can reorder (by dragging) and hide.
 enum HomeSection: String, CaseIterable, Identifiable {
-    case recent, newest, playlists, frequent, random, downloaded
+    case newest, recent, playlists, frequent, starred, finds, random, downloaded
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .recent: return "Jump back in"
         case .newest: return "Recently added"
+        case .recent: return "Recently played"
         case .playlists: return "Your playlists"
-        case .frequent: return "Most played"
+        case .frequent: return "On repeat"
+        case .starred: return "Favorite albums"
+        case .finds: return "Today’s finds"
         case .random: return "Rediscover"
         case .downloaded: return "Downloaded"
         }

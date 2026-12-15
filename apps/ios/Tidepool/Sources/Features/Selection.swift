@@ -1,13 +1,22 @@
 import SwiftUI
 
-/// Multi-select for song lists: pick songs, then play, queue, add, favorite or download them together.
+/// Multi-select for song lists: hold a song to start, tap others to add them, then play, queue, add,
+/// favorite or download them together. Unpicking the last song ends it.
 struct SelectionState {
     var on = false
     var picked: Set<Int> = []
 
+    /// Press and hold on row `i`.
+    mutating func hold(_ i: Int) {
+        if on { toggle(i); return }
+        on = true
+        picked = [i]
+    }
+
     mutating func toggle(_ i: Int) {
         Haptics.tap()
         if picked.contains(i) { picked.remove(i) } else { picked.insert(i) }
+        if picked.isEmpty { on = false }
     }
 
     mutating func end() {
@@ -20,14 +29,13 @@ struct SelectionState {
     }
 }
 
-/// "Select" / "Done" in the toolbar.
-struct SelectButton: View {
-    @Binding var state: SelectionState
-    var body: some View {
-        Button(state.on ? "Done" : "Select") {
-            withAnimation(.snappy) { if state.on { state.end() } else { state.on = true } }
+extension View {
+    /// Shows the selection bar along the bottom while songs are picked.
+    func selectionBar(_ state: Binding<SelectionState>, all: [Song]) -> some View {
+        safeAreaInset(edge: .bottom) {
+            if state.wrappedValue.on { SelectionBar(state: state, all: all) }
         }
-        .fontWeight(state.on ? .semibold : .regular)
+        .animation(.snappy, value: state.wrappedValue.on)
     }
 }
 
@@ -42,13 +50,17 @@ struct SelectionBar: View {
     var body: some View {
         let songs = state.songs(from: all)
         VStack(spacing: 8) {
-            HStack {
-                Text(songs.isEmpty ? "Select songs" : "\(songs.count) selected").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
-                Spacer()
-                Button(state.picked.count == all.count ? "Select none" : "Select all") {
-                    state.picked = state.picked.count == all.count ? [] : Set(all.indices)
+            HStack(spacing: 10) {
+                Button { withAnimation(.snappy) { state.end() } } label: {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.ink)
+                        .frame(width: 30, height: 30).background(Theme.surface2, in: Circle())
                 }
-                .font(.subheadline)
+                .accessibilityLabel("Stop selecting")
+                Text("\(songs.count) selected").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                Spacer()
+                if state.picked.count < all.count {
+                    Button("Select all") { state.picked = Set(all.indices) }.font(.subheadline)
+                }
             }
             HStack(spacing: 0) {
                 action("Play", "play.fill") { player.play(songs, force: true); state.end() }

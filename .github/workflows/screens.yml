@@ -1,7 +1,7 @@
 name: App screenshots
 
 # Started by hand (Actions → App screenshots → Run workflow). Runs the iPhone app in the simulator and the
-# Android app in an emulator against the dev mock, and uploads one screenshot per page as artifacts.
+# Android app in an emulator against the dev mock, and puts one screenshot per page on the app-screens branch.
 on:
   workflow_dispatch:
     inputs:
@@ -11,7 +11,7 @@ on:
         default: home search library discover album:ndbskt1d artist:nda230m9 playlist:ndp-seed-1 settings player
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   ROUTES: ${{ inputs.routes || 'home search library discover album:ndbskt1d artist:nda230m9 playlist:ndp-seed-1 settings player' }}
@@ -108,3 +108,26 @@ jobs:
             shots/
             server.log
           retention-days: 14
+
+  publish:
+    name: Put the screenshots on the app-screens branch
+    needs: [ios, android]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+      - name: Push
+        run: |
+          set -euo pipefail
+          mkdir site
+          find art -name '*.png' -exec cp {} site/ \;
+          cd site
+          ls -1 *.png > index.txt || true
+          git init -q -b app-screens
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "App screenshots from ${GITHUB_REF_NAME} ($(date -u +%F))"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" app-screens

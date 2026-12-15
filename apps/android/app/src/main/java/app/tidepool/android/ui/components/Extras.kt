@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
@@ -100,12 +101,16 @@ fun FamilyPicker(songs: List<Song>, onDone: () -> Unit) {
     )
 }
 
-/** Multi-select: which rows are picked, by position. */
+/** Multi-select: hold a song to start, tap others to add them. Which rows are picked, by position; unpicking the last one ends it. */
 class Selection {
     var on by mutableStateOf(false)
     var picked by mutableStateOf(setOf<Int>())
-    fun toggle(i: Int) { picked = if (i in picked) picked - i else picked + i }
-    fun start(i: Int? = null) { on = true; picked = listOfNotNull(i).toSet() }
+    fun toggle(i: Int) {
+        picked = if (i in picked) picked - i else picked + i
+        if (picked.isEmpty()) on = false
+    }
+    /** Press and hold on row [i]: starts selecting with it, or adds or removes it while selecting. */
+    fun hold(i: Int) { if (on) toggle(i) else { on = true; picked = setOf(i) } }
     fun end() { on = false; picked = emptySet() }
     fun songs(all: List<Song>) = picked.sorted().mapNotNull { all.getOrNull(it) }
 }
@@ -124,11 +129,9 @@ fun SelectionBar(sel: Selection, all: List<Song>) {
         Modifier.fillMaxWidth().navigationBarsPadding().padding(10.dp).clip(RoundedCornerShape(18.dp)).background(Pool.surface2).padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (songs.isEmpty()) "Select songs" else "${songs.size} selected", color = Pool.ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            TextButton(onClick = { sel.picked = if (sel.picked.size == all.size) emptySet() else all.indices.toSet() }) {
-                Text(if (sel.picked.size == all.size) "Select none" else "Select all", color = Pool.glass)
-            }
-            TextButton(onClick = { sel.end() }) { Text("Done", color = Pool.glass, fontWeight = FontWeight.Bold) }
+            IconButton(onClick = { sel.end() }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Stop selecting", tint = Pool.ink) }
+            Text("${songs.size} selected", color = Pool.ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 4.dp))
+            if (sel.picked.size < all.size) TextButton(onClick = { sel.picked = all.indices.toSet() }) { Text("Select all", color = Pool.glass) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
             BarAction("Play", Icons.Rounded.PlayArrow, songs.isNotEmpty()) { PlayerConnection.play(songs, force = true); sel.end() }

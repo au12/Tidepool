@@ -11,14 +11,17 @@ struct SongRow: View {
     /// Multi-select: tapping picks the row instead of playing it.
     var selecting = false
     var selected = false
+    /// Press and hold: starts selecting (lists that can select). Without it, holding shows the song's actions.
+    var onHold: (() -> Void)?
     var onTap: () -> Void
 
     @Environment(Player.self) private var player
     @Environment(Favorites.self) private var favorites
+    @State private var held = false
 
     var body: some View {
         let isCurrent = player.current?.id == song.id
-        Button(action: onTap) {
+        Button(action: tapped) {
             HStack(spacing: 12) {
                 if selecting {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
@@ -69,13 +72,47 @@ struct SongRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowStyle())
-        .contextMenu { SongMenuItems(song: song) } preview: {
-            VStack(alignment: .leading, spacing: 8) {
-                ArtworkView(source: artSource(song), size: 240, radius: 14)
-                Text(song.title).font(.headline)
-                Text(song.artistLine).font(.subheadline).foregroundStyle(.secondary)
+        .modifier(RowHold(song: song, onHold: holdAction))
+    }
+
+    private var holdAction: (() -> Void)? {
+        guard let onHold else { return nil }
+        let flag = $held
+        return {
+            flag.wrappedValue = true
+            onHold()
+        }
+    }
+
+    private func tapped() {
+        // The finger lifting after a hold also counts as a tap; that one only ends the hold.
+        if held { held = false; return }
+        onTap()
+    }
+}
+
+/// Holding a row: selects it where the list can select, else shows the song's actions.
+private struct RowHold: ViewModifier {
+    let song: Song
+    let onHold: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if let onHold {
+            content.simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+                    Haptics.soft()
+                    onHold()
+                }
+            )
+        } else {
+            content.contextMenu { SongMenuItems(song: song) } preview: {
+                VStack(alignment: .leading, spacing: 8) {
+                    ArtworkView(source: artSource(song), size: 240, radius: 14)
+                    Text(song.title).font(.headline)
+                    Text(song.artistLine).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .padding()
             }
-            .padding()
         }
     }
 }

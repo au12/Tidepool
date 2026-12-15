@@ -12,6 +12,8 @@
 - Native apps: SwiftUI (apps/ios) and Compose (apps/android), stream through Tidepool with a bearer token.
 - Mac app: SwiftUI in apps/mac (own XcodeGen project, macOS 15+, bundle ID com.au12.tidepool, not sandboxed so it can self-update later). It compiles the iPhone engine files (Core, Player, NowPlaying, Scrobbler, Downloads, TidepoolMark, Toast) by path, listed one by one in apps/mac/project.yml; anything iPhone-only in those files goes in `#if os(iOS)`. Its screens are its own and look like a traditional Mac app (system colours, light and dark, no Liquid Glass: `UIDesignRequiresCompatibility` plus building on the macos-26 runner with Xcode 26). Files go through `AppPaths`, never straight to Application Support or Caches.
 - Lists people reorder (Up Next, playlists) are reordered by dragging, never Move Up / Move Down buttons.
+- Picking several songs starts with press and hold (450 ms; mouse too on the web), never a Select button. Tapping adds or removes a song, unpicking the last one or the ✕ on the bar stops. The Mac app keeps native click/Shift/Command selection.
+- The phone apps follow the web's phone layout: Tidepool bar with the account button on every tab, Home (greeting, Jump back in, shelves), Search (Paste link, moods and genres), Library (list of places), Discover = the web's Today page (`/api/foryou`, `/api/browse`), with the swipe deck behind Dive in. iPhone building blocks are in `Design/WebLook.swift`, Android's in `ui/components/WebLook.kt`. When the web's phone pages change, change the apps to match.
 - Web writes to Navidrome go through `POST /api/subsonic/:method` (CSRF); apps may use GET with a bearer token.
 - Casting: UPnP/DLNA speakers are driven by the server (`server/src/cast/`), not the client, so they keep playing with the phone asleep; clients only call `/api/cast/devices/:id/play|queue|control` and follow `/state` (web also gets SSE `cast` events). Speakers and Chromecasts fetch media through signed `/api/cast/s/:key/...` links (24 h key per user). Denon needs DIDL-Lite metadata and refuses Play (701) while waking, hence the retries; gapless uses SetNextAVTransportURI. Google Cast uses the Default Media Receiver. The iPhone Player hands off through the platform-neutral `RemotePlayback` protocol; Android swaps the media session's player (ExoPlayer, `SpeakerPlayer`, media3 `CastPlayer`). No AirPlay on Android: there is no supported sender.
 - Smart playlists are Navidrome's own: created through Navidrome's native API (`/api/playlist`) as the service account (must be a Navidrome admin), then `ownerId` is set to the person, because Navidrome evaluates rules only for the owner. The editor's live preview is a temporary playlist named "⏳ Tidepool preview" (hidden in lists, swept on start).
@@ -28,7 +30,7 @@
 - Car playlist (pref `carPlaylistId`): Android Auto's Add to playlist goes there ("From the car" on first use); adding one of its songs to another playlist removes it from the car playlist (server `afterAdd`).
 - Album switch (In my library / Full album) uses `GET /api/library/album/:id/tidal`, cached with Fix library's Tidal matches.
 - Android art for the system (lock screen, notification, widget, Android Auto) goes through `ArtProvider` content URIs, because those callers can't send the bearer token.
-- Discover on the phones opens on the deck (`/api/deck`); autoplay is a local setting, the catchy part follows the server pref `skipIntro`.
+- The phones' swipe deck (`/api/deck`): autoplay is a local setting, the catchy part follows the server pref `skipIntro`.
 - Long tracks (10 min+) save Navidrome bookmarks; Autoplay appends `getSimilarSongs` when the queue ends (pref `autoplay`, on by default).
 
 ## Releases
@@ -38,3 +40,4 @@ A release is one commit on `main` titled `vX.Y.Z: summary` that bumps the versio
 
 ## Dev
 `npm run dev:mock` (fake tidarr/Navidrome on :9400), `npm run dev`. `python3 dev/scripts/screens.py` retakes screenshots against the mock (copy the ones the README uses into docs/screenshots at 600 px / 1600 px wide).
+`.github/workflows/screens.yml` (run by hand) takes iPhone simulator and Android emulator screenshots of the apps against the mock and pushes them to the `app-screens` branch (artifact downloads are blocked for chats); the debug builds' screenshot mode (`TP_SERVER`/`TP_TOKEN`/`TP_ROUTE` on iPhone, `tp_*` intent extras on Android) signs in and opens a page.

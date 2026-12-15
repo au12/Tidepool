@@ -132,7 +132,7 @@ fun SongRow(
                     scope.launch { swipe.snapTo((swipe.value + dx).coerceIn(-320f, 320f)) }
                 }
             }
-            .combinedClickable(onClick = onClick, onLongClick = { if (onLongPress != null && !selecting) onLongPress() else if (!selecting) menu = true })
+            .combinedClickable(onClick = onClick, onLongClick = { if (onLongPress != null) { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongPress() } else if (!selecting) menu = true })
             .padding(start = 20.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

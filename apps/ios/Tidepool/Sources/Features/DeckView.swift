@@ -8,6 +8,8 @@ struct TPDeckPage: Decodable { var source: String; var title: String; var cards:
 struct DeckView: View {
     /// The page's wash, taken from the top card's art.
     @Binding var tint: Color
+    /// Where the cards come from ("foryou", "new", "radio:artist:<id>"…); nil is For you.
+    var initialSource: String?
     @Environment(Player.self) private var player
     @Environment(AppSession.self) private var session
     @Environment(AppSettings.self) private var settings
@@ -96,7 +98,10 @@ struct DeckView: View {
             }
         }
         .task {
-            if cards.isEmpty { await fetch(reset: true) }
+            if cards.isEmpty {
+                if let initialSource { source = initialSource }
+                await fetch(reset: true)
+            }
             if let saved = try? await session.api.send([TPTrack].self, "/api/saved") {
                 sources = [("foryou", "For you"), ("new", "New releases")] + saved.prefix(4).map { ("radio:track:\($0.id)", "More like “\($0.title)”") }
             }

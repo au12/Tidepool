@@ -7,6 +7,7 @@ enum Route: Hashable {
     case playlist(String)
     case albumList(type: String, title: String)
     case artists
+    case songs
     case playlists
     case favorites
     case downloads
@@ -22,6 +23,12 @@ enum Route: Hashable {
     case family
     case familyPlaylist(String)
     case equalizer
+    /// The swipe deck; nil source means "For you".
+    case deck(String?)
+    case browse(path: String, title: String)
+    case tidalPlaylist(String)
+    case tidalMix(String)
+    case tidalArtist(String)
 }
 
 enum Tab: Hashable { case home, search, library, discover }
@@ -68,6 +75,7 @@ extension View {
             case .playlist(let id): PlaylistView(playlistID: id)
             case .albumList(let type, let title): AlbumGridView(type: type, title: title)
             case .artists: ArtistsView()
+            case .songs: SongsView()
             case .playlists: PlaylistsView()
             case .favorites: FavoritesView()
             case .downloads: DownloadsView()
@@ -83,6 +91,11 @@ extension View {
             case .family: FamilyView()
             case .familyPlaylist(let id): FamilyPlaylistView(playlistID: id)
             case .equalizer: EqualizerView()
+            case .deck(let source): DeckPage(source: source)
+            case .browse(let path, let title): BrowseView(path: path, title: title)
+            case .tidalPlaylist(let id): TidalTracksView(kind: .playlist, id: id)
+            case .tidalMix(let id): TidalTracksView(kind: .mix, id: id)
+            case .tidalArtist(let id): TidalArtistView(artistID: id)
             }
         }
     }
