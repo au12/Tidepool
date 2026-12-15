@@ -86,6 +86,11 @@ struct SongMenuItems: View {
         }
         Button("Add to Playlist…") { nav.addToPlaylistSongs = songs }
             .disabled(songs.contains { $0.isPreview })
+        Divider()
+        Button(songs.count == 1 ? "Get Info" : "Get Info for \(songs.count) Songs") { nav.getInfoSongs = songs }
+        if TagEditor.shared.canEdit && !songs.contains(where: { $0.isPreview || $0.isRadio }) {
+            Button("Find and Replace in Tags…") { nav.findReplaceSongs = songs }
+        }
         if songs.count == 1, let s = songs.first, !s.isPreview {
             Divider()
             Button("Go to Album") { nav.goToAlbum(of: s) }.disabled(s.albumId == nil)

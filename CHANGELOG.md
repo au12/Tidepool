@@ -30,6 +30,22 @@ Downloading a lot of songs as MP3 (or any converted format) no longer overwhelms
 - **Song lists with columns you choose, like iTunes.** Every list of songs on the Mac (Songs, Favorites, albums, playlists, search results and an artist's top songs) is a table whose columns you can show or hide (right-click the column headings, or the Columns button in the toolbar), drag into a different order and resize. Click a heading to sort by it; click # to go back to album or playlist order. New columns: Album Artist, Composer, Genre, Year, Track and Disc Number, Plays, Last Played, Date Added, Rating (click the stars to rate), Quality, Kind, Bit Rate, Sample Rate, Size, BPM and Comment. Each kind of list remembers its own columns and sort.
 - Double-clicking a song in a sorted list plays the list in the order you see it.
 
+### Added (Mac and server)
+- **Get Info and tag editing on the Mac.** Select one song or many and press ⌘I (or right-click → Get Info) to see and change Title, Artist, Album, Album Artist, Composer, Genre, Year, Track and Disc (with totals), BPM, Comment and Label. With several songs, fields that differ show Mixed, and only the fields you change (ticked) are written, so the rest keep their own values. A File tab shows the format, quality, size, plays, dates and where the file lives.
+- **Find and Replace in tags** (⌥⌘F): fix a typo in one tag across any number of songs, with match case and regular expressions ($1 puts back a group), and a live list of every change before you replace.
+- Every tag edit is shown first (old → new for each song), logged in Fix library, and can be undone for 30 days, from Edit → Undo on the Mac too. Tidepool writes the files and has Navidrome re-read them, so the new tags show up everywhere. Editing needs a Tidepool admin and the music folders set up for Fix library; everyone else gets Get Info read-only.
+- Server: `POST /api/libtools/tags/read`, `/api/libtools/tags/preview` and `/api/libtools/tags` (admins), and library tools now read and write Composer, Comment and BPM.
+
+### Added (Mac browsing)
+- **Column browser on Songs**, like iTunes and Swinsian: Genres, Artists and Albums lists above your songs. Pick one or several (⌘-click) in each and the songs below narrow to match. Drag the divider to make it taller, or hide it with ⌘B or the toolbar button. Songs now loads your whole library in the background instead of 500 at a time.
+- **Track inspector.** The right-hand panel switches between Up Next and Info: the selected song's (or the playing song's) artwork, album artist, composer, genre, year, plays, dates added and last played, quality, size, BPM, comment and ReplayGain, with a Get Info button to edit. Select several songs for their total time and size. ⌥⌘I or the ⓘ toolbar button.
+- Long song lists stay quick to click around in: their sorted order is worked out once, not on every click.
+
+### Added (Mac controls)
+- **Mini player.** A small floating window with the artwork, song, Previous / Play / Next, a heart and progress. It opens by itself when you minimize the main window and closes when you bring the window back (Settings → Controls), and Window → Mini Player (⌥⌘M) opens it any time. Click the artwork to bring Tidepool back.
+- **Tidepool in the menu bar**: the same controls from the menu bar, plus Open Tidepool and Mini Player. Turn it off in Settings → Controls.
+- **Keyboard shortcuts that work in any app**: Play / Pause (⌃⌥⌘P), Next (⌃⌥⌘→), Previous (⌃⌥⌘←), Favorite the song playing (⌃⌥⌘L) and the mini player (⌃⌥⌘M), plus Volume Up / Down and Show Tidepool to set yourself. Change or clear any of them in Settings → Controls; a warning shows if another app already uses one.
+
 ## v3.2.0 — 2026-12-15
 
 The iPhone and Android apps now look and work like Tidepool in a phone's browser, with the web's Discover page, and picking several songs is a press and hold everywhere.

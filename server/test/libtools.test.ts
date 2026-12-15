@@ -7,7 +7,7 @@ import { initSecretKey } from '../src/lib/crypto.js';
 import { Db } from '../src/db/index.js';
 import { Settings } from '../src/db/settings.js';
 import { Audit } from '../src/security/audit.js';
-import { LibraryToolsService, dedupeGenres, genreKey, splitGenres, tidyGenre } from '../src/services/libtools/service.js';
+import { LibraryToolsService, cleanPatch, dedupeGenres, genreKey, splitGenres, tidyGenre } from '../src/services/libtools/service.js';
 import { qualityScore, readTags } from '../src/services/libtools/files.js';
 import type { Ctx } from '../src/context.js';
 // @ts-expect-error plain JS dev helpers
@@ -86,6 +86,7 @@ describe.skipIf(!hasFfmpeg)('library tools on real files', () => {
     n.albumSongs = async (id: string) => call('GET', '/api/song', { album_id: id });
     n.allSongsSample = async (lib: number) => call('GET', '/api/song', { library_id: lib, _start: 0, _end: 6 });
     n.songsAtPath = async (lib: number, p: string) => call('GET', '/api/song', { library_id: lib, path: p });
+    n.song = async (id: string) => call('GET', `/api/song/${id}`);
     n.genres = async () => call('GET', '/api/genre');
     n.genreSongs = async (id: string) => call('GET', '/api/song', { genre_id: id, missing: 'false' });
     n.deleteMissing = async () => {};
@@ -139,6 +140,43 @@ describe.skipIf(!hasFfmpeg)('library tools on real files', () => {
     expect(readTags(path.join(root, 'Music/Mara Quinn feat. Elio Marsh/Big Album/06 - Track 6.flac')).albumArtists).toEqual(['Mara Quinn feat. Elio Marsh']);
     expect(existsSync(path.join(albumDir, '06 - Track 6.flac'))).toBe(false);
     expect(await lt.findDuplicates()).toHaveLength(1);
+  });
+
+  it('reads, previews, edits and undoes song tags (Get Info)', async () => {
+    await lt.status();
+    const album = (await lt.native.albums()).find((a) => a.name === 'Quiet Songs')!;
+    const songs = await lt.native.albumSongs(album.id);
+    const ids = songs.map((s) => s.id);
+    const read = await lt.readSongTags(ids);
+    expect(read.every((r) => r.tags && !r.error)).toBe(true);
+    const drift = read.find((r) => r.tags!.title === 'Drift')!;
+    expect(drift.path).toBe('The Low Tides/Quiet Songs/01 - Drift.flac');
+
+    // One song gets a new title; every song gets a composer and year (one already has the year).
+    const edits = ids.map((id) => ({ id, patch: { composers: [' Ada Lark ', 'ada lark', ''], year: read.find((r) => r.id === id)!.tags!.year, ...(id === drift.id ? { title: 'Drift (2026 Mix)' } : {}) } }));
+    const plan = await lt.planTagEdit([...edits, { id: 'nope', patch: { title: 'x' } }]);
+    expect(plan.songs).toHaveLength(ids.length);
+    expect(plan.problems).toHaveLength(1);
+    const d = plan.songs.find((x) => x.id === drift.id)!;
+    expect(d.changes.map((c) => c.field).sort()).toEqual(['composers', 'title']);
+    expect(d.changes.find((c) => c.field === 'composers')!.after).toEqual(['Ada Lark']);
+
+    const op = await lt.editTags(null, edits);
+    await lt.waitIdle();
+    expect(lt.getOp(op.id).status).toBe('done');
+    const file = path.join(root, 'Music/The Low Tides/Quiet Songs/01 - Drift.flac');
+    expect(readTags(file).title).toBe('Drift (2026 Mix)');
+    expect(readTags(file).composers).toEqual(['Ada Lark']);
+    expect((await lt.planTagEdit(edits)).songs).toHaveLength(0);
+
+    await lt.undo(null, op.id);
+    await lt.waitIdle();
+    expect(readTags(file).title).toBe('Drift');
+    expect(readTags(file).composers).toEqual([]);
+  });
+
+  it('cleans edits', () => {
+    expect(cleanPatch({ title: '  Hi ', genres: ['Rock', ' rock', ''], year: 1999.6, bpm: -3 })).toEqual({ title: 'Hi', genres: ['Rock'], year: 2000, bpm: 0 });
   });
 
   it('suggests and applies genre clean-ups, and remembers them', async () => {

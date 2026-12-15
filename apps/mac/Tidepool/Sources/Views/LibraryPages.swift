@@ -146,44 +146,6 @@ struct ArtistsView: View {
     }
 }
 
-/// Every song. Navidrome returns them all for an empty search, a page at a time.
-struct SongsView: View {
-    @State private var songs: [Song] = []
-    @State private var loading = false
-    @State private var done = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if songs.isEmpty && loading {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                SongTable(songs: songs, context: "Songs")
-                if !done {
-                    HStack {
-                        Text("\(songs.count) songs loaded").foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Load More") { Task { await more() } }.disabled(loading)
-                    }
-                    .padding(8)
-                }
-            }
-        }
-        .navigationTitle("Songs")
-        .task { if songs.isEmpty { await more() } }
-    }
-
-    private func more() async {
-        guard !loading, !done else { return }
-        loading = true
-        defer { loading = false }
-        let page = (try? await AppSession.shared.api.subsonic(SearchBody.self, "search3", [
-            "query": "", "songCount": "500", "songOffset": String(songs.count), "albumCount": "0", "artistCount": "0",
-        ]).searchResult3?.song) ?? []
-        songs += page
-        done = page.count < 500
-    }
-}
-
 struct FavoritesView: View {
     @Environment(Favorites.self) private var favorites
 

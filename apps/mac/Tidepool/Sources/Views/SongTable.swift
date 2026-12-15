@@ -33,13 +33,10 @@ struct SongTable: View {
         _columns = State(initialValue: SongColumnStore.columns(for: kind))
     }
 
-    private var rows: [SongRow] {
-        let favorites = Favorites.shared
-        let all = songs.enumerated().map {
-            SongRow(id: $0.offset, song: $0.element, numberIsTrack: kind.numberIsTrack, favorite: favorites.contains($0.element.id) ? 1 : 0)
-        }
-        return sortOrder.isEmpty ? all : all.sorted(using: sortOrder)
-    }
+    /// Sorting a whole library takes a moment, so the sorted rows are kept until the songs or the sort change.
+    @State private var memo = RowsMemo()
+
+    private var rows: [SongRow] { memo.rows(songs, sortOrder, numberIsTrack: kind.numberIsTrack) }
 
     var body: some View {
         let rows = rows
@@ -56,6 +53,8 @@ struct SongTable: View {
         } primaryAction: { ids in
             play(ids, in: rows)
         }
+        .onChange(of: selection) { _, ids in Nav.shared.selectedSongs = picked(ids, in: rows) }
+        .onDisappear { Nav.shared.selectedSongs = [] }
         .onChange(of: columns) { _, c in SongColumnStore.save(c, for: kind) }
         .onChange(of: sortOrder) { _, s in SongColumnStore.save(s, for: kind) }
         .toolbar {
@@ -251,6 +250,27 @@ struct SongTable: View {
                 Toast.show("Couldn't save the rating.")
             }
         }
+    }
+}
+
+/// The rows in the order shown, worked out again only when the songs or the sort change.
+@MainActor
+final class RowsMemo {
+    private var songs: [Song] = []
+    private var sort: [KeyPathComparator<SongRow>] = []
+    private var cached: [SongRow]?
+
+    func rows(_ songs: [Song], _ sort: [KeyPathComparator<SongRow>], numberIsTrack: Bool) -> [SongRow] {
+        if let cached, sort == self.sort, songs == self.songs { return cached }
+        let favorites = Favorites.shared
+        let all = songs.enumerated().map {
+            SongRow(id: $0.offset, song: $0.element, numberIsTrack: numberIsTrack, favorite: favorites.contains($0.element.id) ? 1 : 0)
+        }
+        let out = sort.isEmpty ? all : all.sorted(using: sort)
+        self.songs = songs
+        self.sort = sort
+        cached = out
+        return out
     }
 }
 

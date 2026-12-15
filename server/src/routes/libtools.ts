@@ -34,6 +34,36 @@ export function registerLibToolsRoutes(app: FastifyInstance, ctx: Ctx): void {
     return lt.status();
   });
 
+  /* Get Info: read and edit any songs' tags (the Mac app). */
+  const list = z.array(z.string().trim().max(300)).max(30);
+  const num = z.number().int().min(0).max(9999);
+  const patch = z
+    .object({
+      title: z.string().max(500), artists: list, album: z.string().max(500), albumArtists: list, year: num, genres: list,
+      track: num, trackCount: num, disc: num, discCount: num, composers: list, comment: z.string().max(4000), bpm: num, label: z.string().max(300),
+    })
+    .partial()
+    .strict();
+  const edits = z.array(z.object({ id: z.string().min(1).max(100), patch }).strict()).min(1).max(5000);
+
+  app.post('/api/libtools/tags/read', async (req) => {
+    requireAdmin(req);
+    const body = parse(z.object({ ids: z.array(z.string().min(1).max(100)).min(1).max(5000) }).strict(), req.body);
+    return lt.readSongTags(body.ids);
+  });
+
+  app.post('/api/libtools/tags/preview', async (req) => {
+    requireAdmin(req);
+    const body = parse(z.object({ edits }).strict(), req.body);
+    return lt.planTagEdit(body.edits);
+  });
+
+  app.post('/api/libtools/tags', async (req) => {
+    const auth = requireAdmin(req);
+    const body = parse(z.object({ edits, summary: z.string().max(200).optional() }).strict(), req.body);
+    return lt.editTags(auth.user, body.edits, body.summary);
+  });
+
   /* duplicates */
   app.get<{ Querystring: { all?: string } }>('/api/libtools/duplicates', async (req) => {
     requireAdmin(req);

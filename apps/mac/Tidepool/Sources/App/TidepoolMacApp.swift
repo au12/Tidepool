@@ -53,6 +53,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 await Downloads.shared.syncPlaylists()
             }
         }
+        MiniPlayerController.shared.start()
+        StatusItemController.shared.start()
+        GlobalHotKeys.shared.start()
         // Tidepool Connect: show up as one of your devices, and take "play here" from the others.
         _ = Equalizer.shared
         ConnectClient.shared.start()

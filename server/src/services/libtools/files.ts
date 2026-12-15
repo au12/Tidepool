@@ -22,6 +22,9 @@ export interface TagSet {
   mbAlbumArtistId: string;
   mbReleaseType: string;
   label: string;
+  composers: string[];
+  comment: string;
+  bpm: number;
 }
 
 export type TagPatch = Partial<TagSet>;
@@ -70,6 +73,9 @@ export function readTags(abs: string): TagSet & { audio: AudioInfo } {
       mbAlbumArtistId: str(t.musicBrainzReleaseArtistId),
       mbReleaseType: str(t.musicBrainzReleaseType),
       label: str(t.publisher),
+      composers: [...(t.composers ?? [])],
+      comment: str(t.comment),
+      bpm: t.beatsPerMinute ?? 0,
       audio: {
         bitrate: p?.audioBitrate ?? 0,
         sampleRate: p?.audioSampleRate ?? 0,
@@ -101,6 +107,9 @@ function applyPatch(f: TagFile, patch: TagPatch): void {
       case 'mbAlbumArtistId': t.musicBrainzReleaseArtistId = v as string; break;
       case 'mbReleaseType': t.musicBrainzReleaseType = v as string; break;
       case 'label': t.publisher = v as string; break;
+      case 'composers': t.composers = v as string[]; break;
+      case 'comment': t.comment = v as string; break;
+      case 'bpm': t.beatsPerMinute = v as number; break;
     }
   }
 }

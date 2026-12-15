@@ -22,15 +22,19 @@ struct MainView: View {
             .searchable(text: $nav.searchText, placement: .sidebar, prompt: "Search")
             .searchFocused($searchFocused)
             .inspector(isPresented: $nav.showQueue) {
-                QueueInspector()
+                RightPanel()
                     .inspectorColumnWidth(min: 260, ideal: 300, max: 440)
             }
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { nav.showQueue.toggle() } label: {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button { nav.togglePanel(.info) } label: {
+                        Label("Info", systemImage: "info.circle")
+                    }
+                    .help("Show or hide the selected song's details (⌥⌘I)")
+                    Button { nav.togglePanel(.queue) } label: {
                         Label("Up Next", systemImage: "list.bullet")
                     }
-                    .help(nav.showQueue ? "Hide Up Next (⌥⌘U)" : "Show Up Next (⌥⌘U)")
+                    .help("Show or hide Up Next (⌥⌘U)")
                 }
             }
             Divider()
@@ -43,6 +47,12 @@ struct MainView: View {
         .newPlaylistAlert(songs: $nav.newPlaylistSongs)
         .sheet(item: Binding(get: { nav.addToPlaylistSongs.map(SongBatch.init) }, set: { nav.addToPlaylistSongs = $0?.songs })) { batch in
             AddToPlaylistSheet(songs: batch.songs).environment(nav)
+        }
+        .sheet(item: Binding(get: { nav.getInfoSongs.map(SongBatch.init) }, set: { nav.getInfoSongs = $0?.songs })) { batch in
+            GetInfoSheet(songs: batch.songs).environment(nav)
+        }
+        .sheet(item: Binding(get: { nav.findReplaceSongs.map(SongBatch.init) }, set: { nav.findReplaceSongs = $0?.songs })) { batch in
+            FindReplaceSheet(songs: batch.songs).environment(nav)
         }
         .task { await playlists.refresh() }
     }
