@@ -144,7 +144,7 @@ fun HomeScreen() {
                         Text(webGreeting(me?.name), color = Pool.ink, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 38.sp, modifier = Modifier.padding(horizontal = 16.dp))
                         OfflineBanner()
                         when {
-                            lead != null -> JumpBackIn(lead, fresh = d.recent.isEmpty())
+                            lead != null -> JumpBackIn(lead, fresh = d?.recent.isNullOrEmpty())
                             d == null && data.loading -> Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(230.dp).clip(RoundedCornerShape(28.dp)).background(Pool.surface.copy(alpha = 0.6f)))
                             d == null && data.error != null && !offline -> StateBox(error = data.error, retry = data.reload)
                             !offline -> StateBox(empty = "Your library is empty. Once Navidrome has scanned some music, it shows up here.")
@@ -239,7 +239,7 @@ private fun looksLikeLink(s: String): Boolean {
 }
 
 /** Search, like the web's: one box for your library and all of Tidal, "Paste link", and moods and genres while it's empty. */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SearchScreen() {
     val app = TidepoolApp.instance
