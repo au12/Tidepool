@@ -118,10 +118,24 @@ private struct UndoTagEditItem: View {
     }
 }
 
+private struct BrowserToggleItem: View {
+    @AppStorage("mac.songs.columnBrowser") private var showBrowser = true
+    var body: some View {
+        Button(showBrowser ? "Hide Column Browser" : "Show Column Browser") {
+            showBrowser.toggle()
+            Nav.shared.selection = .songs
+        }
+        .keyboardShortcut("b")
+    }
+}
+
 private struct QueueToggleItem: View {
     @State private var nav = Nav.shared
     var body: some View {
-        Button(nav.showQueue ? "Hide Up Next" : "Show Up Next") { nav.showQueue.toggle() }
+        Button(nav.showQueue && nav.inspectorTab == .queue ? "Hide Up Next" : "Show Up Next") { nav.togglePanel(.queue) }
             .keyboardShortcut("u", modifiers: [.command, .option])
+        Button(nav.showQueue && nav.inspectorTab == .info ? "Hide Info" : "Show Info") { nav.togglePanel(.info) }
+            .keyboardShortcut("i", modifiers: [.command, .option])
+        BrowserToggleItem()
     }
 }

@@ -29,6 +29,11 @@ Downloading a lot of songs as MP3 (or any converted format) no longer overwhelms
 - Every tag edit is shown first (old → new for each song), logged in Fix library, and can be undone for 30 days, from Edit → Undo on the Mac too. Tidepool writes the files and has Navidrome re-read them, so the new tags show up everywhere. Editing needs a Tidepool admin and the music folders set up for Fix library; everyone else gets Get Info read-only.
 - Server: `POST /api/libtools/tags/read`, `/api/libtools/tags/preview` and `/api/libtools/tags` (admins), and library tools now read and write Composer, Comment and BPM.
 
+### Added (Mac browsing)
+- **Column browser on Songs**, like iTunes and Swinsian: Genres, Artists and Albums lists above your songs. Pick one or several (⌘-click) in each and the songs below narrow to match. Drag the divider to make it taller, or hide it with ⌘B or the toolbar button. Songs now loads your whole library in the background instead of 500 at a time.
+- **Track inspector.** The right-hand panel switches between Up Next and Info: the selected song's (or the playing song's) artwork, album artist, composer, genre, year, plays, dates added and last played, quality, size, BPM, comment and ReplayGain, with a Get Info button to edit. Select several songs for their total time and size. ⌥⌘I or the ⓘ toolbar button.
+- Long song lists stay quick to click around in: their sorted order is worked out once, not on every click.
+
 ## v3.2.0 — 2026-12-15
 
 The iPhone and Android apps now look and work like Tidepool in a phone's browser, with the web's Discover page, and picking several songs is a press and hold everywhere.
