@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -126,7 +127,7 @@ fun LibraryScreen() {
                 if (!newest.value.isNullOrEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                     Box(Modifier.padding(top = 16.dp)) { ShelfHeader("Recently added") { Nav.albumList("newest", "Recently added") } }
                 }
-                androidx.compose.foundation.lazy.grid.itemsIndexed(newest.value.orEmpty(), key = { _, a -> a.id }) { i, a ->
+                gridItemsIndexed(newest.value.orEmpty(), key = { _, a -> a.id }) { i, a ->
                     Box(Modifier.padding(start = if (i % 2 == 0) 16.dp else 0.dp, end = if (i % 2 == 1) 16.dp else 0.dp)) { AlbumCard(a, width = null) }
                 }
             }
