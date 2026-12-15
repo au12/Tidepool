@@ -15,6 +15,7 @@ struct MainView: View {
             } detail: {
                 NavigationStack(path: $nav.path) {
                     page(nav.selection ?? .home)
+                        .id(nav.selection ?? .home)
                         .navigationDestination(for: Route.self) { destination($0) }
                 }
             }
@@ -80,9 +81,13 @@ struct SongBatch: Identifiable {
 struct Sidebar: View {
     @Environment(Nav.self) private var nav
     @State private var playlists = PlaylistStore.shared
+    @AppStorage("mac.sidebar.playlistsOpen") private var playlistsOpen = true
 
     var body: some View {
         @Bindable var nav = nav
+        // The selection is `SidebarItem?`, so List's selection type is `SidebarItem` and every row
+        // must be tagged with a plain `SidebarItem`. (Tagging with `Optional(...)` gives the rows a
+        // different type from the List's, and clicking them then does nothing.)
         List(selection: $nav.selection) {
             Section {
                 row(.home)
@@ -95,29 +100,39 @@ struct Sidebar: View {
                 row(.favorites)
                 row(.playlists)
             }
-            Section {
+            Section("Playlists", isExpanded: $playlistsOpen) {
                 ForEach(playlists.items) { p in
-                    Label(p.name, systemImage: "music.note.list")
-                        .tag(Optional(SidebarItem.playlist(p.id)))
+                    Label(p.name, systemImage: p.isSmart ? "gearshape" : "music.note.list")
+                        .lineLimit(1)
+                        .tag(SidebarItem.playlist(p.id))
                         .contextMenu {
                             Button("Play") { Task { await PlaylistStore.play(p.id) } }
                             Button("Shuffle") { Task { await PlaylistStore.play(p.id, shuffle: true) } }
                         }
                 }
-            } header: {
-                HStack {
-                    Text("Playlists")
-                    Spacer()
-                    Button { nav.newPlaylistSongs = [] } label: { Image(systemName: "plus") }
-                        .buttonStyle(.borderless)
-                        .help("New Playlist")
-                }
             }
         }
         .listStyle(.sidebar)
+        // New Playlist sits along the bottom of the sidebar, like Music and iTunes, instead of
+        // squeezed into the Playlists heading.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                Divider()
+                Button { nav.newPlaylistSongs = [] } label: {
+                    Label("New Playlist", systemImage: "plus")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .help("New Playlist (⌘N)")
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+            }
+        }
     }
 
     private func row(_ item: SidebarItem) -> some View {
-        Label(item.title, systemImage: item.symbol).tag(Optional(item))
+        Label(item.title, systemImage: item.symbol).tag(item)
     }
 }

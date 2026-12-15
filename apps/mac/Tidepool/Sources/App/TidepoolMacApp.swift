@@ -37,6 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NowPlaying.shared.start()
+        #if DEBUG
+        if ScreenshotMode.isOn { Task { await ScreenshotMode.apply() } }
+        #endif
         _ = Downloads.shared
         if AppSession.shared.isSignedIn {
             Scrobbler.shared.flush()

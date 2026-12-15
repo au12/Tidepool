@@ -231,10 +231,16 @@ struct PlaylistsView: View {
         }
         .overlay {
             if store.items.isEmpty {
-                ContentUnavailableView("No playlists yet", systemImage: "music.note.list", description: Text("Click + beside Playlists in the sidebar to make one."))
+                ContentUnavailableView("No playlists yet", systemImage: "music.note.list", description: Text("Click New Playlist at the bottom of the sidebar, or press ⌘N."))
             }
         }
         .navigationTitle("Playlists")
+        .toolbar {
+            ToolbarItem {
+                Button { nav.newPlaylistSongs = [] } label: { Label("New Playlist", systemImage: "plus") }
+                    .help("New Playlist (⌘N)")
+            }
+        }
         .task { await store.refresh() }
     }
 }
