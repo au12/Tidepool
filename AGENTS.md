@@ -37,6 +37,7 @@
 The version lives in the root `package.json` (workspace versions follow it via `npm version X.Y.Z --no-git-tag-version --workspaces --include-workspace-root`).
 A release is one commit on `main` titled `vX.Y.Z: summary` that bumps the version and adds a `## vX.Y.Z — YYYY-MM-DD` section to `CHANGELOG.md`, with README and screenshots updated for UI changes.
 `build.yml` sees the untagged version, publishes `ghcr.io/au12/tidepool` as `latest`, `X.Y.Z`, `X.Y` and `X`, builds the APK, unsigned IPA and Mac zip (`mac.yml`, Developer ID signed and notarized when the `DEVELOPER_ID_*` secrets exist), then creates the tag and GitHub release with all three attached and the changelog section as notes. A chat can't push tags, so never plan a release around one.
+CI runs only for releases: no workflow runs on pull requests or ordinary pushes, and `latest` moves only with a release. To check or build something in between, start a workflow by hand (Run workflow): `build.yml` (typecheck, tests, image with only a sha tag), `ios.yml` (also uploads to TestFlight), `android.yml`, `mac.yml` (signed and notarized).
 
 ## Dev
 `npm run dev:mock` (fake tidarr/Navidrome on :9400), `npm run dev`. `python3 dev/scripts/screens.py` retakes screenshots against the mock (copy the ones the README uses into docs/screenshots at 600 px / 1600 px wide).

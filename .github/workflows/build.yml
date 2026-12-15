@@ -1,15 +1,19 @@
 name: Build and publish
 
+# CI runs for releases only, not for pull requests or ordinary pushes. A release always changes
+# package.json (the version bump), so other pushes to main don't start this workflow at all; one that
+# changes package.json or CHANGELOG.md without a new version stops after the Version job.
+# Run it by hand (Actions, Build and publish, Run workflow) to check and build the image in between.
 on:
   push:
     branches: [main]
-    tags: ['v*']
-  pull_request:
+    paths: ['package.json', 'CHANGELOG.md']
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a run on main: a later push there must not cut a release short.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -20,12 +24,15 @@ env:
 jobs:
   # A push to main whose package.json version has no tag yet is a release:
   # the image gets version tags, the apps are built, then the tag and GitHub release are made.
+  # A run started by hand on main with an untagged version is a release too.
   version:
     name: Version
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
       release: ${{ steps.v.outputs.release }}
+      # Whether the rest runs: every release, and every run started by hand.
+      build: ${{ steps.v.outputs.build }}
     steps:
       - uses: actions/checkout@v5
       - id: v
@@ -35,10 +42,13 @@ jobs:
           v="$(jq -r .version package.json)"
           echo "version=$v" >> "$GITHUB_OUTPUT"
           release=false
-          if [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
             if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$v" >/dev/null 2>&1; then release=true; fi
           fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
+          build=$release
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then build=true; fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "Version $v, release: $release"
           if [ "$release" = true ] && ! grep -q "^## v$v " CHANGELOG.md; then
             echo "::error::CHANGELOG.md has no '## v$v' section."; exit 1
@@ -46,6 +56,8 @@ jobs:
 
   check:
     name: Typecheck, test, build
+    needs: version
+    if: needs.version.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -61,6 +73,7 @@ jobs:
   image:
     name: Docker image
     needs: [check, version]
+    if: needs.version.outputs.build == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -77,7 +90,6 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -88,20 +100,18 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE }}
+          # latest is what Unraid pulls, so it moves only with a release. Runs started by hand get only the sha tag.
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ needs.version.outputs.release == 'true' }}
             type=semver,pattern={{version}},value=v${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.release == 'true' }}
             type=semver,pattern={{major}}.{{minor}},value=v${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.release == 'true' }}
             type=semver,pattern={{major}},value=v${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.release == 'true' }}
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
             type=sha,format=short
 
       - name: Version string
         id: version
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"
-          elif [ "${{ needs.version.outputs.release }}" = true ]; then v="${{ needs.version.outputs.version }}"
+          if [ "${{ needs.version.outputs.release }}" = true ]; then v="${{ needs.version.outputs.version }}"
           else v="$(jq -r .version package.json)-${GITHUB_SHA::7}"; fi
           echo "value=$v" >> "$GITHUB_OUTPUT"
 
@@ -110,7 +120,7 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION=${{ steps.version.outputs.value }}
@@ -120,7 +130,6 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Attest
-        if: github.event_name != 'pull_request'
         uses: actions/attest-build-provenance@v3
         with:
           subject-name: ${{ env.IMAGE }}

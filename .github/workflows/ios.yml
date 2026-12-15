@@ -1,12 +1,7 @@
 name: iOS app
 
+# Only for releases (called by build.yml) and runs started by hand, never on pull requests or pushes.
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
-    paths: ['apps/ios/**', '.github/workflows/ios.yml']
-  pull_request:
-    paths: ['apps/ios/**', '.github/workflows/ios.yml']
   workflow_dispatch:
   # Called by build.yml when a new version is released.
   workflow_call:
@@ -16,7 +11,7 @@ on:
         required: true
 
 concurrency:
-  # github.workflow is the caller's name when called, so a release build doesn't cancel a push build.
+  # github.workflow is the caller's name when called, so a release build doesn't cancel a run started by hand.
   group: ios-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
@@ -83,7 +78,7 @@ jobs:
           files: apps/ios/Tidepool-*-unsigned.ipa
 
   # Signed build to TestFlight for a release (called by build.yml) or a run started by hand, like
-  # Fond and DogEar. Not on every push: each fresh runner can cost the team an Apple certificate.
+  # Fond and DogEar (the only ways this workflow runs).
   # Uses the App Store Connect API key: Xcode makes the distribution certificate and profile
   # itself (the key needs the Admin role). Skipped without the APPLE_* secrets.
   testflight:
