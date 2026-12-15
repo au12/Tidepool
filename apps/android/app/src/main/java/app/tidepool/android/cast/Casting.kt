@@ -28,8 +28,16 @@ data class CastDevice(
     val canNext: Boolean = false,
     val hasVolume: Boolean = false,
     val busy: Busy? = null,
+    /** receiver, tv or speaker. */
+    val icon: String = "speaker",
+    val canPowerOff: Boolean = false,
+    /** never, woken or always: what happens to the receiver when casting stops. */
+    val powerOff: String = "woken",
 ) {
     @Serializable data class Busy(val username: String, val mine: Boolean)
+
+    /** The receiver goes to standby when casting stops. */
+    val switchesOff: Boolean get() = canPowerOff && powerOff != "never"
 }
 
 @Serializable
@@ -57,6 +65,12 @@ object Casting {
     val remoteName = MutableStateFlow<String?>(null)
     /** Volume 0–100 on the speaker, when it has one. */
     val remoteVolume = MutableStateFlow<Int?>(null)
+    /** The speaker playing right now (null for a Chromecast or this phone). */
+    val remoteSpeaker = MutableStateFlow<CastDevice?>(null)
+    /** Bumped when the volume buttons change the speaker's volume, for the little volume pill. */
+    val volumeFlash = MutableStateFlow(0L)
+    private val _scanning = MutableStateFlow(false)
+    val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
 
     private val _speakers = MutableStateFlow<List<CastDevice>>(emptyList())
     val speakers: StateFlow<List<CastDevice>> = _speakers.asStateFlow()
@@ -74,6 +88,15 @@ object Casting {
             .onFailure { _speakerError.value = it.message }
     }
 
+    /** Ask Tidepool to look for speakers now (a few seconds). New ones show up for everyone. */
+    suspend fun scan() {
+        if (_scanning.value) return
+        _scanning.value = true
+        runCatching { app.api.post<List<CastDevice>>("/api/cast/scan", "{}") }
+            .onSuccess { _speakers.value = it; _speakerError.value = null }
+        _scanning.value = false
+    }
+
     suspend fun loadCastKey(): CastKey? {
         castKey?.let { return it }
         return runCatching { app.api.get<CastKey>("/api/cast/key") }.getOrNull()?.also { castKey = it }
@@ -82,6 +105,17 @@ object Casting {
     fun playOn(device: CastDevice) = PlaybackService.instance?.playOnSpeaker(device)
     fun playHere() = PlaybackService.instance?.playHere(resume = true)
     fun setVolume(v: Int) = PlaybackService.instance?.setRemoteVolume(v)
+    /** Stop the music on the speaker (a receiver may switch off) and keep it here, paused. */
+    fun stop() = PlaybackService.instance?.playHere(resume = false)
+
+    /** The phone's volume buttons while casting: true when they went to the speaker. */
+    fun volumeKey(up: Boolean): Boolean {
+        if (remoteName.value == null) return false
+        val now = remoteVolume.value ?: return false
+        PlaybackService.instance?.setRemoteVolume((now + if (up) 4 else -4).coerceIn(0, 100)) ?: return false
+        volumeFlash.value = System.currentTimeMillis()
+        return true
+    }
 
     // MARK: Google Cast devices, through MediaRouter (the same list the Cast button shows)
 

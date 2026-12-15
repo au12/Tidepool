@@ -3,6 +3,11 @@ name: iOS app
 # Only for releases (called by build.yml) and runs started by hand, never on pull requests or pushes.
 on:
   workflow_dispatch:
+    inputs:
+      testflight:
+        description: Also upload to TestFlight
+        type: boolean
+        default: true
   # Called by build.yml when a new version is released.
   workflow_call:
     inputs:
@@ -83,7 +88,7 @@ jobs:
   # itself (the key needs the Admin role). Skipped without the APPLE_* secrets.
   testflight:
     name: Upload to TestFlight
-    if: inputs.version != '' || github.event_name == 'workflow_dispatch'
+    if: inputs.version != '' || (github.event_name == 'workflow_dispatch' && inputs.testflight)
     # A failed TestFlight upload warns; it never blocks a release.
     continue-on-error: true
     runs-on: macos-26

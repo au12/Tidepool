@@ -8,7 +8,8 @@ import { badRequest, notFound } from '../lib/errors.js';
 import { parseIp } from '../lib/ip.js';
 import type { UserRow } from '../security/sessions.js';
 import type { NdCreds } from '../integrations/navidrome.js';
-import { AVT, RC, UpnpError, candidateLocations, describe, didl, hms, parseHms, plays, soap, ssdpSearch, type RendererInfo } from './upnp.js';
+import { AVT, RC, UpnpError, candidateLocations, describe, didl, hms, parseHms, plays, soap, ssdpSearch, ssdpSweep, type RendererInfo } from './upnp.js';
+import { isNetworkInput, powerKind, readPower, setPower, type PowerKind, type PowerTarget } from './power.js';
 
 interface DeviceRow {
   id: string;
@@ -23,6 +24,27 @@ interface DeviceRow {
   sinks: string;
   format: 'auto' | 'original' | 'mp3';
   created_at: string;
+  hidden: number;
+  power: '' | PowerKind;
+  power_off: 'never' | 'woken' | 'always';
+  last_seen: string | null;
+}
+
+const SCAN_EVERY_MS = 10 * 60_000;
+const hostOf = (location: string) => {
+  try {
+    return new URL(location).hostname.replace(/^\[|\]$/g, '');
+  } catch {
+    return '';
+  }
+};
+
+/** Receiver, TV or speaker, for the icon in the Play on lists. */
+function iconFor(r: Pick<DeviceRow, 'name' | 'manufacturer' | 'model' | 'power'>): CastDevice['icon'] {
+  const text = `${r.manufacturer} ${r.model}`;
+  if (r.power || /\bavr\b|avr-|receiver|av ?amp|\b(sr|nr)\d{4}|rx-?v|rx-?a\d|tx-?(nr|rz)|vsx-?|cinema \d/i.test(text)) return 'receiver';
+  if (/\btv\b|bravia|television|webos|tizen|roku|android ?tv|fire ?tv|vizio/i.test(`${text} ${r.name}`)) return 'tv';
+  return 'speaker';
 }
 
 /** What a speaker needs to know about a song. */
@@ -107,12 +129,7 @@ export class CastService {
   private toDevice(r: DeviceRow, user?: UserRow): CastDevice {
     const s = this.sessions.get(r.id);
     const live = s && s.active ? s : null;
-    let host = '';
-    try {
-      host = new URL(r.location).hostname;
-    } catch {
-      /* keep empty */
-    }
+    const host = hostOf(r.location);
     return {
       id: r.id,
       name: r.name,
@@ -124,35 +141,235 @@ export class CastService {
       canNext: !!r.can_next,
       hasVolume: !!r.rendering_control,
       busy: live ? { username: live.user.username, mine: live.user.id === user?.id } : null,
+      icon: iconFor(r),
+      canPowerOff: !!r.power,
+      powerOff: r.power_off,
+      hidden: !!r.hidden,
+      lastSeen: r.last_seen,
     };
   }
 
-  list(user?: UserRow): CastDevice[] {
-    return this.ctx.db.all<DeviceRow>('SELECT * FROM cast_devices ORDER BY name COLLATE NOCASE').map((r) => this.toDevice(r, user));
+  /** Everyone's Play on list. `all` (admins) includes the speakers an admin removed. */
+  list(user?: UserRow, all = false): CastDevice[] {
+    // Opening a Play on list is a good moment to look for new speakers (in the background).
+    if (Date.now() - this.lastScan > 5 * 60_000) void this.scan().catch(() => {});
+    const rows = this.ctx.db.all<DeviceRow>(`SELECT * FROM cast_devices ${all ? '' : 'WHERE hidden = 0'} ORDER BY name COLLATE NOCASE`);
+    return rows.map((r) => this.toDevice(r, user));
   }
 
-  /** Look for speakers: multicast where the network allows it, plus any addresses given. */
-  async discover(hosts: string[] = []): Promise<CastDiscovery> {
-    const locations = new Set(await ssdpSearch(3000));
-    const multicast = locations.size > 0;
-    for (const h of hosts) for (const l of await this.probeHost(h)) locations.add(l);
-    const known = new Set(this.ctx.db.all<{ location: string; udn: string }>('SELECT location, udn FROM cast_devices').flatMap((r) => [r.location, r.udn]));
-    const found: CastDiscovery['found'] = [];
-    const seen = new Set<string>();
+  /* -------------------------------------------------------------- finding speakers */
+
+  private scanning: Promise<CastDiscovery> | null = null;
+  private lastScan = 0;
+  private scanTimer: NodeJS.Timeout | null = null;
+  private everyTimer: NodeJS.Timeout | null = null;
+  /** "10.0.10." -> when a person last used Tidepool from that network. */
+  private clientNets = new Map<string, number>();
+  private powerProbed = new Map<string, number>();
+
+  /** Search now and then by itself, so new speakers simply show up. */
+  startDiscovery(): void {
+    if (this.scanTimer) return;
+    const run = () => void this.scan().catch((err) => this.ctx.log.debug({ err: (err as Error).message }, 'cast: scan failed'));
+    this.scanTimer = setTimeout(run, 20_000);
+    this.scanTimer.unref?.();
+    this.everyTimer = setInterval(run, SCAN_EVERY_MS);
+    this.everyTimer.unref?.();
+  }
+
+  /** Remember the home network people use Tidepool from: speakers are usually on it too. */
+  noteClient(ip: string | undefined): void {
+    const v4 = ip?.replace(/^::ffff:/, '') ?? '';
+    if (!/^\d+\.\d+\.\d+\.\d+$/.test(v4) || !isPrivate(v4) || v4.startsWith('127.')) return;
+    this.clientNets.set(v4.split('.').slice(0, 3).join('.') + '.', Date.now());
+  }
+
+  /** The /24 networks to search address by address. */
+  private prefixes(): string[] {
+    const out = new Set<string>();
+    const add = (host: string | undefined) => {
+      if (!host) return;
+      const h = host.replace(/^\[|\]$/g, '');
+      if (/^\d+\.\d+\.\d+\.\d+$/.test(h) && isPrivate(h) && !h.startsWith('127.') && !h.startsWith('169.254.')) out.add(h.split('.').slice(0, 3).join('.') + '.');
+    };
+    const urlHost = (u: string) => {
+      try {
+        return u ? new URL(u).hostname : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    // Where the speakers already are, then the addresses an admin gave Tidepool, then people's networks.
+    for (const r of this.ctx.db.all<{ location: string }>('SELECT location FROM cast_devices')) add(hostOf(r.location));
+    for (const k of ['castBaseUrl', 'homeUrl', 'publicUrl'] as const) add(urlHost(this.ctx.settings.get(k)));
+    const week = Date.now() - 7 * 24 * 3600_000;
+    for (const [p, at] of [...this.clientNets].sort((a, b) => b[1] - a[1])) if (at > week) out.add(p);
+    // The container's own networks (host or br0 networking puts it on the LAN).
+    for (const [name, list] of Object.entries(networkInterfaces())) {
+      if (/^(docker|veth|br-)/.test(name)) continue;
+      for (const n of list ?? []) if (n.family === 'IPv4' && !n.internal) add(n.address);
+    }
+    return [...out].slice(0, 6);
+  }
+
+  /**
+   * Look for speakers: multicast where the network allows it, a unicast sweep of the home
+   * network (works from Docker's bridge network too), and any addresses given. New renderers are
+   * added for everyone; known ones get their address refreshed if it changed (DHCP).
+   */
+  scan(hosts: string[] = []): Promise<CastDiscovery> {
+    if (this.scanning && !hosts.length) return this.scanning;
+    const run = this.doScan(hosts).finally(() => {
+      if (this.scanning === run) this.scanning = null;
+    });
+    this.scanning = run;
+    return run;
+  }
+
+  /** Kept for the admin "Find" button. */
+  discover(hosts: string[] = []): Promise<CastDiscovery> {
+    return this.scan(hosts);
+  }
+
+  private async doScan(hosts: string[]): Promise<CastDiscovery> {
+    this.lastScan = Date.now();
+    const prefixes = this.prefixes();
+    const [multi, swept] = await Promise.all([ssdpSearch(3000), prefixes.length ? ssdpSweep(prefixes, 3000) : Promise.resolve([])]);
+    const locations = new Set([...multi, ...swept]);
+    for (const h of hosts) for (const l of await this.probeHost(h).catch(() => [])) locations.add(l);
+    const infos = new Map<string, RendererInfo>();
     await Promise.all(
       [...locations].map(async (loc) => {
         try {
           const info = await describe(loc);
-          if (seen.has(info.udn)) return;
-          seen.add(info.udn);
-          found.push({ location: loc, name: info.name, model: info.model, manufacturer: info.manufacturer, host: new URL(loc).hostname, added: known.has(loc) || known.has(info.udn) });
+          if (!infos.has(info.udn)) infos.set(info.udn, info);
         } catch {
           /* not a renderer */
         }
       }),
     );
+    let addedNow = 0;
+    const found: CastDiscovery['found'] = [];
+    for (const info of infos.values()) {
+      const existing = this.ctx.db.get<DeviceRow>('SELECT * FROM cast_devices WHERE udn = ?', info.udn);
+      let row: DeviceRow;
+      if (existing) {
+        this.refresh(existing, info);
+        row = this.row(existing.id);
+      } else {
+        row = this.insert(info);
+        addedNow++;
+        this.ctx.log.info({ name: info.name, host: hostOf(info.location) }, 'cast: found a new speaker');
+      }
+      found.push({ location: info.location, name: row.name, model: info.model, manufacturer: info.manufacturer, host: hostOf(info.location), added: !row.hidden });
+      void this.probePower(row);
+    }
     found.sort((a, b) => a.name.localeCompare(b.name));
-    return { found, multicast };
+    return { found, multicast: multi.length > 0, addedNow, swept: prefixes.map((p) => `${p}x`) };
+  }
+
+  private refresh(existing: DeviceRow, info: RendererInfo): void {
+    this.ctx.db.run(
+      'UPDATE cast_devices SET location = ?, av_transport = ?, rendering_control = ?, can_next = ?, sinks = ?, manufacturer = ?, model = ?, last_seen = ? WHERE id = ?',
+      info.location,
+      info.avTransport,
+      info.renderingControl,
+      info.canNext ? 1 : 0,
+      JSON.stringify(info.sinks),
+      info.manufacturer,
+      info.model,
+      nowIso(),
+      existing.id,
+    );
+    // A session that is playing keeps going with the new address.
+    const s = this.sessions.get(existing.id);
+    if (s && existing.location !== info.location) s.device = { ...s.device, location: info.location, av_transport: info.avTransport, rendering_control: info.renderingControl };
+  }
+
+  private insert(info: RendererInfo): DeviceRow {
+    const id = uuid();
+    this.ctx.db.run(
+      `INSERT INTO cast_devices (id, udn, name, location, manufacturer, model, av_transport, rendering_control, can_next, sinks, format, created_at, last_seen)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto', ?, ?)`,
+      id,
+      info.udn,
+      info.name.slice(0, 80),
+      info.location,
+      info.manufacturer,
+      info.model,
+      info.avTransport,
+      info.renderingControl,
+      info.canNext ? 1 : 0,
+      JSON.stringify(info.sinks),
+      nowIso(),
+      nowIso(),
+    );
+    return this.row(id);
+  }
+
+  /* -------------------------------------------------------------- power (standby after casting) */
+
+  powerTarget(r: Pick<DeviceRow, 'location' | 'power'>): PowerTarget | null {
+    if (!r.power) return null;
+    let port: number | undefined;
+    try {
+      port = Number(new URL(r.location).port) || undefined;
+    } catch {
+      /* none */
+    }
+    return { host: hostOf(r.location), kind: r.power, ports: port ? [port] : [] };
+  }
+
+  /** Find out once in a while whether a receiver answers its maker's power control. */
+  private async probePower(r: DeviceRow): Promise<void> {
+    const kind = powerKind(r.manufacturer, r.model);
+    if (!kind || r.power === kind) return;
+    if (Date.now() - (this.powerProbed.get(r.id) ?? 0) < 6 * 3600_000) return;
+    this.powerProbed.set(r.id, Date.now());
+    const state = await readPower({ host: hostOf(r.location), kind, ports: [Number(new URL(r.location).port) || 80] }).catch(() => null);
+    if (state) this.ctx.db.run('UPDATE cast_devices SET power = ? WHERE id = ?', kind, r.id);
+  }
+
+  /** On or standby, right now (Admin → Speakers "Turn off" / "Turn on"). */
+  async power(id: string, on: boolean): Promise<boolean> {
+    let r = this.row(id);
+    if (!r.power) {
+      this.powerProbed.delete(id);
+      await this.probePower(r);
+      r = this.row(id);
+    }
+    const t = this.powerTarget(r);
+    if (!t) throw badRequest(`Tidepool can’t switch ${r.name} on or off. It works with Denon, Marantz, Yamaha MusicCast, Onkyo and Pioneer receivers.`);
+    if (!on) this.sessions.get(id)?.end('powered off', true, false);
+    return setPower(t, on);
+  }
+
+  /** Casting stopped: put the receiver in standby if its setting says so and nobody switched it to something else. */
+  async afterStop(deviceId: string, wokeIt: boolean | null): Promise<void> {
+    const r = this.ctx.db.get<DeviceRow>('SELECT * FROM cast_devices WHERE id = ?', deviceId);
+    const t = r ? this.powerTarget(r) : null;
+    if (!r || !t || r.power_off === 'never') return;
+    if (r.power_off === 'woken' && wokeIt === false) return;
+    // Give the receiver a moment to settle after Stop, then check it is still on the network input.
+    await sleep(1500);
+    const state = await readPower(t).catch(() => null);
+    if (state && !state.on) return;
+    if (state && !isNetworkInput(t.kind, state.input)) {
+      this.ctx.log.info({ device: r.name, input: state.input }, 'cast: left the receiver on (someone switched its input)');
+      return;
+    }
+    const ok = await setPower(t, false).catch(() => false);
+    this.ctx.log.info({ device: r.name, ok }, 'cast: standby after casting');
+  }
+
+  /** Before playing: is it on? Switch it on if not (a faster wake-up than waiting for Play). */
+  async beforePlay(r: DeviceRow): Promise<boolean | null> {
+    const t = this.powerTarget(r);
+    if (!t) return null;
+    const state = await readPower(t).catch(() => null);
+    if (!state) return null;
+    if (!state.on) void setPower(t, true).catch(() => false);
+    return !state.on;
   }
 
   /** Description URLs a host answers on (unicast M-SEARCH, then the usual paths). */
@@ -188,50 +405,38 @@ export class CastService {
       throw badRequest((err as Error).message);
     }
     const existing = this.ctx.db.get<DeviceRow>('SELECT * FROM cast_devices WHERE udn = ?', info.udn);
+    let row: DeviceRow;
     if (existing) {
-      this.ctx.db.run(
-        'UPDATE cast_devices SET location = ?, av_transport = ?, rendering_control = ?, can_next = ?, sinks = ?, manufacturer = ?, model = ? WHERE id = ?',
-        info.location,
-        info.avTransport,
-        info.renderingControl,
-        info.canNext ? 1 : 0,
-        JSON.stringify(info.sinks),
-        info.manufacturer,
-        info.model,
-        existing.id,
-      );
-      return this.toDevice(this.row(existing.id));
-    }
-    const id = uuid();
-    this.ctx.db.run(
-      `INSERT INTO cast_devices (id, udn, name, location, manufacturer, model, av_transport, rendering_control, can_next, sinks, format, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto', ?)`,
-      id,
-      info.udn,
-      info.name.slice(0, 80),
-      info.location,
-      info.manufacturer,
-      info.model,
-      info.avTransport,
-      info.renderingControl,
-      info.canNext ? 1 : 0,
-      JSON.stringify(info.sinks),
-      nowIso(),
-    );
-    return this.toDevice(this.row(id));
+      this.refresh(existing, info);
+      // Adding a removed speaker by hand brings it back.
+      this.ctx.db.run('UPDATE cast_devices SET hidden = 0 WHERE id = ?', existing.id);
+      row = this.row(existing.id);
+    } else row = this.insert(info);
+    this.powerProbed.delete(row.id);
+    await this.probePower(row);
+    return this.toDevice(this.row(row.id));
   }
 
-  update(id: string, patch: { name?: string; format?: DeviceRow['format'] }): CastDevice {
+  update(id: string, patch: { name?: string; format?: DeviceRow['format']; powerOff?: DeviceRow['power_off']; hidden?: boolean }): CastDevice {
     const r = this.row(id);
-    this.ctx.db.run('UPDATE cast_devices SET name = ?, format = ? WHERE id = ?', (patch.name ?? r.name).slice(0, 80), patch.format ?? r.format, id);
+    this.ctx.db.run(
+      'UPDATE cast_devices SET name = ?, format = ?, power_off = ?, hidden = ? WHERE id = ?',
+      (patch.name ?? r.name).slice(0, 80),
+      patch.format ?? r.format,
+      patch.powerOff ?? r.power_off,
+      patch.hidden === undefined ? r.hidden : patch.hidden ? 1 : 0,
+      id,
+    );
+    if (patch.hidden) this.sessions.get(id)?.end('removed');
     return this.toDevice(this.row(id));
   }
 
+  /** Searches would find it again, so removing a speaker hides it instead (Admin can show it again). */
   remove(id: string): void {
     this.row(id);
     this.sessions.get(id)?.end('removed');
     this.sessions.delete(id);
-    this.ctx.db.run('DELETE FROM cast_devices WHERE id = ?', id);
+    this.ctx.db.run('UPDATE cast_devices SET hidden = 1 WHERE id = ?', id);
   }
 
   /* -------------------------------------------------------------- media URLs */
@@ -303,10 +508,23 @@ export class CastService {
       /* ignore */
     }
     const base = this.baseUrl({ speakerHost: host, requestOrigin: body.requestOrigin });
-    const s = old?.active && old.user.id === user.id ? old : new UpnpSession(this.ctx, this, r, user, creds, base);
+    const fresh = !(old?.active && old.user.id === user.id);
+    const s = fresh ? new UpnpSession(this.ctx, this, r, user, creds, base) : old!;
     this.sessions.set(id, s);
     s.base = base;
-    await s.start(body.queue.slice(0, 2000), Math.max(0, Math.min(body.index, body.queue.length - 1)), body.position ?? 0);
+    if (fresh) s.wokeIt = await this.beforePlay(r);
+    const queue = body.queue.slice(0, 2000);
+    const index = Math.max(0, Math.min(body.index, body.queue.length - 1));
+    await s.start(queue, index, body.position ?? 0);
+    // It didn't answer: its address may have changed (DHCP). Look for it and try once more.
+    if (s.state === 'error' && s.active && /didn.t answer|unreachable|timed out/i.test(s.error ?? '')) {
+      await this.scan().catch(() => null);
+      const again = this.row(id);
+      if (again.location !== r.location) {
+        s.device = { ...s.device, location: again.location, av_transport: again.av_transport, rendering_control: again.rendering_control };
+        await s.start(queue, index, body.position ?? 0);
+      }
+    }
     return s.snapshot();
   }
 
@@ -334,7 +552,9 @@ export class CastService {
   }
 
   close(): void {
-    for (const s of this.sessions.values()) s.end('shutdown', false);
+    if (this.scanTimer) clearTimeout(this.scanTimer);
+    if (this.everyTimer) clearInterval(this.everyTimer);
+    for (const s of this.sessions.values()) s.end('shutdown', false, false);
     this.sessions.clear();
   }
 
@@ -380,6 +600,8 @@ export class UpnpSession {
   volume: number | null = null;
   error: string | null = null;
   base: string;
+  /** Tidepool switched the receiver on for this session (null: couldn't tell). */
+  wokeIt: boolean | null = null;
 
   private songs = new Map<string, CastSong>();
   private currentUri: string | null = null;
@@ -751,7 +973,8 @@ export class UpnpSession {
     this.schedule(500);
   }
 
-  end(reason: string, emit = true): void {
+  /** Let go of the speaker. After a stop (or ten idle minutes) a receiver can go to standby. */
+  end(reason: string, emit = true, standby = reason === 'stopped' || reason === 'idle'): void {
     if (!this.active) return;
     this.active = false;
     this.loadToken++;
@@ -760,6 +983,7 @@ export class UpnpSession {
     this.state = 'stopped';
     this.ctx.log.debug({ device: this.device.name, reason }, 'cast: session ended');
     if (emit) this.svc.emit(this);
+    if (standby) void this.svc.afterStop(this.device.id, this.wokeIt).catch(() => {});
   }
 }
 

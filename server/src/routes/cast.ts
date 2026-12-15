@@ -21,14 +21,27 @@ function openMedia(reply: FastifyReply): void {
 }
 
 export function registerCastRoutes(app: FastifyInstance, ctx: Ctx): void {
+  // Speakers on the home network show up by themselves.
+  ctx.cast.startDiscovery();
+
   /* -------- speakers (UPnP / DLNA), shared by the whole household */
-  app.get('/api/cast/devices', async (req) => {
+  app.get<{ Querystring: { all?: string } }>('/api/cast/devices', async (req) => {
     const auth = requireUser(req);
+    ctx.cast.noteClient(req.ip);
+    return ctx.cast.list(auth.user, req.query.all === '1' && !!auth.user.is_admin);
+  });
+
+  /** Look for speakers now (the Play on lists' "Look again"); new ones are added for everyone. */
+  app.post('/api/cast/scan', { config: { rateLimit: { max: 6, timeWindow: '1 minute' } } }, async (req) => {
+    const auth = requireUser(req);
+    ctx.cast.noteClient(req.ip);
+    await ctx.cast.scan();
     return ctx.cast.list(auth.user);
   });
 
   app.post('/api/cast/discover', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
     requireAdmin(req);
+    ctx.cast.noteClient(req.ip);
     const body = parse(z.object({ hosts: z.array(z.string().trim().min(1).max(300)).max(5).optional() }).strict(), req.body ?? {});
     return ctx.cast.discover(body.hosts ?? []);
   });
@@ -43,8 +56,20 @@ export function registerCastRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.patch<{ Params: { id: string } }>('/api/cast/devices/:id', async (req) => {
     requireAdmin(req);
-    const body = parse(z.object({ name: z.string().trim().min(1).max(80), format: z.enum(['auto', 'original', 'mp3']) }).partial().strict(), req.body);
+    const body = parse(
+      z.object({ name: z.string().trim().min(1).max(80), format: z.enum(['auto', 'original', 'mp3']), powerOff: z.enum(['never', 'woken', 'always']), hidden: z.boolean() }).partial().strict(),
+      req.body,
+    );
     return ctx.cast.update(req.params.id, body);
+  });
+
+  /** Switch a receiver on or to standby now (Admin → Speakers, to check it works). */
+  app.post<{ Params: { id: string } }>('/api/cast/devices/:id/power', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
+    const auth = requireAdmin(req);
+    const body = parse(z.object({ on: z.boolean() }).strict(), req.body);
+    const ok = await ctx.cast.power(req.params.id, body.on);
+    ctx.audit.log({ userId: auth.user.id, username: auth.user.username, ip: req.ip, action: 'cast.device.power', detail: { id: req.params.id, on: body.on, ok } });
+    return { ok };
   });
 
   app.delete<{ Params: { id: string } }>('/api/cast/devices/:id', async (req) => {

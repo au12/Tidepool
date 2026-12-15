@@ -379,8 +379,8 @@ class PlaybackService : MediaLibraryService() {
         }
         lateinit var sp: SpeakerPlayer
         sp = SpeakerPlayer(device) { msg -> speakerLost(sp, msg) }
-        if (!moveTo(sp, device.name)) sp.release()
         Casting.remoteVolume.value = null
+        if (!moveTo(sp, device.name)) sp.release() else Casting.remoteSpeaker.value = device
     }
 
     private fun speakerLost(sp: SpeakerPlayer, message: String?) {
@@ -402,6 +402,7 @@ class PlaybackService : MediaLibraryService() {
         session.player = player
         Casting.remoteName.value = null
         Casting.remoteVolume.value = null
+        Casting.remoteSpeaker.value = null
         if (from is SpeakerPlayer) {
             if (stopThere) from.end()
             from.release()
@@ -473,6 +474,7 @@ class PlaybackService : MediaLibraryService() {
             player.pause()
             session.player = sp
             Casting.remoteName.value = d.name
+            Casting.remoteSpeaker.value = d
         } else sp.release()
     }
 

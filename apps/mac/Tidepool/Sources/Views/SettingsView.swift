@@ -35,6 +35,7 @@ private struct AccountSettings: View {
 
 private struct PlaybackSettings: View {
     @Environment(AppSettings.self) private var settings
+    @State private var volumeKeys = MacVolumeKeys.enabled
 
     var body: some View {
         @Bindable var settings = settings
@@ -57,6 +58,13 @@ private struct PlaybackSettings: View {
                 Toggle("Share what I play (scrobble)", isOn: $settings.scrobble)
             } footer: {
                 Text("Scrobbling tells your server what you listen to; it passes that on to Last.fm or ListenBrainz if you've set them up there.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("Volume keys control the speaker while casting", isOn: $volumeKeys)
+                    .onChange(of: volumeKeys) { _, on in MacVolumeKeys.enabled = on }
+            } footer: {
+                Text("While music plays on a speaker or receiver, the keyboard's volume keys change its volume instead of the Mac's. macOS asks once to let Tidepool use Accessibility for this.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }

@@ -35,18 +35,98 @@ struct CastLine: View {
     }
 }
 
+/// While the music plays on a speaker: where, its volume, and a clear way to stop.
+/// On Now Playing and at the top of the Play on sheet.
+struct CastCard: View {
+    var onDark = false
+    var stopped: (() -> Void)?
+    @Environment(Player.self) private var player
+    @State private var level: Double = 0
+    @State private var dragging = false
+
+    var body: some View {
+        if let r = player.remote {
+            VStack(spacing: 12) {
+                HStack(spacing: 12) {
+                    Image(systemName: symbol(r))
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(onDark ? Theme.ink : Theme.glassInk)
+                        .frame(width: 38, height: 38)
+                        .background(onDark ? Theme.ink.opacity(0.16) : Theme.glass, in: Circle())
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("PLAYING ON").font(.system(size: 10, weight: .bold)).tracking(1.1).foregroundStyle(Theme.ink.opacity(0.6))
+                        Text(r.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    Button { stop(r) } label: {
+                        Label("Stop", systemImage: "stop.fill")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(Theme.coralInk)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Theme.coral, in: Capsule())
+                    }
+                    .buttonStyle(SquishStyle())
+                    .accessibilityLabel("Stop playing on \(r.name)")
+                }
+                if player.remoteVolume != nil {
+                    HStack(spacing: 10) {
+                        Image(systemName: "speaker.fill").font(.caption).foregroundStyle(Theme.ink.opacity(0.6))
+                        Slider(
+                            value: Binding(get: { dragging ? level : (player.remoteVolume ?? 0) }, set: { v in
+                                level = v
+                                player.setRemoteVolume(v)
+                            }),
+                            in: 0...1,
+                            onEditingChanged: { editing in
+                                if editing { level = player.remoteVolume ?? 0 }
+                                dragging = editing
+                            }
+                        )
+                        .tint(Theme.glass)
+                        .accessibilityLabel("Volume on \(r.name)")
+                        Image(systemName: "speaker.wave.3.fill").font(.caption).foregroundStyle(Theme.ink.opacity(0.6))
+                    }
+                }
+            }
+            .padding(14)
+            .background(Theme.ink.opacity(onDark ? 0.1 : 0.06), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+    }
+
+    private func symbol(_ r: any RemotePlayback) -> String {
+        if let s = r as? SpeakerPlayback { return s.device.symbol }
+        return "tv.and.hifispeaker.fill"
+    }
+
+    private func stop(_ r: any RemotePlayback) {
+        Haptics.tap()
+        let switchesOff = (r as? SpeakerPlayback)?.device.switchesOff == true
+        let name = r.name
+        player.stopCasting()
+        Toast.show(switchesOff ? "Stopped. \(name) is switching off." : "Stopped playing on \(name).")
+        stopped?()
+    }
+}
+
 struct PlayOnSheet: View {
     @Environment(Player.self) private var player
     @Environment(\.dismiss) private var dismiss
     @State private var hub = CastHub.shared
     @State private var cast = GoogleCastHub.shared
     @State private var connect = ConnectClient.shared
-    @State private var volume: Double = 0
-    @State private var volumeTask: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
             List {
+                if player.remote != nil {
+                    Section {
+                        CastCard(stopped: { dismiss() })
+                            .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+                            .listRowBackground(Color.clear)
+                    }
+                }
+
                 Section {
                     row(icon: "iphone", title: "This iPhone", subtitle: player.remote == nil ? "Playing here" : nil, selected: player.remote == nil) {
                         player.endCast(resume: player.isPlaying)
@@ -74,48 +154,43 @@ struct PlayOnSheet: View {
                     }
                 }
 
-                if let r = player.remote {
-                    Section("Volume on \(r.name)") {
-                        HStack {
-                            Image(systemName: "speaker.fill").foregroundStyle(Theme.ink3)
-                            Slider(value: $volume, in: 0...100, onEditingChanged: { editing in
-                                if !editing { applyVolume() }
-                            })
-                            .onChange(of: volume) { _, _ in applyVolume(debounced: true) }
-                            Image(systemName: "speaker.wave.3.fill").foregroundStyle(Theme.ink3)
-                        }
-                    }
-                }
-
                 Section {
-                    if hub.speakers.isEmpty {
-                        Text(hub.error ?? (hub.loading ? "Looking…" : "No speakers yet. An admin can add them in Tidepool on the web: Admin → Speakers."))
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.ink3)
-                    }
                     ForEach(hub.speakers) { d in
                         let mine = (player.remote as? SpeakerPlayback)?.device.id == d.id
-                        row(icon: "hifispeaker", title: d.name, subtitle: subtitle(d), selected: mine) {
+                        row(icon: d.symbol, title: d.name, subtitle: subtitle(d), selected: mine) {
                             hub.play(on: d)
                             dismiss()
                         }
                     }
-                } header: {
-                    Text("Speakers")
-                } footer: {
-                    Text("Receivers and speakers on your network (UPnP/DLNA), like a Denon or Marantz. Tidepool plays to them, so the music keeps going when your phone is locked or away.")
-                }
-
-                Section("Google Cast") {
-                    if cast.devices.isEmpty {
-                        Text("No Chromecasts found on this Wi-Fi.").font(.subheadline).foregroundStyle(Theme.ink3)
-                    }
                     ForEach(cast.devices, id: \.deviceID) { d in
                         let mine = (player.remote as? GoogleCastPlayback)?.session.device.deviceID == d.deviceID
-                        row(icon: "tv.and.hifispeaker.fill", title: d.friendlyName ?? "Chromecast", subtitle: cast.connecting == d.deviceID ? "Connecting…" : d.modelName, selected: mine) {
+                        let sub = cast.connecting == d.deviceID ? "Connecting…" : ["Google Cast", d.modelName].compactMap { $0 }.joined(separator: " · ")
+                        row(icon: "tv.and.hifispeaker.fill", title: d.friendlyName ?? "Chromecast", subtitle: sub, selected: mine) {
                             cast.connect(d)
                             dismiss()
                         }
+                    }
+                    if hub.speakers.isEmpty && cast.devices.isEmpty {
+                        Text(hub.error ?? (hub.loading || hub.scanning ? "Looking for speakers…" : "No speakers found. Make sure they’re switched on and on the same network as Tidepool."))
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.ink3)
+                    }
+                } header: {
+                    HStack {
+                        Text("Speakers and TVs")
+                        Spacer()
+                        Button {
+                            Task { await hub.scan() }
+                        } label: {
+                            if hub.scanning {
+                                HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Looking") }
+                            } else {
+                                Label("Look again", systemImage: "arrow.clockwise")
+                            }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .textCase(nil)
+                        .disabled(hub.scanning)
                     }
                 }
             }
@@ -124,11 +199,12 @@ struct PlayOnSheet: View {
             .navigationTitle("Play on")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .refreshable { await hub.refresh() }
+            .refreshable { await hub.scan() }
         }
         .task {
             cast.startDiscovery()
             await hub.refresh()
+            await hub.scan()
         }
         .task {
             while !Task.isCancelled {
@@ -136,29 +212,11 @@ struct PlayOnSheet: View {
                 try? await Task.sleep(for: .seconds(4))
             }
         }
-        .onAppear { volume = currentVolume() }
     }
 
     private func subtitle(_ d: CastDevice) -> String {
         if let b = d.busy, !b.mine { return "\(b.username) is playing here" }
         return [d.manufacturer, d.model].filter { !$0.isEmpty }.joined(separator: " ")
-    }
-
-    private func currentVolume() -> Double {
-        if let s = player.remote as? SpeakerPlayback { return Double(s.volume ?? 30) }
-        if let g = player.remote as? GoogleCastPlayback { return Double(g.volume * 100) }
-        return 0
-    }
-
-    private func applyVolume(debounced: Bool = false) {
-        volumeTask?.cancel()
-        let v = volume
-        volumeTask = Task {
-            if debounced { try? await Task.sleep(for: .milliseconds(250)) }
-            guard !Task.isCancelled else { return }
-            if let s = player.remote as? SpeakerPlayback { s.setVolume(Int(v.rounded())) }
-            if let g = player.remote as? GoogleCastPlayback { g.setVolume(Float(v / 100)) }
-        }
     }
 
     private func row(icon: String, title: String, subtitle: String?, selected: Bool, action: @escaping () -> Void) -> some View {

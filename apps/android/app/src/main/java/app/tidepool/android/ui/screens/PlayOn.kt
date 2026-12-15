@@ -1,5 +1,18 @@
 package app.tidepool.android.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.runtime.rememberCoroutineScope
+import app.tidepool.android.core.Toasts
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +37,6 @@ import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Speaker
-import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -36,7 +48,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,18 +89,113 @@ fun CastLine(fontSize: Int = 13) {
     }
 }
 
+/** The icon for a speaker Tidepool plays to: receiver, TV or speaker. */
+fun speakerIcon(icon: String?): ImageVector = when (icon) {
+    "receiver" -> Icons.Rounded.Radio
+    "tv" -> Icons.Rounded.Tv
+    else -> Icons.Rounded.Speaker
+}
+
+/** While the music plays on a speaker: where, its volume, and a clear way to stop. */
+@Composable
+fun CastCard(onDark: Boolean = false, onStopped: () -> Unit = {}) {
+    val remote by Casting.remoteName.collectAsState()
+    val speaker by Casting.remoteSpeaker.collectAsState()
+    val remoteVolume by Casting.remoteVolume.collectAsState()
+    val name = remote ?: return
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Pool.ink.copy(alpha = if (onDark) 0.1f else 0.06f)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(38.dp).clip(CircleShape).background(if (onDark) Pool.ink.copy(alpha = 0.16f) else Pool.glass), contentAlignment = Alignment.Center) {
+                Icon(speaker?.let { speakerIcon(it.icon) } ?: Icons.Rounded.CastConnected, null, tint = if (onDark) Pool.ink else Pool.glassInk, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("PLAYING ON", color = Pool.ink.copy(alpha = 0.6f), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+                Text(name, color = Pool.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Row(
+                Modifier.clip(CircleShape).background(Pool.coral).clickable {
+                    val off = speaker?.switchesOff == true
+                    Casting.stop()
+                    Toasts.show(if (off) "Stopped. $name is switching off." else "Stopped playing on $name.")
+                    onStopped()
+                }.padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Stop, null, tint = Pool.coralInk, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Stop", color = Pool.coralInk, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            }
+        }
+        remoteVolume?.let { v ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Rounded.VolumeDown, null, tint = Pool.ink.copy(alpha = 0.6f))
+                Slider(
+                    value = dragging ?: v.toFloat(),
+                    onValueChange = { dragging = it; Casting.setVolume(it.toInt()) },
+                    onValueChangeFinished = { dragging = null },
+                    valueRange = 0f..100f,
+                    colors = SliderDefaults.colors(thumbColor = Pool.glass, activeTrackColor = Pool.glass),
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                )
+                Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = Pool.ink.copy(alpha = 0.6f))
+            }
+        }
+    }
+}
+
+/** A small pill with the speaker's volume, while the phone's buttons change it. */
+@Composable
+fun CastVolumePill(modifier: Modifier = Modifier) {
+    val flash by Casting.volumeFlash.collectAsState()
+    val volume by Casting.remoteVolume.collectAsState()
+    val name by Casting.remoteName.collectAsState()
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(flash) {
+        if (flash == 0L) return@LaunchedEffect
+        show = true
+        delay(1500)
+        show = false
+    }
+    AnimatedVisibility(show && name != null, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
+        Row(
+            Modifier.clip(CircleShape).background(Pool.surface2).padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = Pool.glass, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(name ?: "", color = Pool.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.width(90.dp).height(4.dp).clip(CircleShape).background(Pool.ink.copy(alpha = 0.15f))) {
+                Box(Modifier.fillMaxWidth(((volume ?: 0) / 100f).coerceIn(0f, 1f)).height(4.dp).background(Pool.glass))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text("${volume ?: 0}", color = Pool.ink2, fontSize = 13.sp)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayOnSheet(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val remote by Casting.remoteName.collectAsState()
+    val current by Casting.remoteSpeaker.collectAsState()
     val speakers by Casting.speakers.collectAsState()
     val speakerError by Casting.speakerError.collectAsState()
-    val remoteVolume by Casting.remoteVolume.collectAsState()
+    val scanning by Casting.scanning.collectAsState()
+    val scope = rememberCoroutineScope()
     val router = remember { MediaRouter.getInstance(ctx) }
     var routes by remember { mutableStateOf(Casting.castRoutes(router)) }
 
-    LaunchedEffect(Unit) { Casting.refreshSpeakers() }
+    LaunchedEffect(Unit) {
+        Casting.refreshSpeakers()
+        Casting.scan()
+    }
     DisposableEffect(router) {
         val cb = object : MediaRouter.Callback() {
             override fun onRouteAdded(r: MediaRouter, route: MediaRouter.RouteInfo) { routes = Casting.castRoutes(r) }
@@ -105,56 +211,44 @@ fun PlayOnSheet(onDismiss: () -> Unit) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
             Text("Play on", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
 
+            if (remote != null) {
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { CastCard(onStopped = onDismiss) }
+            }
+
             TargetRow(Icons.Rounded.PhoneAndroid, "This phone", if (remote == null) "Playing here" else null, remote == null) {
                 Casting.playHere(); onDismiss()
             }
 
             ConnectDevices { onDismiss() }
 
-            remote?.let { name ->
-                if (remoteVolume != null) {
-                    var v by remember(name) { mutableFloatStateOf((remoteVolume ?: 30).toFloat()) }
-                    Header("Volume on $name")
-                    Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.AutoMirrored.Rounded.VolumeDown, null, tint = Pool.ink3)
-                        Slider(
-                            value = v, onValueChange = { v = it }, valueRange = 0f..100f,
-                            onValueChangeFinished = { Casting.setVolume(v.toInt()) },
-                            colors = SliderDefaults.colors(thumbColor = Pool.glass, activeTrackColor = Pool.glass),
-                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                        )
-                        Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = Pool.ink3)
-                    }
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("SPEAKERS AND TVS", color = Pool.ink3, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, modifier = Modifier.weight(1f))
+                Row(
+                    Modifier.clip(CircleShape).clickable(enabled = !scanning) { scope.launch { Casting.scan() } }.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Refresh, null, tint = Pool.ink3, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (scanning) "Looking…" else "Look again", color = Pool.ink3, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
-            }
-
-            Header("Speakers")
-            if (speakers.isEmpty()) {
-                Note(speakerError ?: "No speakers yet. An admin can add them in Tidepool on the web: Admin → Speakers.")
             }
             speakers.forEach { d ->
                 val busy = d.busy?.takeIf { !it.mine }?.let { "${it.username} is playing here" }
-                TargetRow(Icons.Rounded.Speaker, d.name, busy ?: listOf(d.manufacturer, d.model).filter { it.isNotBlank() }.joinToString(" "), remote == d.name) {
+                TargetRow(speakerIcon(d.icon), d.name, busy ?: listOf(d.manufacturer, d.model).filter { it.isNotBlank() }.joinToString(" "), current?.id == d.id) {
                     Casting.playOn(d); onDismiss()
                 }
             }
-            Note("Receivers and speakers on your network (UPnP/DLNA), like a Denon or Marantz. Tidepool plays to them, so the music keeps going when your phone sleeps or leaves.")
-
-            Header("Google Cast")
-            if (routes.isEmpty()) Note("No Chromecasts found on this Wi-Fi.")
             routes.forEach { r ->
-                TargetRow(Icons.Rounded.SpeakerGroup, r.name, r.description?.toString(), r.isSelected) {
+                val sub = listOfNotNull("Google Cast", r.description?.toString()?.takeIf { it.isNotBlank() }).joinToString(" · ")
+                TargetRow(Icons.Rounded.CastConnected, r.name, sub, r.isSelected) {
                     router.selectRoute(r); onDismiss()
                 }
             }
-            Note("AirPlay only works from Apple devices. Most AirPlay receivers, Denon included, also show up under Speakers.")
+            if (speakers.isEmpty() && routes.isEmpty()) {
+                Note(speakerError ?: if (scanning) "Looking for speakers…" else "No speakers found. Make sure they're switched on and on the same network as Tidepool.")
+            }
         }
     }
-}
-
-@Composable
-private fun Header(text: String) {
-    Text(text.uppercase(), color = Pool.ink3, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp))
 }
 
 @Composable

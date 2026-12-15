@@ -80,6 +80,54 @@ export function ssdpSearch(timeoutMs = 3000, target?: string): Promise<string[]>
   });
 }
 
+/**
+ * Unicast M-SEARCH to every address in some /24 networks ("10.0.10."). Multicast doesn't leave a
+ * container on Docker's default bridge network, but unicast UDP does (and the answers come back),
+ * so this finds receivers without host networking.
+ */
+export function ssdpSweep(prefixes: string[], timeoutMs = 3000): Promise<string[]> {
+  return new Promise((resolve) => {
+    const found = new Set<string>();
+    let sock: dgram.Socket;
+    try {
+      sock = dgram.createSocket({ type: 'udp4' });
+    } catch {
+      resolve([]);
+      return;
+    }
+    const done = () => {
+      try {
+        sock.close();
+      } catch {
+        /* already closed */
+      }
+      resolve([...found]);
+    };
+    sock.on('message', (buf) => {
+      const m = /^location:\s*(\S+)/im.exec(buf.toString('utf8'));
+      if (m?.[1] && /^https?:\/\//i.test(m[1])) found.add(m[1]);
+    });
+    sock.on('error', done);
+    sock.bind(0, async () => {
+      const targets = prefixes.flatMap((p) => Array.from({ length: 254 }, (_, i) => `${p}${i + 1}`));
+      for (let i = 0; i < targets.length; i++) {
+        const host = targets[i]!;
+        const msg = Buffer.from(
+          ['M-SEARCH * HTTP/1.1', `HOST: ${host}:1900`, 'MAN: "ssdp:discover"', 'MX: 1', `ST: ${RENDERER}`, 'USER-AGENT: Tidepool UPnP/1.1', '', ''].join('\r\n'),
+        );
+        try {
+          sock.send(msg, 1900, host, () => {});
+        } catch {
+          /* no route */
+        }
+        // Gentle on the network: a few packets per millisecond at most.
+        if (i % 32 === 31) await new Promise((r) => setTimeout(r, 15));
+      }
+      setTimeout(done, timeoutMs);
+    });
+  });
+}
+
 /** Where renderers usually publish their description, for adding one by address ("10.0.10.20" or "10.0.10.20:8080"). */
 export function candidateLocations(input: string): string[] {
   const m = /^([^:[\]]+|\[[^\]]+\]):(\d{1,5})$/.exec(input);

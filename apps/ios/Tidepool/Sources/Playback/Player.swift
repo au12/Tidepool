@@ -48,6 +48,9 @@ struct PendingReplace: Identifiable {
     func seek(to seconds: Double)
     /// Stop on the device and let go of it.
     func end()
+    /// The device's own volume, 0 to 1, or nil when it has none (or hasn't said yet).
+    var deviceVolume: Double? { get }
+    func setDeviceVolume(_ level: Double)
 }
 
 /// Playback engine. AVQueuePlayer always holds the current song and the next one, so songs
@@ -76,13 +79,26 @@ final class Player {
     private(set) var autoplayIDs: Set<UUID> = []
     /// Waiting for "Replace your queue?" (iPhone only; see `warnsBeforeReplacing`).
     private(set) var pendingReplace: PendingReplace?
-    /// The app's own volume, 0 to 1 (the Mac's volume slider). The iPhone uses its buttons and leaves this at 1.
-    var volume: Double = UserDefaults.standard.object(forKey: "player.volume") as? Double ?? 1 {
+    /// The volume people see, 0 to 1: the app's own (the Mac's volume slider), or while the music
+    /// plays on a speaker, the speaker's. The iPhone's buttons drive the speaker through `CastVolumeButtons`.
+    var volume: Double {
+        get { remote != nil ? (remoteVolume ?? localVolume) : localVolume }
+        set {
+            let v = min(1, max(0, newValue))
+            if remote != nil, remoteVolume != nil { setRemoteVolume(v) } else { localVolume = v }
+        }
+    }
+    /// This device's own volume, which comes back when casting ends. The iPhone leaves it at 1.
+    private(set) var localVolume: Double = UserDefaults.standard.object(forKey: "player.volume") as? Double ?? 1 {
         didSet {
-            UserDefaults.standard.set(volume, forKey: "player.volume")
+            UserDefaults.standard.set(localVolume, forKey: "player.volume")
             applyReplayGain()
         }
     }
+    /// The volume of the speaker the music plays on, 0 to 1 (nil: it has none, or nothing is casting).
+    private(set) var remoteVolume: Double?
+    /// Called when casting starts or ends, or the speaker's volume changes by itself (the iPhone's buttons follow it).
+    @ObservationIgnored var onRemoteVolume: ((Double?) -> Void)?
 
     @ObservationIgnored private let player = AVQueuePlayer()
     @ObservationIgnored private var unshuffled: [QueueEntry]?
@@ -263,6 +279,7 @@ final class Player {
     func stop(clearQueue: Bool) {
         if let r = remote {
             remote = nil
+            castEnded()
             r.end()
             isPlaying = false
         }
@@ -627,6 +644,8 @@ final class Player {
         let at = currentTime
         hideLocal()
         remote = target
+        remoteVolume = target.deviceVolume
+        onRemoteVolume?(remoteVolume)
         guard hasQueue else { return }
         target.load(queue: queue.map(\.song), index: currentIndex, position: at)
         isPlaying = true
@@ -638,6 +657,8 @@ final class Player {
         if let old = remote, old !== target { old.end() }
         hideLocal()
         remote = target
+        remoteVolume = target.deviceVolume
+        onRemoteVolume?(remoteVolume)
         NowPlaying.shared.update()
     }
 
@@ -652,15 +673,35 @@ final class Player {
     func endCast(resume: Bool) {
         guard let r = remote else { return }
         remote = nil
+        castEnded()
         r.end()
         isPlaying = false
         if hasQueue { load(index: currentIndex, autoplay: resume, startTime: currentTime) }
+    }
+
+    /// Stop the music on the speaker (it may switch off) and keep it here, paused.
+    func stopCasting() {
+        endCast(resume: false)
+    }
+
+    private func castEnded() {
+        remoteVolume = nil
+        onRemoteVolume?(nil)
+    }
+
+    /// Set the speaker's volume (0 to 1) while casting.
+    func setRemoteVolume(_ v: Double) {
+        guard let r = remote else { return }
+        let level = min(1, max(0, v))
+        remoteVolume = level
+        r.setDeviceVolume(level)
     }
 
     /// The remote stopped being ours (someone else took the speaker, or the session ended there).
     func remoteLost(_ target: any RemotePlayback, message: String?) {
         guard remote === target else { return }
         remote = nil
+        castEnded()
         isPlaying = false
         if let message { Toast.show(message) }
         NowPlaying.shared.update()
@@ -668,8 +709,12 @@ final class Player {
     }
 
     /// The remote reports what it is doing. `songId` finds the song in the queue.
-    func remoteUpdate(_ target: any RemotePlayback, songId: String?, position: Double, duration: Double?, playing: Bool) {
+    func remoteUpdate(_ target: any RemotePlayback, songId: String?, position: Double, duration: Double?, playing: Bool, volume: Double? = nil) {
         guard remote === target else { return }
+        if let volume, abs(volume - (remoteVolume ?? -1)) > 0.001 {
+            remoteVolume = volume
+            onRemoteVolume?(volume)
+        }
         if let songId, current?.id != songId {
             // Prefer the next copy of the song after the current one (queues can repeat songs).
             let after = queue.indices.dropFirst(currentIndex).first { queue[$0].song.id == songId }
@@ -745,7 +790,7 @@ final class Player {
     func applyReplayGain() {
         guard let song = current else { return }
         let mode = AppSettings.shared.replayGain
-        let level = Float(min(1, max(0, volume)))
+        let level = Float(min(1, max(0, localVolume)))
         guard mode != .off, let rg = song.replayGain else { player.volume = level; return }
         let gain = (mode == .album ? (rg.albumGain ?? rg.trackGain) : (rg.trackGain ?? rg.albumGain)) ?? 0
         let peak = (mode == .album ? (rg.albumPeak ?? rg.trackPeak) : (rg.trackPeak ?? rg.albumPeak)) ?? 0

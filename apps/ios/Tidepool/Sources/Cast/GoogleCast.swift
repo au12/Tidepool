@@ -18,7 +18,8 @@ final class GoogleCastHub: NSObject, GCKSessionManagerListener, GCKDiscoveryMana
         let criteria = GCKDiscoveryCriteria(applicationID: kGCKDefaultMediaReceiverApplicationID)
         let options = GCKCastOptions(discoveryCriteria: criteria)
         options.startDiscoveryAfterFirstTapOnCastButton = false
-        options.physicalVolumeButtonsWillControlDeviceVolume = true
+        // Tidepool's own CastVolumeButtons handle the buttons for every kind of speaker (and in the background).
+        options.physicalVolumeButtonsWillControlDeviceVolume = false
         GCKCastContext.setSharedInstanceWith(options)
         let hub = GoogleCastHub.shared
         GCKCastContext.sharedInstance().sessionManager.add(hub)
@@ -110,8 +111,8 @@ final class GoogleCastPlayback: NSObject, RemotePlayback, GCKRemoteMediaClientLi
 
     private var client: GCKRemoteMediaClient? { session.remoteMediaClient }
 
-    var volume: Float { session.currentDeviceVolume }
-    func setVolume(_ v: Float) { session.setDeviceVolume(v) }
+    var deviceVolume: Double? { Double(session.currentDeviceVolume) }
+    func setDeviceVolume(_ level: Double) { session.setDeviceVolume(Float(level)) }
 
     private func castKey() async -> CastKey? {
         if let key { return key }
@@ -237,7 +238,9 @@ final class GoogleCastPlayback: NSObject, RemotePlayback, GCKRemoteMediaClientLi
         }
         let playing = st.playerState == .playing || st.playerState == .buffering || st.playerState == .loading
         let duration = info?.streamDuration ?? 0
-        Player.shared.remoteUpdate(self, songId: songId, position: client.approximateStreamPosition(), duration: duration > 0 && duration.isFinite ? duration : nil, playing: playing)
+        let pos = client.approximateStreamPosition()
+        let dur: Double? = duration > 0 && duration.isFinite ? duration : nil
+        Player.shared.remoteUpdate(self, songId: songId, position: pos, duration: dur, playing: playing, volume: Double(session.currentDeviceVolume))
     }
 
     nonisolated func remoteMediaClient(_ client: GCKRemoteMediaClient, didUpdate mediaStatus: GCKMediaStatus?) {

@@ -36,12 +36,18 @@ struct NowPlayingView: View {
                     info(song)
                 }
                 controls
+                if player.remote != nil {
+                    CastCard(onDark: true)
+                        .padding(.top, 14)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
                 bottomBar(song)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 8)
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: panel)
+        .animation(.easeInOut(duration: 0.25), value: player.remote == nil)
         .sheet(isPresented: $showQuality) {
             if let song { QualitySheet(song: song).presentationDetents([.medium]) }
         }
@@ -121,7 +127,6 @@ struct NowPlayingView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Audio quality details")
-                CastLine()
             }
             Spacer()
             if let s = song, !s.isPreview, !s.isRadio {

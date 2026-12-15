@@ -6,6 +6,7 @@ import { initSecretKey } from '../src/lib/crypto.js';
 import { makeCastKey, verifyCastKey } from '../src/cast/service.js';
 import { candidateLocations, describe as describeRenderer, didl, hms, parseHms, plays, soap, AVT } from '../src/cast/upnp.js';
 import { parseXml, find } from '../src/cast/xml.js';
+import { iscpPacket, isNetworkInput, powerKind, readPower, setPower } from '../src/cast/power.js';
 // @ts-expect-error plain JS dev mock
 import { startRenderer } from '../../dev/mock/renderer.mjs';
 
@@ -80,5 +81,49 @@ describe('a Denon-like renderer', () => {
   it('reports UPnP errors with their code', async () => {
     const url = `http://localhost:${port}/upnp/control/AVTransport`;
     await expect(soap(url, AVT, 'SetAVTransportURI', { InstanceID: 0, CurrentURI: 'http://x/y.flac', CurrentURIMetaData: '' })).rejects.toMatchObject({ code: 714 });
+  });
+});
+
+describe('receiver power', () => {
+  let r: { close: () => void; state: { power: string; input: string; powerLog: string[] } };
+  const port = 20010 + Math.floor(Math.random() * 500);
+  beforeAll(() => {
+    r = startRenderer({ port, name: 'Power Room', speed: 1 });
+  });
+  afterAll(() => r.close());
+
+  it('knows which makers it can switch off', () => {
+    expect(powerKind('Denon', '*AVR-X3800H')).toBe('denon');
+    expect(powerKind('Marantz', 'SR6015')).toBe('denon');
+    expect(powerKind('Yamaha Corporation', 'RX-V6A')).toBe('yamaha');
+    expect(powerKind('ONKYO', 'TX-NR6100')).toBe('onkyo');
+    expect(powerKind('Sonos, Inc.', 'Five')).toBeNull();
+  });
+
+  it('only counts the network inputs as Tidepool still playing', () => {
+    expect(isNetworkInput('denon', 'NET')).toBe(true);
+    expect(isNetworkInput('denon', 'TV')).toBe(false);
+    expect(isNetworkInput('denon', null)).toBe(true);
+    expect(isNetworkInput('yamaha', 'server')).toBe(true);
+    expect(isNetworkInput('onkyo', '2B')).toBe(true);
+    expect(isNetworkInput('onkyo', '12')).toBe(false);
+  });
+
+  it('reads and switches a Denon over its HTTP control', async () => {
+    const t = { host: '127.0.0.1', kind: 'denon' as const, ports: [port] };
+    expect(await readPower(t)).toEqual({ on: false, input: 'TV' });
+    expect(await setPower(t, true)).toBe(true);
+    expect((await readPower(t))?.on).toBe(true);
+    expect(await setPower(t, false)).toBe(true);
+    expect(r.state.powerLog).toEqual(['PWON', 'PWSTANDBY']);
+    expect(r.state.power).toBe('STANDBY');
+  });
+
+  it('builds eISCP packets for Onkyo and Pioneer', () => {
+    const p = iscpPacket('PWR00');
+    expect(p.subarray(0, 4).toString()).toBe('ISCP');
+    expect(p.readUInt32BE(4)).toBe(16);
+    expect(p.readUInt32BE(8)).toBe(8);
+    expect(p.subarray(16).toString()).toBe('!1PWR00\r');
   });
 });

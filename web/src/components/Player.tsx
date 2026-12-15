@@ -30,7 +30,7 @@ import { GetButton } from './GetButton';
 import { PlaylistPicker, SongMenu } from './Songs';
 import { IconButton, Sheet } from './ui';
 import { Grip, useReorder } from './Reorder';
-import { CastButton, CastSheet, useCastLine } from './CastPicker';
+import { CastButton, CastSheet, NowCasting, useCastLine } from './CastPicker';
 import { duration } from '../lib/format';
 import { sampleImage, tame } from '../lib/color';
 import { albumHref, artistHref, qualityLabel, useLyrics, useNdAlbum, useStar } from '../lib/subsonic';
@@ -613,6 +613,7 @@ export function FullPlayer() {
   const [menu, setMenu] = useState(false);
   const [castOpen, setCastOpen] = useState(false);
   const castLine = useCastLine();
+  const castTarget = usePlayer((s) => s.castTarget);
   const q = qualityLabel(t);
   const radioNow = useRadioNow(t);
 
@@ -721,6 +722,11 @@ export function FullPlayer() {
                 </IconButton>
                 <RepeatButton className="text-white! hover:bg-white/10! [&[aria-pressed=false]]:opacity-60" />
               </div>
+              {castTarget && (
+                <div className="mt-4">
+                  <NowCasting tone="white" />
+                </div>
+              )}
               <div className="mt-5 flex items-center justify-around text-xs font-bold text-white/80">
                 <BottomTab icon={<MessageSquareQuote className="h-5 w-5" />} label="Lyrics" on={view === 'lyrics'} onClick={() => pick('lyrics')} />
                 <BottomTab icon={<Moon className="h-5 w-5" />} label="Sleep" on={sleeping} onClick={() => setSleep(true)} />

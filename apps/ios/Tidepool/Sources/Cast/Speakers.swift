@@ -13,6 +13,23 @@ struct CastDevice: Codable, Identifiable, Hashable, Sendable {
     var canNext: Bool
     var hasVolume: Bool
     var busy: Busy?
+    /// receiver, tv or speaker (older servers don't say).
+    var icon: String?
+    var canPowerOff: Bool?
+    /// never, woken or always: what happens to the receiver when casting stops.
+    var powerOff: String?
+
+    /// SF Symbol for the Play on lists.
+    var symbol: String {
+        switch icon {
+        case "receiver": return "hifireceiver"
+        case "tv": return "tv"
+        default: return "hifispeaker"
+        }
+    }
+
+    /// The receiver will switch to standby when casting stops.
+    var switchesOff: Bool { canPowerOff == true && powerOff != "never" }
 }
 
 struct CastState: Codable, Sendable {
@@ -34,6 +51,7 @@ private struct StateEnvelope: Decodable { var state: CastState? }
 private struct PlayBody: Encodable { var queue: [String]; var index: Int; var position: Double? }
 private struct QueueBody: Encodable { var queue: [String]; var index: Int }
 private struct ControlBody: Encodable { var action: String; var value: Double? }
+private struct ScanBody: Encodable {}
 
 /// Plays the queue on a speaker through `/api/cast/devices/:id`. Tidepool fetches the music,
 /// handles gapless hand-offs, waking the receiver from standby, and scrobbling.
@@ -42,6 +60,7 @@ final class SpeakerPlayback: RemotePlayback {
     let device: CastDevice
     var name: String { device.name }
     private(set) var volume: Int?
+    private var volumeSend: Task<Void, Never>?
     private var sent: [String] = []
     private var poll: Task<Void, Never>?
     private var quietUntil = Date.distantPast
@@ -119,9 +138,23 @@ final class SpeakerPlayback: RemotePlayback {
     func pause() { send("pause") }
     func seek(to seconds: Double) { send("seek", seconds) }
 
-    func setVolume(_ v: Int) {
+    var deviceVolume: Double? { device.hasVolume ? volume.map { Double($0) / 100 } : nil }
+
+    /// Buttons and sliders send many steps: send the newest one, a few times a second at most.
+    func setDeviceVolume(_ level: Double) {
+        guard device.hasVolume else { return }
+        let v = Int((min(1, max(0, level)) * 100).rounded())
         volume = v
-        send("volume", Double(v))
+        guard volumeSend == nil else { return }
+        volumeSend = Task { [weak self] in
+            var last = -1
+            while let self, let want = self.volume, want != last, !Task.isCancelled {
+                last = want
+                await self.control("volume", Double(want))
+                try? await Task.sleep(for: .milliseconds(120))
+            }
+            self?.volumeSend = nil
+        }
     }
 
     func end() {
@@ -167,13 +200,15 @@ final class SpeakerPlayback: RemotePlayback {
             stopPolling()
             return
         }
-        volume = st.volume
+        // Don't let an older answer undo a volume change that is still on its way.
+        if volumeSend == nil { volume = st.volume }
         if st.state == "error", let e = st.error { Toast.show(e) }
         let playing = st.state == "playing" || st.state == "loading"
         // Run the clock forward from the server's snapshot.
         var pos = st.position
         if st.state == "playing" { pos += max(0, Date().timeIntervalSince1970 * 1000 - st.at) / 1000 }
-        Player.shared.remoteUpdate(self, songId: st.songId, position: pos, duration: st.duration > 0 ? st.duration : nil, playing: playing)
+        let level: Double? = volumeSend == nil ? st.volume.map { Double($0) / 100 } : nil
+        Player.shared.remoteUpdate(self, songId: st.songId, position: pos, duration: st.duration > 0 ? st.duration : nil, playing: playing, volume: level)
         if st.state == "ended" || st.state == "stopped" { Player.shared.remoteUpdate(self, songId: nil, position: pos, duration: nil, playing: false) }
     }
 }
@@ -186,6 +221,8 @@ final class CastHub {
     private(set) var loading = false
     private(set) var error: String?
 
+    private(set) var scanning = false
+
     func refresh() async {
         loading = true
         defer { loading = false }
@@ -194,6 +231,17 @@ final class CastHub {
             error = nil
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    /// Ask Tidepool to look for speakers now (a few seconds). New ones show up for everyone.
+    func scan() async {
+        guard !scanning else { return }
+        scanning = true
+        defer { scanning = false }
+        if let list = try? await AppSession.shared.api.send([CastDevice].self, "/api/cast/scan", method: "POST", body: ScanBody()) {
+            speakers = list
+            error = nil
         }
     }
 
