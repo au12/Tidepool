@@ -23,6 +23,12 @@ struct TidepoolCommands: Commands {
             .keyboardShortcut("f")
         }
 
+        CommandGroup(before: .windowList) {
+            Button("Mini Player") { MiniPlayerController.shared.toggle() }
+                .keyboardShortcut("m", modifiers: [.command, .option])
+            Divider()
+        }
+
         CommandMenu("Controls") {
             ControlsMenu()
         }

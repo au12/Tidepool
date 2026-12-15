@@ -39,7 +39,7 @@ enum ScreenshotMode {
         }
     }
 
-    /// `home`, `search:<text>`, `albums`, `artists`, `songs`, `favorites`, `playlists`, `player`, `inspector`,
+    /// `home`, `search:<text>`, `albums`, `artists`, `songs`, `favorites`, `playlists`, `player`, `inspector`, `mini`,
     /// `album:<id>`, `artist:<id>`, `playlist:<id>`; `info:<album id>` (Get Info for its first song),
     /// `infomany:<album id>` (for all its songs), `replace:<album id>` (Find and Replace).
     static func open(_ route: String) {
@@ -57,6 +57,13 @@ enum ScreenshotMode {
         case "album": nav.selection = .albums; nav.open(.album(arg))
         case "artist": nav.selection = .artists; nav.open(.artist(arg))
         case "player": nav.selection = .songs; Player.shared.shuffleAll()
+        case "mini":
+            nav.selection = .songs
+            Player.shared.shuffleAll()
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                MiniPlayerController.shared.show()
+            }
         case "inspector": nav.selection = .songs; nav.showQueue = true; nav.inspectorTab = .info; Player.shared.shuffleAll()
         case "info", "infomany", "replace":
             nav.selection = .albums

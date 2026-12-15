@@ -34,6 +34,11 @@ Downloading a lot of songs as MP3 (or any converted format) no longer overwhelms
 - **Track inspector.** The right-hand panel switches between Up Next and Info: the selected song's (or the playing song's) artwork, album artist, composer, genre, year, plays, dates added and last played, quality, size, BPM, comment and ReplayGain, with a Get Info button to edit. Select several songs for their total time and size. ⌥⌘I or the ⓘ toolbar button.
 - Long song lists stay quick to click around in: their sorted order is worked out once, not on every click.
 
+### Added (Mac controls)
+- **Mini player.** A small floating window with the artwork, song, Previous / Play / Next, a heart and progress. It opens by itself when you minimize the main window and closes when you bring the window back (Settings → Controls), and Window → Mini Player (⌥⌘M) opens it any time. Click the artwork to bring Tidepool back.
+- **Tidepool in the menu bar**: the same controls from the menu bar, plus Open Tidepool and Mini Player. Turn it off in Settings → Controls.
+- **Keyboard shortcuts that work in any app**: Play / Pause (⌃⌥⌘P), Next (⌃⌥⌘→), Previous (⌃⌥⌘←), Favorite the song playing (⌃⌥⌘L) and the mini player (⌃⌥⌘M), plus Volume Up / Down and Show Tidepool to set yourself. Change or clear any of them in Settings → Controls; a warning shows if another app already uses one.
+
 ## v3.2.0 — 2026-12-15
 
 The iPhone and Android apps now look and work like Tidepool in a phone's browser, with the web's Discover page, and picking several songs is a press and hold everywhere.

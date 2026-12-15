@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import SwiftUI
 
 /// Tidepool ▸ Settings… (⌘,)
@@ -6,6 +7,7 @@ struct SettingsView: View {
         TabView {
             AccountSettings().tabItem { Label("Account", systemImage: "person.crop.circle") }
             PlaybackSettings().tabItem { Label("Playback", systemImage: "play.circle") }
+            ControlsSettings().tabItem { Label("Controls", systemImage: "keyboard") }
             StorageSettings().tabItem { Label("Storage", systemImage: "internaldrive") }
         }
         .frame(width: 480)
@@ -61,6 +63,93 @@ private struct PlaybackSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// The menu bar, the mini player and keyboard shortcuts that work in any app.
+private struct ControlsSettings: View {
+    @AppStorage("mac.menuBar") private var menuBar = true
+    @AppStorage(MiniPlayerController.showOnMinimizeKey) private var miniOnMinimize = true
+    @State private var hotKeys = GlobalHotKeys.shared
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Show Tidepool in the menu bar", isOn: $menuBar)
+                Toggle("Show the mini player when the window is minimized", isOn: $miniOnMinimize)
+            } footer: {
+                Text("The mini player is also in Window → Mini Player (⌥⌘M).").font(.callout).foregroundStyle(.secondary)
+            }
+            Section {
+                ForEach(GlobalHotKeys.Action.allCases) { a in
+                    LabeledContent(a.title) { ShortcutRecorder(action: a) }
+                }
+            } header: {
+                Text("Keyboard shortcuts in any app")
+            } footer: {
+                HStack(alignment: .top) {
+                    Text("Click a shortcut, then press the new keys (use ⌘, ⌥ or ⌃). Delete clears it, Esc keeps it.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Use Standard Shortcuts") { hotKeys.resetAll() }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// A button showing a shortcut; click it and press keys to change it.
+private struct ShortcutRecorder: View {
+    let action: GlobalHotKeys.Action
+    @State private var hotKeys = GlobalHotKeys.shared
+    @State private var recording = false
+    @State private var monitor: Any?
+
+    var body: some View {
+        let current = hotKeys.shortcut(for: action)
+        HStack(spacing: 6) {
+            if let current, !recording, !hotKeys.isActive(action) {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                    .help("Another app is already using \(current.display)")
+            }
+            Button {
+                recording ? stop() : start()
+            } label: {
+                Text(recording ? "Press keys…" : (current?.display ?? "None"))
+                    .monospaced()
+                    .frame(minWidth: 90)
+            }
+        }
+        .onDisappear { stop() }
+    }
+
+    private func start() {
+        recording = true
+        hotKeys.pause()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            switch Int(event.keyCode) {
+            case kVK_Escape: stop()
+            case kVK_Delete, kVK_ForwardDelete:
+                hotKeys.set(nil, for: action)
+                stop()
+            default:
+                if let s = GlobalHotKeys.Shortcut(event: event) {
+                    hotKeys.set(s, for: action)
+                    stop()
+                } else {
+                    NSSound.beep()
+                }
+            }
+            return nil
+        }
+    }
+
+    private func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        if recording { hotKeys.resume() }
+        recording = false
     }
 }
 
