@@ -151,7 +151,7 @@ private fun MainScaffold() {
                 }
             },
         ) { padding ->
-            NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding)) {
+            NavHost(nav, startDestination = "home", modifier = Modifier.padding(bottom = padding.calculateBottomPadding())) {
                 composable("home") { HomeScreen() }
                 composable("search") { SearchScreen() }
                 composable("library") { LibraryScreen() }

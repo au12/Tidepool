@@ -239,7 +239,7 @@ private fun looksLikeLink(s: String): Boolean {
 }
 
 /** Search, like the web's: one box for your library and all of Tidal, "Paste link", and moods and genres while it's empty. */
-@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen() {
     val app = TidepoolApp.instance
@@ -326,9 +326,9 @@ fun SearchScreen() {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (sel.on) 150.dp else 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
             item { TidepoolBar() }
             item { PageTitle("Search") }
-            stickyHeader {
+            item {
                 Row(
-                    Modifier.fillMaxWidth().background(Pool.bg.copy(alpha = 0.92f)).padding(horizontal = 12.dp, vertical = 6.dp)
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                         .clip(RoundedCornerShape(18.dp)).background(Pool.surface).border(1.dp, Pool.lineStrong, RoundedCornerShape(18.dp))
                         .height(56.dp).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,

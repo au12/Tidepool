@@ -240,7 +240,7 @@ fun PlaylistScreen(playlistId: String) {
             }
             LazyColumn(contentPadding = PaddingValues(bottom = if (sel.on) 150.dp else 30.dp)) {
                 item {
-                    val meta = p?.let { pl -> listOfNotNull(pl.owner?.let { "By $it" }, "${pl.songCount ?: songs.size} songs", pl.duration?.let { formatLong(it) }).joinToString(" · ") }
+                    val meta = p?.let { pl -> listOfNotNull(pl.owner?.takeIf { !it.equals(me?.username, ignoreCase = true) }?.let { "By $it" }, "${pl.songCount ?: songs.size} songs", pl.duration?.let { formatLong(it) }).joinToString(" · ") }
                     WebDetailHeader(art, if (p?.isSmart == true) "Smart playlist" else "Playlist", p?.name ?: "", meta = meta,
                         lockChip = if (p?.public == false) "Private" else null) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
