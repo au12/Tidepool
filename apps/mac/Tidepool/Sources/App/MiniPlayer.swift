@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 
 /// The mini player: a small floating window with what's playing and the controls. It opens by itself
