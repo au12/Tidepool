@@ -126,7 +126,7 @@ fun LibraryScreen() {
                 if (!newest.value.isNullOrEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                     Box(Modifier.padding(top = 16.dp)) { ShelfHeader("Recently added") { Nav.albumList("newest", "Recently added") } }
                 }
-                itemsIndexed(newest.value.orEmpty(), key = { _, a -> a.id }) { i, a ->
+                androidx.compose.foundation.lazy.grid.itemsIndexed(newest.value.orEmpty(), key = { _, a -> a.id }) { i, a ->
                     Box(Modifier.padding(start = if (i % 2 == 0) 16.dp else 0.dp, end = if (i % 2 == 1) 16.dp else 0.dp)) { AlbumCard(a, width = null) }
                 }
             }
