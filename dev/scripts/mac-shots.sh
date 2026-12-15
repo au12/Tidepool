@@ -36,5 +36,6 @@ for spec in "$@"; do
     screencapture -x "$out/mac-$name.png" || true
   fi
   echo "shot $name"
+  grep -h "TPShot\|Fatal\|error" "$out/mac-$name.log" | tail -8 || true
 done
 pkill -x Tidepool 2>/dev/null || true
