@@ -15,7 +15,7 @@ import kotlinx.serialization.serializer
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
-/** Home and away: use the home address when it answers (and we're not on mobile data). */
+/** Home and away: use the home address when it answers (and we're not on mobile data; a VPN on Wi-Fi is fine). */
 class AddressPicker(private val app: TidepoolApp) {
     private val probe = Api.client.newBuilder().connectTimeout(2500, TimeUnit.MILLISECONDS).readTimeout(2500, TimeUnit.MILLISECONDS).build()
     @Volatile private var choosing = false
@@ -32,7 +32,7 @@ class AddressPicker(private val app: TidepoolApp) {
         try {
             val me = app.prefs.me.value
             val candidates = buildList {
-                me?.addresses?.home?.let { Api.normalize(it) }?.takeIf { !app.network.metered.value }?.let { add(it) }
+                me?.addresses?.home?.let { Api.normalize(it) }?.takeIf { !app.network.cellular.value }?.let { add(it) }
                 add(server)
                 me?.addresses?.away?.let { Api.normalize(it) }?.takeIf { it != server }?.let { add(it) }
             }

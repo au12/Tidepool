@@ -84,6 +84,8 @@ export const MIME: Record<string, string> = {
 const NATIVE = new Set(['flac', 'mp3', 'm4a', 'mp4', 'aac', 'alac', 'wav']);
 
 const KEY_TTL_MS = 24 * 3600_000;
+/** How long POST /play waits for the speaker before answering "loading". */
+const PLAY_ANSWER_MS = 6000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /* ------------------------------------------------------------------ cast keys */
@@ -446,36 +448,24 @@ export class CastService {
   }
 
   /**
-   * The address speakers use to reach Tidepool. The admin setting wins; otherwise a local
-   * interface on the speaker's own subnet (host or br0 networking), then the address the
-   * person is using if it is a private one, then the public URL.
+   * The address speakers use to reach Tidepool. The admin setting wins; otherwise see
+   * `pickCastBase` (a local interface on the speaker's subnet, the phone's address when it is on
+   * the speaker's network, the home address, then the public URL).
    */
   baseUrl(opts: { speakerHost?: string; requestOrigin?: string } = {}): string {
-    const set = this.ctx.settings.get('castBaseUrl').replace(/\/+$/, '');
-    if (set) return set;
-    if (opts.speakerHost) {
-      const ip = parseIp(opts.speakerHost);
-      if (ip?.family === 4) {
-        const prefix = opts.speakerHost.split('.').slice(0, 3).join('.') + '.';
-        for (const list of Object.values(networkInterfaces())) {
-          for (const n of list ?? []) {
-            if (n.family === 'IPv4' && !n.internal && n.address.startsWith(prefix)) return `http://${n.address}:${this.ctx.cfg.port}`;
-          }
-        }
-      }
+    const interfaces: string[] = [];
+    for (const list of Object.values(networkInterfaces())) {
+      for (const n of list ?? []) if (n.family === 'IPv4' && !n.internal) interfaces.push(n.address);
     }
-    if (opts.requestOrigin) {
-      try {
-        const u = new URL(opts.requestOrigin);
-        const ip = parseIp(u.hostname);
-        if (ip && isPrivate(u.hostname)) return u.origin;
-      } catch {
-        /* ignore */
-      }
-    }
-    const pub = this.ctx.settings.get('publicUrl').replace(/\/+$/, '');
-    if (pub) return pub;
-    return opts.requestOrigin ?? `http://localhost:${this.ctx.cfg.port}`;
+    return pickCastBase({
+      castBaseUrl: this.ctx.settings.get('castBaseUrl'),
+      homeUrl: this.ctx.settings.get('homeUrl'),
+      publicUrl: this.ctx.settings.get('publicUrl'),
+      port: this.ctx.cfg.port,
+      interfaces,
+      speakerHost: opts.speakerHost,
+      requestOrigin: opts.requestOrigin,
+    });
   }
 
   songUrl(base: string, key: string, songId: string, mode: 'original' | 'mp3', suffix?: string): string {
@@ -512,6 +502,25 @@ export class CastService {
     const s = fresh ? new UpnpSession(this.ctx, this, r, user, creds, base) : old!;
     this.sessions.set(id, s);
     s.base = base;
+    if (fresh) {
+      s.state = 'loading';
+      s.queue = body.queue.slice(0, 2000);
+      s.index = Math.max(0, Math.min(body.index, s.queue.length - 1));
+    }
+    this.ctx.log.info({ device: r.name, base, user: user.username }, 'cast: play');
+    const work = this.startOn(s, r, id, fresh, body).catch((err) => {
+      s.state = 'error';
+      s.error = `Couldn’t play on ${r.name}: ${(err as Error).message}`;
+      this.ctx.log.warn({ device: r.name, err: (err as Error).message }, 'cast: play failed');
+    });
+    // Waking a receiver from standby and its refused Plays can take half a minute: answer once it
+    // is playing or after a few seconds, and let the apps follow the rest through /state, so their
+    // requests don't time out (and give up) while the receiver is still starting.
+    await Promise.race([work, sleep(PLAY_ANSWER_MS)]);
+    return s.snapshot();
+  }
+
+  private async startOn(s: UpnpSession, r: DeviceRow, id: string, fresh: boolean, body: { queue: string[]; index: number; position?: number }): Promise<void> {
     if (fresh) s.wokeIt = await this.beforePlay(r);
     const queue = body.queue.slice(0, 2000);
     const index = Math.max(0, Math.min(body.index, body.queue.length - 1));
@@ -525,7 +534,6 @@ export class CastService {
         await s.start(queue, index, body.position ?? 0);
       }
     }
-    return s.snapshot();
   }
 
   private live(user: UserRow, id: string): UpnpSession {
@@ -579,6 +587,65 @@ export class CastService {
 
 function isPrivate(host: string): boolean {
   return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|169\.254\.)/.test(host) || /^(fc|fd)[0-9a-f]{2}:/i.test(host) || host === 'localhost';
+}
+
+/** First three parts of an IPv4 address ("10.0.10."), or null. */
+function subnet24(host: string | undefined): string | null {
+  if (!host || parseIp(host)?.family !== 4) return null;
+  return host.split('.').slice(0, 3).join('.') + '.';
+}
+
+function originOf(url: string | undefined): URL | null {
+  if (!url) return null;
+  try {
+    return new URL(/^https?:\/\//i.test(url) ? url : `http://${url}`);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where a speaker should fetch songs from. A receiver is on the home network and often can't do
+ * HTTPS, so the order is: the admin's "Address speakers use to reach Tidepool"; a container
+ * interface on the speaker's own /24 (host or br0 networking); the address the phone used, when
+ * it is on the speaker's /24; the home address set in Admin (what phones use at home, which also
+ * covers Docker's bridge network and a phone that came in over a VPN or the public URL); any
+ * other private address the phone used; the public URL.
+ *
+ * Without the home address step, a phone that reached Tidepool through the public URL or a VPN
+ * address (Android counts most VPNs as metered, so it skips the home address) handed the Denon
+ * links it couldn't open, while an iPhone on the LAN address worked.
+ */
+export function pickCastBase(o: {
+  castBaseUrl?: string;
+  homeUrl?: string;
+  publicUrl?: string;
+  port: number;
+  interfaces: string[];
+  speakerHost?: string;
+  requestOrigin?: string;
+}): string {
+  const trim = (u: string | undefined) => (u ?? '').trim().replace(/\/+$/, '');
+  const set = trim(o.castBaseUrl);
+  if (set) return set;
+  const net = subnet24(o.speakerHost);
+  if (net) {
+    const local = o.interfaces.find((a) => a.startsWith(net));
+    if (local) return `http://${local}:${o.port}`;
+  }
+  const req = originOf(o.requestOrigin);
+  const reqHost = req?.hostname.replace(/^\[|\]$/g, '');
+  const reqPrivate = !!req && !!reqHost && !!parseIp(reqHost) && isPrivate(reqHost);
+  if (req && reqPrivate && net && reqHost!.startsWith(net)) return req.origin;
+  // Only for speakers: Chromecasts manage HTTPS and the public URL fine.
+  if (o.speakerHost) {
+    const home = originOf(trim(o.homeUrl));
+    if (home) return home.origin;
+  }
+  if (req && reqPrivate) return req.origin;
+  const pub = trim(o.publicUrl);
+  if (pub) return pub;
+  return o.requestOrigin ?? `http://localhost:${o.port}`;
 }
 
 /* ------------------------------------------------------------------ one speaker, one queue */

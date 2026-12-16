@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **Casting to a receiver from Android.** Speakers fetch songs straight from Tidepool, and Tidepool used to give them the address the phone had used. An Android phone often reaches Tidepool through the public address (Android counts most VPNs as mobile data, so it skipped the home address), and a receiver like a Denon can't open that, so nothing played, while an iPhone on the home address worked. Speakers now get Tidepool's home address from Admin whenever the phone's own address isn't on the speaker's network, and the Android app tries the home address on any Wi-Fi, VPN or not, like the iPhone does.
+- **No more giving up while a receiver wakes.** Switching a receiver on from standby can take half a minute. Tidepool now answers the apps after a few seconds and keeps starting the receiver, and the apps follow along, instead of timing out and moving the music back to the phone while the receiver started anyway. If it really doesn't start, Android now says so.
+
 ## v3.3.0 — 2026-12-15
 
 The Mac app works like a proper music library app, in the spirit of iTunes and Swinsian: song tables with the columns you choose, a column browser, Get Info and tag editing for one song or many, find and replace, a duplicate finder, playlist export, a mini player, menu bar controls and shortcuts that work in any app. Also: downloads no longer overwhelm Navidrome, artists get their pictures from Tidal, speakers find themselves and receivers switch off when casting stops.

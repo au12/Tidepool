@@ -11,6 +11,11 @@ class NetworkMonitor(context: Context, private val onChange: () -> Unit = {}, pr
     private val cm = context.getSystemService(ConnectivityManager::class.java)
     val connected = MutableStateFlow(true)
     val metered = MutableStateFlow(false)
+    /**
+     * On mobile data only (no Wi-Fi or Ethernet underneath). Unlike `metered`, a VPN on home Wi-Fi
+     * doesn't count: Android calls most VPNs metered, which used to hide the home address.
+     */
+    val cellular = MutableStateFlow(false)
 
     init {
         update()
@@ -27,9 +32,12 @@ class NetworkMonitor(context: Context, private val onChange: () -> Unit = {}, pr
         val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
         connected.value = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         metered.value = cm.isActiveNetworkMetered
+        val wasCellular = cellular.value
+        cellular.value = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
         if (!was && connected.value) onReconnect()
         // Joined or left Wi-Fi: the home address may have started or stopped answering.
-        if (connected.value && (!was || wasMetered != metered.value)) onChange()
+        if (connected.value && (!was || wasMetered != metered.value || wasCellular != cellular.value)) onChange()
     }
 }
 

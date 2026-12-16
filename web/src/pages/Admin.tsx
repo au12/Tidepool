@@ -190,7 +190,7 @@ const GROUPS: { title: string; note?: string; fields: Field[] }[] = [
     title: 'Connections',
     fields: [
       { key: 'publicUrl', label: 'Public address', hint: 'The https address people open, e.g. https://tidepool.example.com. Needed for passkeys.' },
-      { key: 'homeUrl', label: 'Home address (optional)', hint: 'Tidepool’s address on your home network, e.g. http://10.0.10.14:8080. The apps use it when they’re at home and switch to the public address when they’re away.' },
+      { key: 'homeUrl', label: 'Home address (optional)', hint: 'Tidepool’s address on your home network, e.g. http://10.0.10.14:8080. The apps use it when they’re at home and switch to the public address when they’re away. Speakers and receivers use it too.' },
       { key: 'navidromeUrl', label: 'Navidrome address' },
       { key: 'navidromeServiceUser', label: 'Navidrome service user', hint: 'A Navidrome admin account that can see every library. Tidepool uses it to read the whole library and start scans. Otherwise the last Navidrome admin who signed in to Tidepool is used.' },
       { key: 'navidromeServicePassword', label: 'Service user password', type: 'secret' },
