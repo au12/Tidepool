@@ -10,6 +10,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
 import app.tidepool.android.TidepoolApp
+import app.tidepool.android.core.ApiException
 import app.tidepool.android.core.Toasts
 import app.tidepool.android.core.json
 import app.tidepool.android.playback.song
@@ -60,6 +61,8 @@ class SpeakerPlayer(
     private var poll: Job? = null
     private var missing = 0
     private var released = false
+    /** The last Play request got no answer in time; say so if the speaker never shows up playing. */
+    private var playUnanswered = false
 
     private val path = "/api/cast/devices/${java.net.URLEncoder.encode(device.id, "UTF-8")}"
 
@@ -139,7 +142,12 @@ class SpeakerPlayer(
             runCatching {
                 app.api.post<CastStateEnvelope>("$path/play", json.encodeToString(PlayBody(c.first, c.second, if (position > 1000) position / 1000.0 else null)))
             }.onSuccess { r -> r.state?.let { apply(it) } }
-                .onFailure { onLost("Couldn't play on ${device.name}: ${it.message}") }
+                .onFailure {
+                    // A slow answer (a receiver waking from standby) isn't a refusal: Tidepool keeps
+                    // starting it, so follow /state, which lets go if nothing turns up there.
+                    if (it is ApiException.Offline) playUnanswered = true
+                    else onLost("Couldn't play on ${device.name}: ${it.message}")
+                }
         }
         startPolling()
     }
@@ -302,8 +310,11 @@ class SpeakerPlayer(
                     val r = runCatching { app.api.get<CastStateEnvelope>("$path/state") }.getOrNull()
                     if (r != null) {
                         val st = r.state
-                        if (st == null) missing++ else { missing = 0; apply(st) }
-                        if (missing >= 3) { onLost(null); return@launch }
+                        if (st == null) missing++ else { missing = 0; playUnanswered = false; apply(st) }
+                        if (missing >= 3) {
+                            onLost(if (playUnanswered) "${device.name} didn't start. Check that it's on and on the same network as Tidepool." else null)
+                            return@launch
+                        }
                     }
                 }
                 delay(if (playWhenReady) 1000 else 3000)

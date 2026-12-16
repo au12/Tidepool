@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { initSecretKey } from '../src/lib/crypto.js';
-import { makeCastKey, verifyCastKey } from '../src/cast/service.js';
+import { makeCastKey, pickCastBase, verifyCastKey } from '../src/cast/service.js';
 import { candidateLocations, describe as describeRenderer, didl, hms, parseHms, plays, soap, AVT } from '../src/cast/upnp.js';
 import { parseXml, find } from '../src/cast/xml.js';
 import { iscpPacket, isNetworkInput, powerKind, readPower, setPower } from '../src/cast/power.js';
@@ -23,6 +23,32 @@ describe('cast keys', () => {
     expect(verifyCastKey(k.replace('u-adam', 'u-sarah'), now)).toBeNull();
     expect(verifyCastKey(`${k}x`, now)).toBeNull();
     expect(verifyCastKey('garbage', now)).toBeNull();
+  });
+});
+
+describe('the address speakers fetch songs from', () => {
+  const docker = { port: 8080, interfaces: ['172.17.0.5'], speakerHost: '10.0.10.30' };
+  it('uses the admin setting first', () => {
+    expect(pickCastBase({ ...docker, castBaseUrl: 'http://10.0.10.14:8080/', requestOrigin: 'https://tidepool.example.com' })).toBe('http://10.0.10.14:8080');
+  });
+  it('uses an interface on the speaker\'s network (host networking)', () => {
+    expect(pickCastBase({ ...docker, interfaces: ['172.17.0.5', '10.0.10.14'], requestOrigin: 'https://tidepool.example.com' })).toBe('http://10.0.10.14:8080');
+  });
+  it('uses the phone\'s address when it is on the speaker\'s network', () => {
+    expect(pickCastBase({ ...docker, homeUrl: 'http://tidepool.lan:8080', requestOrigin: 'http://10.0.10.14:8080' })).toBe('http://10.0.10.14:8080');
+  });
+  it('uses the home address when the phone came in through the public URL or a VPN', () => {
+    const o = { ...docker, homeUrl: 'http://10.0.10.14:8080', publicUrl: 'https://tidepool.example.com' };
+    expect(pickCastBase({ ...o, requestOrigin: 'https://tidepool.example.com' })).toBe('http://10.0.10.14:8080');
+    expect(pickCastBase({ ...o, requestOrigin: 'http://100.101.102.103:8080' })).toBe('http://10.0.10.14:8080');
+    expect(pickCastBase({ ...o, requestOrigin: 'http://192.168.50.2:8080' })).toBe('http://10.0.10.14:8080');
+  });
+  it('falls back to a private phone address, then the public URL', () => {
+    expect(pickCastBase({ ...docker, requestOrigin: 'http://192.168.50.2:8080', publicUrl: 'https://tidepool.example.com' })).toBe('http://192.168.50.2:8080');
+    expect(pickCastBase({ ...docker, requestOrigin: 'https://tidepool.example.com', publicUrl: 'https://tidepool.example.com' })).toBe('https://tidepool.example.com');
+  });
+  it('leaves Chromecasts (no speaker host) on the old order', () => {
+    expect(pickCastBase({ port: 8080, interfaces: [], homeUrl: 'http://10.0.10.14:8080', publicUrl: 'https://tidepool.example.com', requestOrigin: 'https://tidepool.example.com' })).toBe('https://tidepool.example.com');
   });
 });
 
