@@ -80,6 +80,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.10.2")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // AirPlay from Android (the sender comes from Lampan, MIT): X25519 / ChaCha20 for the RAOP handshake.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")

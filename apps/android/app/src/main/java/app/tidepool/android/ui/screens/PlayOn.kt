@@ -188,13 +188,23 @@ fun PlayOnSheet(onDismiss: () -> Unit) {
     val speakers by Casting.speakers.collectAsState()
     val speakerError by Casting.speakerError.collectAsState()
     val scanning by Casting.scanning.collectAsState()
+    val looking by Casting.looking.collectAsState()
+    val phoneSpeakers by Casting.phoneSpeakers.collectAsState()
+    val airplay by Casting.airplay.collectAsState()
+    val airplayOn by Casting.airplayActive.collectAsState()
+    val phoneOn by Casting.phoneSpeakerActive.collectAsState()
     val scope = rememberCoroutineScope()
     val router = remember { MediaRouter.getInstance(ctx) }
     var routes by remember { mutableStateOf(Casting.castRoutes(router)) }
 
     LaunchedEffect(Unit) {
         Casting.refreshSpeakers()
+        // The phone looks on its own network too (like Tempus), so nothing needs typing in.
+        launch { Casting.lookAround(ctx) }
         Casting.scan()
+    }
+    LaunchedEffect(Unit) {
+        runCatching { Casting.airplayFlow(ctx).collect { Casting.setAirPlayDevices(it) } }
     }
     DisposableEffect(router) {
         val cb = object : MediaRouter.Callback() {
@@ -224,12 +234,14 @@ fun PlayOnSheet(onDismiss: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("SPEAKERS AND TVS", color = Pool.ink3, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, modifier = Modifier.weight(1f))
                 Row(
-                    Modifier.clip(CircleShape).clickable(enabled = !scanning) { scope.launch { Casting.scan() } }.padding(horizontal = 8.dp, vertical = 6.dp),
+                    Modifier.clip(CircleShape).clickable(enabled = !scanning && !looking) {
+                        scope.launch { launch { Casting.lookAround(ctx) }; Casting.scan() }
+                    }.padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Rounded.Refresh, null, tint = Pool.ink3, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(if (scanning) "Looking…" else "Look again", color = Pool.ink3, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (scanning || looking) "Looking…" else "Look again", color = Pool.ink3, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
             speakers.forEach { d ->
@@ -238,14 +250,28 @@ fun PlayOnSheet(onDismiss: () -> Unit) {
                     Casting.playOn(d); onDismiss()
                 }
             }
+            phoneSpeakers.forEach { r ->
+                val sub = listOf(r.manufacturer, r.model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Speaker" }
+                TargetRow(speakerIcon(r.icon), r.name, "$sub · from this phone", phoneOn?.udn == r.udn) {
+                    Casting.playOn(r); onDismiss()
+                }
+            }
+            // A receiver that also speaks DLNA is listed once, as the speaker above.
+            val dlnaHosts = (speakers.map { it.host } + phoneSpeakers.map { it.host }).filter { it.isNotBlank() }.toSet()
+            airplay.filter { it.ip !in dlnaHosts }.forEach { d ->
+                TargetRow(Icons.Rounded.Speaker, d.name, if (d.airPlay1Port != null) "AirPlay" else "AirPlay 2 only (not supported from Android yet)", airplayOn?.ip == d.ip) {
+                    if (d.airPlay1Port != null) { Casting.playOn(d); onDismiss() }
+                    else Toasts.show("${d.name} only accepts AirPlay 2, which Android apps can't send yet.")
+                }
+            }
             routes.forEach { r ->
                 val sub = listOfNotNull("Google Cast", r.description?.toString()?.takeIf { it.isNotBlank() }).joinToString(" · ")
                 TargetRow(Icons.Rounded.CastConnected, r.name, sub, r.isSelected) {
                     router.selectRoute(r); onDismiss()
                 }
             }
-            if (speakers.isEmpty() && routes.isEmpty()) {
-                Note(speakerError ?: if (scanning) "Looking for speakers…" else "No speakers found. Make sure they're switched on and on the same network as Tidepool.")
+            if (speakers.isEmpty() && routes.isEmpty() && phoneSpeakers.isEmpty() && airplay.isEmpty()) {
+                Note(if (scanning || looking) "Looking for speakers…" else speakerError ?: "No speakers found. Make sure they're switched on and on the same Wi-Fi as this phone.")
             }
         }
     }

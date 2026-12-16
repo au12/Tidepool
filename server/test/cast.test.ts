@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { initSecretKey } from '../src/lib/crypto.js';
 import { makeCastKey, pickCastBase, verifyCastKey } from '../src/cast/service.js';
-import { candidateLocations, describe as describeRenderer, didl, hms, parseHms, plays, soap, AVT } from '../src/cast/upnp.js';
+import { candidateLocations, describe as describeRenderer, didl, dlnaFeatures, hms, parseHms, plays, soap, spelledFor, AVT } from '../src/cast/upnp.js';
 import { parseXml, find } from '../src/cast/xml.js';
 import { iscpPacket, isNetworkInput, powerKind, readPower, setPower } from '../src/cast/power.js';
 // @ts-expect-error plain JS dev mock
@@ -47,6 +47,9 @@ describe('the address speakers fetch songs from', () => {
     expect(pickCastBase({ ...docker, requestOrigin: 'http://192.168.50.2:8080', publicUrl: 'https://tidepool.example.com' })).toBe('http://192.168.50.2:8080');
     expect(pickCastBase({ ...docker, requestOrigin: 'https://tidepool.example.com', publicUrl: 'https://tidepool.example.com' })).toBe('https://tidepool.example.com');
   });
+  it('learns the home address from the phones when none is set', () => {
+    expect(pickCastBase({ ...docker, learnedHome: 'http://10.0.10.14:8080', requestOrigin: 'https://tidepool.example.com', publicUrl: 'https://tidepool.example.com' })).toBe('http://10.0.10.14:8080');
+  });
   it('leaves Chromecasts (no speaker host) on the old order', () => {
     expect(pickCastBase({ port: 8080, interfaces: [], homeUrl: 'http://10.0.10.14:8080', publicUrl: 'https://tidepool.example.com', requestOrigin: 'https://tidepool.example.com' })).toBe('https://tidepool.example.com');
   });
@@ -78,6 +81,14 @@ describe('upnp helpers', () => {
     expect(plays(sinks, 'audio/flac')).toBe(true);
     expect(plays(sinks, 'audio/mp4')).toBe(false);
     expect(plays([], 'audio/ogg')).toBe(true);
+  });
+
+  it('spells types the way the renderer does and gives only MP3 a DLNA profile', () => {
+    expect(spelledFor(['http-get:*:audio/x-flac:*'], 'audio/flac')).toBe('audio/x-flac');
+    expect(spelledFor(['http-get:*:audio/flac:*', 'http-get:*:audio/x-flac:*'], 'audio/flac')).toBe('audio/flac');
+    expect(spelledFor([], 'audio/flac')).toBe('audio/flac');
+    expect(dlnaFeatures('audio/mp4', true)).not.toContain('DLNA.ORG_PN');
+    expect(dlnaFeatures('audio/mpeg', false)).toContain('DLNA.ORG_PN=MP3;');
   });
 
   it('knows where Denon/Marantz publish their description', () => {

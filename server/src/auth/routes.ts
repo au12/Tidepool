@@ -216,7 +216,12 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   /* ------------------------------------------------------------- me */
 
-  app.get('/api/me', async (req) => ctx.users.buildMe(requireUser(req), req));
+  app.get('/api/me', async (req) => {
+    const user = requireUser(req);
+    // Casting learns Tidepool's home address from the address the apps use at home.
+    ctx.cast.noteOrigin(`${req.protocol}://${req.headers.host ?? ''}`);
+    return ctx.users.buildMe(user, req);
+  });
 
   app.patch('/api/me/prefs', async (req) => {
     const auth = requireUser(req);

@@ -181,8 +181,8 @@ function modelOf(name: string, number: string): string {
   return number && !n.toLowerCase().includes(number.toLowerCase()) ? `${n} ${number}`.trim() : n;
 }
 
-export async function describe(location: string): Promise<RendererInfo> {
-  const res = await http(location, { service: 'speaker', timeoutMs: 5000 });
+export async function describe(location: string, timeoutMs = 5000): Promise<RendererInfo> {
+  const res = await http(location, { service: 'speaker', timeoutMs });
   if (!res.ok) {
     await res.body?.cancel().catch(() => {});
     throw new UpnpError(`The speaker answered ${res.status} for its description.`);
@@ -312,7 +312,8 @@ export function parseHms(v: string | undefined): number {
 }
 
 export function dlnaFeatures(mime: string, seekable: boolean): string {
-  const pn = mime === 'audio/mpeg' ? 'DLNA.ORG_PN=MP3;' : mime === 'audio/mp4' ? 'DLNA.ORG_PN=AAC_ISO_320;' : '';
+  // Only MP3 gets a DLNA profile: an .m4a may be ALAC, and a wrong AAC profile makes Denons refuse it.
+  const pn = mime === 'audio/mpeg' ? 'DLNA.ORG_PN=MP3;' : '';
   return `${pn}DLNA.ORG_OP=${seekable ? '01' : '00'};DLNA.ORG_CI=${pn ? '0' : '0'};DLNA.ORG_FLAGS=01700000000000000000000000000000`;
 }
 
@@ -345,18 +346,31 @@ export function didl(item: DidlItem): string {
   );
 }
 
+const ALIASES: Record<string, string[]> = {
+  'audio/flac': ['audio/flac', 'audio/x-flac'],
+  'audio/mpeg': ['audio/mpeg', 'audio/mp3', 'audio/x-mpeg'],
+  'audio/mp4': ['audio/mp4', 'audio/x-m4a', 'audio/m4a', 'audio/aac', 'audio/x-aac', 'audio/vnd.dlna.adts'],
+  'audio/wav': ['audio/wav', 'audio/x-wav', 'audio/wave'],
+  'audio/ogg': ['audio/ogg', 'application/ogg', 'audio/x-ogg'],
+};
+
+/** The MIME type as the renderer itself spells it in its sink list (audio/x-flac vs audio/flac). */
+export function spelledFor(sinks: string[], mime: string): string {
+  const m = mime.toLowerCase();
+  const names = ALIASES[m] ?? [m];
+  if (sinks.some((s) => (s.split(':')[2] ?? '').trim() === m)) return mime;
+  for (const s of sinks) {
+    const type = (s.split(':')[2] ?? '').trim();
+    if (type !== '*' && names.includes(type)) return type;
+  }
+  return mime;
+}
+
 /** Does the renderer say it plays this MIME type? Unknown sink lists count as yes. */
 export function plays(sinks: string[], mime: string): boolean {
   if (!sinks.length) return true;
   const m = mime.toLowerCase();
-  const alias: Record<string, string[]> = {
-    'audio/flac': ['audio/flac', 'audio/x-flac'],
-    'audio/mpeg': ['audio/mpeg', 'audio/mp3', 'audio/x-mpeg'],
-    'audio/mp4': ['audio/mp4', 'audio/x-m4a', 'audio/m4a', 'audio/aac', 'audio/x-aac', 'audio/vnd.dlna.adts'],
-    'audio/wav': ['audio/wav', 'audio/x-wav', 'audio/wave'],
-    'audio/ogg': ['audio/ogg', 'application/ogg', 'audio/x-ogg'],
-  };
-  const names = alias[m] ?? [m];
+  const names = ALIASES[m] ?? [m];
   return sinks.some((s) => {
     const parts = s.split(':');
     const type = (parts[2] ?? '').trim();
