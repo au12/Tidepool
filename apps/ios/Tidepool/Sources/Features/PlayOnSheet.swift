@@ -162,6 +162,14 @@ struct PlayOnSheet: View {
                             dismiss()
                         }
                     }
+                    ForEach(hub.phoneSpeakers) { r in
+                        let mine = (player.remote as? PhoneSpeakerPlayback)?.renderer.id == r.id
+                        let sub = [r.manufacturer, r.model].filter { !$0.isEmpty }.joined(separator: " ")
+                        row(icon: r.symbol, title: r.name, subtitle: (sub.isEmpty ? "Speaker" : sub) + " · from this iPhone", selected: mine) {
+                            hub.play(on: r)
+                            dismiss()
+                        }
+                    }
                     ForEach(cast.devices, id: \.deviceID) { d in
                         let mine = (player.remote as? GoogleCastPlayback)?.session.device.deviceID == d.deviceID
                         let sub = cast.connecting == d.deviceID ? "Connecting…" : ["Google Cast", d.modelName].compactMap { $0 }.joined(separator: " · ")
@@ -170,8 +178,8 @@ struct PlayOnSheet: View {
                             dismiss()
                         }
                     }
-                    if hub.speakers.isEmpty && cast.devices.isEmpty {
-                        Text(hub.error ?? (hub.loading || hub.scanning ? "Looking for speakers…" : "No speakers found. Make sure they’re switched on and on the same network as Tidepool."))
+                    if hub.speakers.isEmpty && cast.devices.isEmpty && hub.phoneSpeakers.isEmpty {
+                        Text(hub.loading || hub.scanning || hub.looking ? "Looking for speakers…" : hub.error ?? "No speakers found. Make sure they’re switched on and on the same Wi-Fi as this iPhone.")
                             .font(.subheadline)
                             .foregroundStyle(Theme.ink3)
                     }
@@ -180,9 +188,9 @@ struct PlayOnSheet: View {
                         Text("Speakers and TVs")
                         Spacer()
                         Button {
-                            Task { await hub.scan() }
+                            Task { async let mine: Void = hub.lookAround(); await hub.scan(); await mine }
                         } label: {
-                            if hub.scanning {
+                            if hub.scanning || hub.looking {
                                 HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Looking") }
                             } else {
                                 Label("Look again", systemImage: "arrow.clockwise")
@@ -190,7 +198,7 @@ struct PlayOnSheet: View {
                         }
                         .font(.caption.weight(.semibold))
                         .textCase(nil)
-                        .disabled(hub.scanning)
+                        .disabled(hub.scanning || hub.looking)
                     }
                 }
             }
@@ -199,12 +207,15 @@ struct PlayOnSheet: View {
             .navigationTitle("Play on")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .refreshable { await hub.scan() }
+            .refreshable { async let mine: Void = hub.lookAround(); await hub.scan(); await mine }
         }
         .task {
             cast.startDiscovery()
             await hub.refresh()
+            // This iPhone looks on its own Wi-Fi too (like Tempus), so nothing needs typing in.
+            async let mine: Void = hub.lookAround()
             await hub.scan()
+            await mine
         }
         .task {
             while !Task.isCancelled {

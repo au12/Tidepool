@@ -7,6 +7,8 @@ struct CastDevice: Codable, Identifiable, Hashable, Sendable {
     struct Busy: Codable, Hashable, Sendable { var username: String; var mine: Bool }
     var id: String
     var name: String
+    /// The renderer's UPnP identity (newer servers), to match what this device finds itself.
+    var udn: String?
     var manufacturer: String
     var model: String
     var host: String
@@ -222,6 +224,9 @@ final class CastHub {
     private(set) var error: String?
 
     private(set) var scanning = false
+    /// Renderers this device found that Tidepool's server can't reach: the app plays to these itself.
+    var phoneSpeakers: [PhoneRenderer] = []
+    var looking = false
 
     func refresh() async {
         loading = true
