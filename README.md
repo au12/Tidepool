@@ -146,7 +146,7 @@ Open your Tidepool address in Safari, tap **Share**, then **Add to Home Screen**
 Native apps for iPhone and Android live in `apps/ios` (SwiftUI) and `apps/android` (Jetpack Compose). They add a full music player on top of Tidepool:
 
 - Lossless and hi-res FLAC streaming from Navidrome, with gapless playback, lock screen and headphone controls, AirPlay or Bluetooth, CarPlay and Android Auto.
-- Play on your speakers and receivers through Tidepool, or on a Chromecast ([casting](docs/casting.md)).
+- Play on your speakers, receivers and Chromecasts, and on AirPlay from Android too. The apps find them on any Wi-Fi with nothing to set up ([casting](docs/casting.md)).
 - Streaming quality for Wi-Fi and for mobile data, and a separate download quality: Original, FLAC, MP3 (320/256/192/128), AAC (256/192/128), plus Opus on Android.
 - Offline downloads for songs, albums and playlists, Wi-Fi only by default, with a storage limit, auto-download Favorites and an offline mode.
 - Synced lyrics, volume leveling (ReplayGain), sleep timer, play counts sent to Navidrome (queued while offline), and the queue picks up where you left off.

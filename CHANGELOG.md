@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.4.0 — 2026-12-16
 
 Casting with nothing to set up, on every app: phones and Macs find speakers themselves, Tidepool decides whether the server or your phone plays to them, and Android gets AirPlay.
 
