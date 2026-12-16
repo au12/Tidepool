@@ -47,6 +47,10 @@ android {
         compose = true
         buildConfig = true
     }
+    packaging {
+        // Bouncy Castle (AirPlay) and jspecify both ship this OSGi manifest.
+        resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+    }
 }
 
 kotlin {

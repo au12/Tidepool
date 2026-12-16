@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { Airplay, Cast, Check, RadioReceiver, RefreshCw, Smartphone, Speaker, Square, Tv, Volume1, Volume2 } from 'lucide-react';
 import type { CastDevice } from '@tidepool/shared';
 import { castToSpeaker, loadGoogleCast, pickChromecast, stopCasting, useCastDevices, useGoogleCast } from '../lib/cast';
 import { showAirPlayPicker, usePlayer } from '../state/player';
-import { useMe } from '../lib/hooks';
 import { errorMessage, post } from '../lib/api';
 import { toast } from '../state/toast';
 import { IconButton, Sheet, Spinner } from './ui';
@@ -113,7 +111,6 @@ export function CastSheet({ open, onClose }: { open: boolean; onClose: () => voi
   const airplayOn = usePlayer((s) => s.airplayOn);
   const devices = useCastDevices(open);
   const gc = useGoogleCast();
-  const me = useMe().data;
   const qc = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -231,12 +228,9 @@ export function CastSheet({ open, onClose }: { open: boolean; onClose: () => voi
 
       {nothing && !devices.isLoading && (
         <p className="mt-2 px-3 text-sm text-ink-3">
-          {scanning ? 'Looking for speakers on your network…' : 'No speakers found yet. Make sure they are on and on the same network as Tidepool.'}{' '}
-          {me?.isAdmin && !scanning && (
-            <Link to="/admin?tab=speakers" onClick={onClose} className="font-semibold text-glass hover:underline">
-              Add one by its address
-            </Link>
-          )}
+          {scanning
+            ? 'Looking for speakers on your network…'
+            : 'No speakers found yet. Make sure they are on, then open Play on in the Tidepool app on a phone or Mac at home: the apps search the Wi-Fi themselves and every speaker they find shows up here too.'}
         </p>
       )}
     </Sheet>
