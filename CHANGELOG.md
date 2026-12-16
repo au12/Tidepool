@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+Casting with nothing to set up, on every app: phones and Macs find speakers themselves, Tidepool decides whether the server or your phone plays to them, and Android gets AirPlay.
+
+### Added
+- **The apps find speakers themselves.** Opening Play on in the iPhone, Android or Mac app searches the Wi-Fi for DLNA / UPnP speakers, receivers and TVs (the way Tempus does), so a Denon shows up with nothing typed in, even when Tidepool runs on Docker's bridge network where the server can't see it. Every speaker the apps find at home is added for the whole household, web included.
+- **Play to speakers away from home.** When Tidepool's server can't reach a speaker (a friend's house, a hotel), your phone or Mac plays to it directly; it shows "from this phone" in the list. At home the server keeps playing to speakers as before, so the music goes on with your phone locked. There's no home Wi-Fi to mark: Tidepool simply checks whether the server can reach the speaker.
+- **AirPlay on Android.** AirPlay receivers appear under Play on. Tidepool sends the sound over AirPlay 1 with the open-source sender from Lampan (MIT). Works with most AV receivers, TVs, Sonos and IKEA speakers; HomePods and other AirPlay 2-only speakers can't be reached from Android apps.
+
+### Changed
+- **No speaker address to set.** Tidepool learns its home address from the apps and gives speakers that, so **Address speakers use to reach Tidepool** in Admin is only an override now. Adding speakers by IP in Admin still works but shouldn't be needed.
+- **Friendlier song descriptions for receivers.** Formats are named the way each speaker names them (`audio/x-flac` and so on), and `.m4a` files no longer carry an AAC profile that made Denons refuse ALAC.
+
 ### Fixed
 - **Casting to a receiver from Android.** Speakers fetch songs straight from Tidepool, and Tidepool used to give them the address the phone had used. An Android phone often reaches Tidepool through the public address (Android counts most VPNs as mobile data, so it skipped the home address), and a receiver like a Denon can't open that, so nothing played, while an iPhone on the home address worked. Speakers now get Tidepool's home address from Admin whenever the phone's own address isn't on the speaker's network, and the Android app tries the home address on any Wi-Fi, VPN or not, like the iPhone does.
 - **No more giving up while a receiver wakes.** Switching a receiver on from standby can take half a minute. Tidepool now answers the apps after a few seconds and keeps starting the receiver, and the apps follow along, instead of timing out and moving the music back to the phone while the receiver started anyway. If it really doesn't start, Android now says so.
