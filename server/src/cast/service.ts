@@ -8,7 +8,7 @@ import { badRequest, notFound } from '../lib/errors.js';
 import { parseIp } from '../lib/ip.js';
 import type { UserRow } from '../security/sessions.js';
 import type { NdCreds } from '../integrations/navidrome.js';
-import { AVT, RC, UpnpError, candidateLocations, describe, didl, hms, parseHms, plays, soap, ssdpSearch, ssdpSweep, type RendererInfo } from './upnp.js';
+import { AVT, RC, UpnpError, candidateLocations, describe, didl, hms, parseHms, plays, soap, spelledFor, ssdpSearch, ssdpSweep, type RendererInfo } from './upnp.js';
 import { isNetworkInput, powerKind, readPower, setPower, type PowerKind, type PowerTarget } from './power.js';
 
 interface DeviceRow {
@@ -86,6 +86,7 @@ const NATIVE = new Set(['flac', 'mp3', 'm4a', 'mp4', 'aac', 'alac', 'wav']);
 const KEY_TTL_MS = 24 * 3600_000;
 /** How long POST /play waits for the speaker before answering "loading". */
 const PLAY_ANSWER_MS = 6000;
+const LEARNED_HOME_KEY = 'cast:learned-home';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /* ------------------------------------------------------------------ cast keys */
@@ -136,6 +137,7 @@ export class CastService {
       id: r.id,
       name: r.name,
       kind: 'upnp',
+      udn: r.udn,
       manufacturer: r.manufacturer,
       model: r.model,
       host,
@@ -396,6 +398,70 @@ export class CastService {
     return out.slice(0, 1);
   }
 
+  /**
+   * Speakers a phone or Mac found on its own network (SSDP from the device, the way Tempus does
+   * it). Tidepool tries each description itself: the ones it can reach join everyone's list and
+   * are played by the server; the rest are on a network the server can't see (a friend's house),
+   * so the app plays to them directly. Only private-address descriptions are fetched.
+   */
+  async found(locations: string[]): Promise<{ reachable: { location: string; udn: string; id: string }[]; unreachable: string[] }> {
+    const reachable: { location: string; udn: string; id: string }[] = [];
+    const unreachable: string[] = [];
+    await Promise.all(
+      [...new Set(locations)].slice(0, 24).map(async (loc) => {
+        let host = '';
+        try {
+          const u = new URL(loc);
+          if (u.protocol !== 'http:') throw new Error('not http');
+          host = u.hostname.replace(/^\[|\]$/g, '');
+        } catch {
+          unreachable.push(loc);
+          return;
+        }
+        if (!parseIp(host) || !isPrivate(host) || host.startsWith('127.')) {
+          unreachable.push(loc);
+          return;
+        }
+        try {
+          const info = await describe(loc, 2500);
+          // A description that points its controls at another machine isn't one to trust.
+          if (hostOf(info.avTransport) !== host) throw new Error('controls elsewhere');
+          const existing = this.ctx.db.get<DeviceRow>('SELECT * FROM cast_devices WHERE udn = ?', info.udn);
+          let row: DeviceRow;
+          if (existing) {
+            this.refresh(existing, info);
+            row = this.row(existing.id);
+          } else {
+            row = this.insert(info);
+            this.ctx.log.info({ name: info.name, host }, 'cast: an app found a new speaker');
+          }
+          void this.probePower(row);
+          reachable.push({ location: loc, udn: info.udn, id: row.id });
+        } catch {
+          unreachable.push(loc);
+        }
+      }),
+    );
+    return { reachable, unreachable };
+  }
+
+  /** A phone reached Tidepool by a private address: that's Tidepool's home address, no setting needed. */
+  noteOrigin(origin: string): void {
+    const u = originOf(origin);
+    const h = u?.hostname ?? '';
+    if (!u || u.protocol !== 'http:' || !parseIp(h) || !isPrivate(h) || h.startsWith('127.') || h.startsWith('172.17.')) return;
+    if (this.learnedHome === u.origin) return;
+    this.learnedHome = u.origin;
+    this.ctx.kv.set(LEARNED_HOME_KEY, u.origin, 90 * 24 * 3600_000);
+  }
+
+  private learnedHome: string | null = null;
+
+  private learned(): string | undefined {
+    if (this.learnedHome === null) this.learnedHome = this.ctx.kv.get<string>(LEARNED_HOME_KEY) ?? '';
+    return this.learnedHome || undefined;
+  }
+
   /** Add a speaker by its description URL, or by IP address / host name. */
   async add(input: string): Promise<CastDevice> {
     const locations = await this.probeHost(input);
@@ -460,6 +526,7 @@ export class CastService {
     return pickCastBase({
       castBaseUrl: this.ctx.settings.get('castBaseUrl'),
       homeUrl: this.ctx.settings.get('homeUrl'),
+      learnedHome: this.learned(),
       publicUrl: this.ctx.settings.get('publicUrl'),
       port: this.ctx.cfg.port,
       interfaces,
@@ -573,8 +640,53 @@ export class CastService {
     return { ...r.song, albumArtist: r.song.displayAlbumArtist ?? r.song.albumArtist };
   }
 
+  /** The link and DIDL-Lite metadata a renderer needs for one song. */
+  mediaFor(song: CastSong, id: string, device: Pick<DeviceRow, 'format' | 'sinks'>, base: string, key: string): { uri: string; meta: string; duration: number; mime: string } {
+    const { mode, mime } = this.modeFor(device, song);
+    const uri = this.songUrl(base, key, id, mode, song.suffix);
+    const spelled = mode === 'original' ? spelledFor(parseJson<string[]>(device.sinks, []), mime) : mime;
+    const meta = didl({
+      id: `tidepool-${id}`,
+      title: song.title,
+      artist: song.artist,
+      album: song.album,
+      albumArtist: song.albumArtist,
+      track: song.track,
+      genre: song.genre,
+      year: song.year,
+      art: song.coverArt ? this.artUrl(base, key, song.coverArt) : null,
+      url: uri,
+      mime: spelled,
+      duration: song.duration,
+      size: mode === 'original' ? song.size : undefined,
+      bitrate: mode === 'original' ? song.bitRate : 320,
+      sampleRate: mode === 'original' ? song.samplingRate : undefined,
+      channels: song.channelCount,
+      seekable: mode === 'original',
+    });
+    return { uri, meta, duration: song.duration ?? 0, mime: spelled };
+  }
+
+  /**
+   * Links and metadata for an app that plays to a renderer itself (one the server can't reach).
+   * The links use the address the app reached Tidepool on, which works from anywhere.
+   */
+  async mediaForApp(user: UserRow, ids: string[], sinks: string[], requestOrigin: string): Promise<{ id: string; uri: string; meta: string; duration: number; mime: string }[]> {
+    const creds = this.ctx.users.creds(user);
+    if (!creds) throw badRequest('Sign in again with your Navidrome password first.');
+    const key = this.key(user);
+    const base = this.baseUrl({ requestOrigin });
+    const device = { format: 'auto' as const, sinks: JSON.stringify(sinks.map((x) => x.toLowerCase()).slice(0, 200)) };
+    const out = [];
+    for (const id of ids.slice(0, 20)) {
+      const song = await this.song(creds, id).catch(() => null);
+      if (song) out.push({ id, ...this.mediaFor(song, id, device, base, key) });
+    }
+    return out;
+  }
+
   /** How to send a song to this speaker. */
-  modeFor(device: DeviceRow, song: CastSong): { mode: 'original' | 'mp3'; mime: string } {
+  modeFor(device: Pick<DeviceRow, 'format' | 'sinks'>, song: CastSong): { mode: 'original' | 'mp3'; mime: string } {
     const suffix = (song.suffix ?? '').toLowerCase();
     const mime = MIME[suffix] ?? song.contentType ?? 'application/octet-stream';
     if (device.format === 'mp3') return { mode: 'mp3', mime: 'audio/mpeg' };
@@ -619,6 +731,8 @@ function originOf(url: string | undefined): URL | null {
 export function pickCastBase(o: {
   castBaseUrl?: string;
   homeUrl?: string;
+  /** The private address phones last reached Tidepool on (learned, no setting). */
+  learnedHome?: string;
   publicUrl?: string;
   port: number;
   interfaces: string[];
@@ -641,6 +755,9 @@ export function pickCastBase(o: {
   if (o.speakerHost) {
     const home = originOf(trim(o.homeUrl));
     if (home) return home.origin;
+    // Learned from the phones; best when it is on the speaker's network.
+    const learned = originOf(trim(o.learnedHome));
+    if (learned && (!net || learned.hostname.startsWith(net) || !reqPrivate)) return learned.origin;
   }
   if (req && reqPrivate) return req.origin;
   const pub = trim(o.publicUrl);
@@ -740,30 +857,7 @@ export class UpnpSession {
 
   private async media(index: number): Promise<{ uri: string; meta: string; duration: number }> {
     const id = this.queue[index]!;
-    const song = await this.songFor(id);
-    const key = this.svc.key(this.user);
-    const { mode, mime } = this.svc.modeFor(this.device, song);
-    const uri = this.svc.songUrl(this.base, key, id, mode, song.suffix);
-    const meta = didl({
-      id: `tidepool-${id}`,
-      title: song.title,
-      artist: song.artist,
-      album: song.album,
-      albumArtist: song.albumArtist,
-      track: song.track,
-      genre: song.genre,
-      year: song.year,
-      art: song.coverArt ? this.svc.artUrl(this.base, key, song.coverArt) : null,
-      url: uri,
-      mime,
-      duration: song.duration,
-      size: mode === 'original' ? song.size : undefined,
-      bitrate: mode === 'original' ? song.bitRate : 320,
-      sampleRate: mode === 'original' ? song.samplingRate : undefined,
-      channels: song.channelCount,
-      seekable: mode === 'original',
-    });
-    return { uri, meta, duration: song.duration ?? 0 };
+    return this.svc.mediaFor(await this.songFor(id), id, this.device, this.base, this.svc.key(this.user));
   }
 
   async start(queue: string[], index: number, position: number): Promise<void> {

@@ -87,17 +87,17 @@ struct PlayOnPanel: View {
             HStack {
                 Text("Speakers and TVs").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer()
-                if hub.scanning {
+                if hub.scanning || hub.looking {
                     ProgressView().controlSize(.mini)
                     Text("Looking…").font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Button("Look again") { Task { await hub.scan() } }
+                    Button("Look again") { Task { async let mine: Void = hub.lookAround(); await hub.scan(); await mine } }
                         .buttonStyle(.link)
                         .font(.caption)
                 }
             }
-            if hub.speakers.isEmpty {
-                Text(hub.error ?? (hub.loading || hub.scanning ? "Looking for speakers…" : "No speakers found. Make sure they’re switched on and on the same network as Tidepool."))
+            if hub.speakers.isEmpty && hub.phoneSpeakers.isEmpty {
+                Text(hub.loading || hub.scanning || hub.looking ? "Looking for speakers…" : hub.error ?? "No speakers found. Make sure they’re switched on and on the same network as this Mac.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -109,6 +109,14 @@ struct PlayOnPanel: View {
                     close()
                 }
             }
+            ForEach(hub.phoneSpeakers) { r in
+                let mine = (player.remote as? PhoneSpeakerPlayback)?.renderer.id == r.id
+                let sub = [r.manufacturer, r.model].filter { !$0.isEmpty }.joined(separator: " ")
+                row(icon: r.symbol, title: r.name, subtitle: (sub.isEmpty ? "Speaker" : sub) + " · from this Mac", selected: mine) {
+                    hub.play(on: r)
+                    close()
+                }
+            }
             Text("For AirPlay speakers, use the AirPlay button.")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
@@ -117,7 +125,10 @@ struct PlayOnPanel: View {
         .padding(14)
         .task {
             await hub.refresh()
+            // The Mac looks on its own network too, so nothing needs typing in.
+            async let mine: Void = hub.lookAround()
             await hub.scan()
+            await mine
         }
     }
 

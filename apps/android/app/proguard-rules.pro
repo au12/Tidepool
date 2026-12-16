@@ -7,3 +7,8 @@
 -keepclassmembers class app.tidepool.android.** { *** Companion; }
 -keepclasseswithmembers class app.tidepool.android.** { kotlinx.serialization.KSerializer serializer(...); }
 -keep class app.tidepool.android.downloads.DownloadWorker { *; }
+
+# AirPlay sender (Bouncy Castle provider is looked up by name)
+-keep class org.bouncycastle.jcajce.provider.** { *; }
+-keep class org.bouncycastle.jce.provider.** { *; }
+-dontwarn javax.naming.**

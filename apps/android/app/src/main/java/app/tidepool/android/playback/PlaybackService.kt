@@ -46,6 +46,11 @@ import app.tidepool.android.MainActivity
 import app.tidepool.android.cast.CastDevice
 import app.tidepool.android.cast.Casting
 import app.tidepool.android.cast.SpeakerPlayer
+import app.tidepool.android.cast.PhoneRenderer
+import app.tidepool.android.cast.PhoneSpeakerPlayer
+import app.tidepool.android.cast.airplay.AirPlayDevice
+import app.tidepool.android.cast.airplay.AirPlayOutput
+import app.tidepool.android.cast.airplay.AirPlayTap
 import app.tidepool.android.cast.TidepoolCastConverter
 import com.google.android.gms.cast.framework.CastContext
 import java.util.concurrent.Executors
@@ -103,7 +108,7 @@ class PlaybackService : MediaLibraryService() {
                 DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf<AudioProcessor>(EqProcessor()))
+                    .setAudioProcessors(arrayOf<AudioProcessor>(EqProcessor(), AirPlayTap()))
                     .build()
         }
         player = ExoPlayer.Builder(this, renderers)
@@ -147,6 +152,8 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         if (instance === this) instance = null
         (session.player as? SpeakerPlayer)?.release()
+        (session.player as? PhoneSpeakerPlayer)?.let { it.end(); it.release() }
+        AirPlayOutput.stop()
         castPlayer?.setSessionAvailabilityListener(null)
         castPlayer?.release()
         saveQueue()
@@ -194,6 +201,11 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             updateWidget()
+            // AirPlay receivers play about two seconds behind: on pause, go back to what was
+            // heard and drop the rest, so the music stops now and resumes from the same spot.
+            if (!isPlaying && Casting.airplayActive.value != null && !player.playWhenReady) {
+                player.seekTo((player.currentPosition - AirPlayOutput.LATENCY_MS).coerceAtLeast(0))
+            }
             if (!isPlaying) {
                 saveQueue()
                 player.currentMediaItem?.song?.let { app.bookmarks.save(it, player.currentPosition) }
@@ -289,12 +301,18 @@ class PlaybackService : MediaLibraryService() {
         val s = player.currentMediaItem?.song
         val mode = app.prefs.replayGain.value
         val rg = s?.replayGain
-        if (mode == ReplayGainMode.OFF || rg == null) { player.volume = 1f; return }
+        if (mode == ReplayGainMode.OFF || rg == null) { setOutputVolume(1f); return }
         val gain = (if (mode == ReplayGainMode.ALBUM) rg.albumGain ?: rg.trackGain else rg.trackGain ?: rg.albumGain) ?: 0.0
         val peak = (if (mode == ReplayGainMode.ALBUM) rg.albumPeak ?: rg.trackPeak else rg.trackPeak ?: rg.albumPeak) ?: 0.0
         var linear = 10.0.pow(gain / 20)
         if (peak > 0) linear = minOf(linear, 1 / peak)
-        player.volume = linear.coerceIn(0.05, 1.0).toFloat()
+        setOutputVolume(linear.coerceIn(0.05, 1.0).toFloat())
+    }
+
+    /** While AirPlay plays, the phone's own output is muted and the level goes with the AirPlay copy. */
+    private fun setOutputVolume(v: Float) {
+        AirPlayOutput.gain = v
+        player.volume = if (Casting.airplayActive.value != null) 0f else v
     }
 
     private suspend fun tick() {
@@ -307,6 +325,16 @@ class PlaybackService : MediaLibraryService() {
             }
             // A speaker scrobbles through Tidepool itself.
             if (p is SpeakerPlayer) continue
+            if (p is PhoneSpeakerPlayer) {
+                // The phone drives it: scrobble from here, like local playback.
+                val s = p.currentMediaItem?.song ?: continue
+                if (p.isPlaying && !s.isRadio) {
+                    val key = playKeys.getOrPut(10_000 + p.currentMediaItemIndex) { System.nanoTime().toString() }
+                    val dur = if (p.duration > 0) p.duration / 1000.0 else (s.duration ?: 0).toDouble()
+                    app.scrobbler.progress(s, key, p.currentPosition / 1000.0, dur)
+                }
+                continue
+            }
             val item = p.currentMediaItem ?: continue
             val s = item.song ?: continue
             if (p.isPlaying && Bookmarks.qualifies(s) && kotlin.math.abs(p.currentPosition - lastBookmarkAt) >= 30_000) {
@@ -339,6 +367,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun moveTo(target: Player, name: String): Boolean {
+        stopAirPlay()
         val from = session.player
         if (from === target) return true
         val (all, cur) = playOrder(from)
@@ -363,6 +392,7 @@ class PlaybackService : MediaLibraryService() {
         when {
             from === player -> player.pause()
             from is SpeakerPlayer -> { from.end(); from.release() }
+            from is PhoneSpeakerPlayer -> { from.end(); from.release() }
             from === castPlayer -> {
                 castEndedHere = true
                 castContext?.sessionManager?.endCurrentSession(true)
@@ -383,6 +413,59 @@ class PlaybackService : MediaLibraryService() {
         if (!moveTo(sp, device.name)) sp.release() else Casting.remoteSpeaker.value = device
     }
 
+    fun playOnPhoneSpeaker(r: PhoneRenderer) {
+        val cur = session.player
+        if (cur is PhoneSpeakerPlayer && cur.renderer.udn == r.udn) return
+        if (session.player.mediaItemCount == 0) {
+            Toasts.show("Play something first, then pick ${r.name}.")
+            return
+        }
+        lateinit var sp: PhoneSpeakerPlayer
+        sp = PhoneSpeakerPlayer(r) { msg -> phoneSpeakerLost(sp, msg) }
+        Casting.remoteVolume.value = null
+        if (!moveTo(sp, r.name)) sp.release() else Casting.phoneSpeakerActive.value = r
+    }
+
+    private fun phoneSpeakerLost(sp: PhoneSpeakerPlayer, message: String?) {
+        if (session.player !== sp) return
+        message?.let { Toasts.show(it) }
+        backHere(sp, resume = false, stopThere = false)
+    }
+
+    /** AirPlay: the phone keeps playing (muted) and sends the audio to the receiver. */
+    fun playOnAirPlay(d: AirPlayDevice) {
+        if (Casting.airplayActive.value?.ip == d.ip) return
+        if (session.player.mediaItemCount == 0) {
+            Toasts.show("Play something first, then pick ${d.name}.")
+            return
+        }
+        // Back to this phone's player first: it's the one that feeds AirPlay.
+        if (session.player !== player) playHere(resume = false)
+        scope.launch {
+            val start = runCatching { AirPlayOutput.start(d, 0.5f) }
+            start.onFailure {
+                Toasts.show("Couldn't play on ${d.name}: ${it.message}")
+                return@launch
+            }
+            Casting.airplayActive.value = d
+            Casting.remoteName.value = d.name
+            Casting.remoteVolume.value = 50
+            applyReplayGain()
+            // Restart the current song's audio so it reaches the receiver from here on.
+            player.seekTo(player.currentPosition)
+            if (!player.isPlaying) { player.prepare(); player.play() }
+        }
+    }
+
+    private fun stopAirPlay() {
+        if (Casting.airplayActive.value == null) return
+        AirPlayOutput.stop()
+        Casting.airplayActive.value = null
+        Casting.remoteName.value = null
+        Casting.remoteVolume.value = null
+        applyReplayGain()
+    }
+
     private fun speakerLost(sp: SpeakerPlayer, message: String?) {
         if (session.player !== sp) return
         message?.let { Toasts.show(it) }
@@ -392,7 +475,14 @@ class PlaybackService : MediaLibraryService() {
     /** Bring the music back to this phone. */
     fun playHere(resume: Boolean) {
         val from = session.player
-        if (from === player) return
+        if (from === player) {
+            if (Casting.airplayActive.value != null) {
+                // Pause first, so the receiver's last two seconds aren't cut off mid-word.
+                if (!resume) player.pause()
+                stopAirPlay()
+            }
+            return
+        }
         backHere(from, resume, stopThere = true)
     }
 
@@ -403,7 +493,11 @@ class PlaybackService : MediaLibraryService() {
         Casting.remoteName.value = null
         Casting.remoteVolume.value = null
         Casting.remoteSpeaker.value = null
+        Casting.phoneSpeakerActive.value = null
         if (from is SpeakerPlayer) {
+            if (stopThere) from.end()
+            from.release()
+        } else if (from is PhoneSpeakerPlayer) {
             if (stopThere) from.end()
             from.release()
         } else if (from === castPlayer && stopThere) {
@@ -420,7 +514,9 @@ class PlaybackService : MediaLibraryService() {
 
     fun setRemoteVolume(v: Int) {
         val p = session.player
-        if (p is SpeakerPlayer) p.setDeviceVolume(v, 0)
+        if (Casting.airplayActive.value != null) AirPlayOutput.setVolume(v / 100f)
+        else if (p is SpeakerPlayer) p.setDeviceVolume(v, 0)
+        else if (p is PhoneSpeakerPlayer) p.setDeviceVolume(v, 0)
         else if (p === castPlayer) castContext?.sessionManager?.currentCastSession?.let { runCatching { it.volume = v / 100.0 } }
         Casting.remoteVolume.value = v
     }

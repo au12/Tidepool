@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
 import app.tidepool.android.TidepoolApp
+import app.tidepool.android.cast.airplay.AirPlayDevice
+import app.tidepool.android.cast.airplay.AirPlayDiscovery
 import app.tidepool.android.core.json
 import app.tidepool.android.playback.PlaybackService
 import com.google.android.gms.cast.CastMediaControlIntent
@@ -22,6 +24,8 @@ import app.tidepool.android.core.Song
 data class CastDevice(
     val id: String,
     val name: String,
+    /** The renderer's UPnP identity, to match what the phone finds itself. */
+    val udn: String = "",
     val manufacturer: String = "",
     val model: String = "",
     val host: String = "",
@@ -57,6 +61,9 @@ data class CastState(
 )
 
 @Serializable data class CastStateEnvelope(val state: CastState? = null)
+@Serializable private data class FoundBody(val locations: List<String>)
+@Serializable private data class FoundAnswer(val reachable: List<FoundSpeaker> = emptyList(), val unreachable: List<String> = emptyList())
+@Serializable private data class FoundSpeaker(val location: String, val udn: String, val id: String)
 @Serializable data class CastKey(val key: String, val base: String)
 
 /** Where the music plays: this phone, a speaker through Tidepool, or a Google Cast device. */
@@ -102,7 +109,56 @@ object Casting {
         return runCatching { app.api.get<CastKey>("/api/cast/key") }.getOrNull()?.also { castKey = it }
     }
 
+    /**
+     * Renderers the phone found that Tidepool's server can't reach (another network, or one the
+     * server can't see from Docker): the phone plays to these itself.
+     */
+    private val _phoneSpeakers = MutableStateFlow<List<PhoneRenderer>>(emptyList())
+    val phoneSpeakers: StateFlow<List<PhoneRenderer>> = _phoneSpeakers.asStateFlow()
+    /** AirPlay receivers on the phone's network. */
+    private val _airplay = MutableStateFlow<List<AirPlayDevice>>(emptyList())
+    val airplay: StateFlow<List<AirPlayDevice>> = _airplay.asStateFlow()
+    /** The AirPlay receiver playing right now. */
+    val airplayActive = MutableStateFlow<AirPlayDevice?>(null)
+    /** The phone-driven renderer playing right now. */
+    val phoneSpeakerActive = MutableStateFlow<PhoneRenderer?>(null)
+    private val _looking = MutableStateFlow(false)
+    val looking: StateFlow<Boolean> = _looking.asStateFlow()
+
+    /**
+     * Look for speakers from the phone, the way Tempus does: SSDP on the phone's own network.
+     * Tidepool keeps the ones it can reach (they play through the server and keep going with
+     * the phone asleep); the phone plays to the rest directly. Nothing to type in.
+     */
+    suspend fun lookAround(context: Context) {
+        if (_looking.value) return
+        _looking.value = true
+        try {
+            val found = PhoneUpnp.discover(context)
+            if (found.isEmpty()) { _phoneSpeakers.value = emptyList(); return }
+            val answer = runCatching {
+                app.api.post<FoundAnswer>("/api/cast/found", json.encodeToString(FoundBody.serializer(), FoundBody(found.map { it.location })))
+            }.getOrNull()
+            if (answer != null && answer.reachable.isNotEmpty()) refreshSpeakers()
+            val serverUdns = _speakers.value.map { it.udn }.filter { it.isNotBlank() }.toSet()
+            val reachable = answer?.reachable?.map { it.location }?.toSet() ?: emptySet()
+            // Offline from Tidepool (answer == null): the phone can still play to everything it found.
+            _phoneSpeakers.value = found.filter { it.location !in reachable && it.udn !in serverUdns }
+        } finally {
+            _looking.value = false
+        }
+    }
+
+    /** AirPlay receivers, for as long as the collector runs (the Play on sheet is open). */
+    fun airplayFlow(context: Context) = AirPlayDiscovery(context.applicationContext).discoverDevices()
+
+    fun setAirPlayDevices(list: List<AirPlayDevice>) {
+        _airplay.value = list
+    }
+
     fun playOn(device: CastDevice) = PlaybackService.instance?.playOnSpeaker(device)
+    fun playOn(renderer: PhoneRenderer) = PlaybackService.instance?.playOnPhoneSpeaker(renderer)
+    fun playOn(device: AirPlayDevice) = PlaybackService.instance?.playOnAirPlay(device)
     fun playHere() = PlaybackService.instance?.playHere(resume = true)
     fun setVolume(v: Int) = PlaybackService.instance?.setRemoteVolume(v)
     /** Stop the music on the speaker (a receiver may switch off) and keep it here, paused. */

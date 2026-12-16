@@ -688,6 +688,8 @@ export interface CastDevice {
   id: string;
   name: string;
   kind: 'upnp';
+  /** The renderer's UPnP identity, so apps can match what they find themselves. */
+  udn: string;
   manufacturer: string;
   model: string;
   host: string;

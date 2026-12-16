@@ -28,6 +28,7 @@ export function registerCastRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.get<{ Querystring: { all?: string } }>('/api/cast/devices', async (req) => {
     const auth = requireUser(req);
     ctx.cast.noteClient(req.ip);
+    ctx.cast.noteOrigin(origin(req));
     return ctx.cast.list(auth.user, req.query.all === '1' && !!auth.user.is_admin);
   });
 
@@ -37,6 +38,25 @@ export function registerCastRoutes(app: FastifyInstance, ctx: Ctx): void {
     ctx.cast.noteClient(req.ip);
     await ctx.cast.scan();
     return ctx.cast.list(auth.user);
+  });
+
+  /**
+   * Speakers an app found on its own network. Tidepool keeps the ones it can reach (they play
+   * through the server); the app plays to the rest directly.
+   */
+  app.post('/api/cast/found', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
+    requireUser(req);
+    ctx.cast.noteClient(req.ip);
+    ctx.cast.noteOrigin(origin(req));
+    const body = parse(z.object({ locations: z.array(z.string().trim().min(1).max(500)).max(24) }).strict(), req.body);
+    return ctx.cast.found(body.locations);
+  });
+
+  /** Song links and DIDL metadata for an app playing to a renderer by itself. */
+  app.post('/api/cast/media', async (req) => {
+    const auth = requireUser(req);
+    const body = parse(z.object({ ids: z.array(z.string().min(1).max(200)).min(1).max(20), sinks: z.array(z.string().max(300)).max(200).optional() }).strict(), req.body);
+    return { items: await ctx.cast.mediaForApp(auth.user, body.ids, body.sinks ?? [], origin(req)) };
   });
 
   app.post('/api/cast/discover', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
@@ -87,6 +107,7 @@ export function registerCastRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.post<{ Params: { id: string } }>('/api/cast/devices/:id/play', async (req) => {
     const auth = requireUser(req);
     const body = parse(z.object({ queue: songIds, index: z.number().int().min(0), position: z.number().min(0).max(86400).optional() }).strict(), req.body);
+    ctx.cast.noteOrigin(origin(req));
     return { state: await ctx.cast.play(auth.user, req.params.id, { ...body, requestOrigin: origin(req) }) };
   });
 
