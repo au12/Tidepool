@@ -1285,3 +1285,53 @@ export interface GenreIdeas {
   libraryGenres: string[];
   errors: string[];
 }
+
+/* ---------------------------------------------------------------- diagnostics */
+
+export interface DiagPacketInfo {
+  id: string;
+  by: string | null;
+  platform: string;
+  appVersion: string | null;
+  device: string | null;
+  note: string | null;
+  size: number;
+  createdAt: string;
+}
+
+export interface DiagServerSummary {
+  version: string;
+  startedAt: string;
+  uptimeSec: number;
+  debugMode: boolean;
+  node: string;
+  platform: string;
+  memory: { rssMb: number; heapUsedMb: number; heapTotalMb: number; externalMb: number; containerLimitMb: number | null; hostTotalMb: number; hostFreeMb: number };
+  cpu: { cores: number; load: number[]; hostUptimeSec: number };
+  eventLoop: { lagMs: number; maxLagMs: number };
+  logCounts: { warnings: number; errors: number };
+  /** Warnings and errors grouped by message, newest first. */
+  problems: { level: 'warn' | 'error'; message: string; count: number; last: string; detail: Record<string, unknown> | null }[];
+  routes: { route: string; count: number; errors: number; clientErrors: number; avgMs: number; p95Ms: number; maxMs: number }[];
+  /** Runs that ended without a clean shutdown (crash, out of memory, container killed). */
+  crashes: { startedAt: string; lastAlive: string; version: string; rssMb: number }[];
+  moments: { at: string; by: string | null; note: string; where: string | null }[];
+  packets: DiagPacketInfo[];
+}
+
+/** What an app sends with "Send diagnostics" (every field optional; secrets are stripped on arrival). */
+export interface DiagPacket {
+  platform: 'web' | 'ios' | 'android' | 'mac';
+  appVersion?: string;
+  build?: string;
+  note?: string;
+  device?: Record<string, unknown>;
+  /** Recent events, oldest first: errors, failed requests, playback failures, crashes, launches. */
+  events?: { at: string; kind: string; message: string; detail?: unknown }[];
+  /** Numbers: memory, storage, network, battery, launch counts, crash counts. */
+  metrics?: Record<string, unknown>;
+  /** Platform crash and hang reports (MetricKit on Apple, ApplicationExitInfo on Android). */
+  reports?: unknown[];
+  /** Current state: what was playing, casting, connection, settings that matter. */
+  state?: Record<string, unknown>;
+}

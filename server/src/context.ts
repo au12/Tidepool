@@ -34,6 +34,7 @@ import type { HouseholdService } from './services/household.js';
 import type { RadioService } from './services/radio.js';
 import type { ConnectHub } from './services/connect.js';
 import type { AutoEqService } from './services/autoeq.js';
+import type { DiagnosticsService } from './services/diagnostics.js';
 import type { CastService } from './cast/service.js';
 import type { SmartPlaylistService } from './services/smartPlaylists.js';
 import type { PlaylistSongs } from './services/playlistSongs.js';
@@ -75,6 +76,7 @@ export interface Ctx {
   radio: RadioService;
   connect: ConnectHub;
   autoeq: AutoEqService;
+  diagnostics: DiagnosticsService;
   /** Stops cleanly and asks the supervisor to start Tidepool again. */
   restart: () => void;
   cast: CastService;

@@ -12,6 +12,7 @@ import { useNdPlaylists } from '../lib/subsonic';
 import { currentSubscription, disablePush, enablePush, isIOS, isStandalone, pushSupported } from '../lib/push';
 import { relative } from '../lib/format';
 import { toast } from '../state/toast';
+import { SendDiagnostics } from '../components/Diagnostics';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -519,6 +520,9 @@ export function Settings({ me }: { me: Me }) {
           )}
           <p className="mt-3">You can also paste a link into Search anytime.</p>
         </div>
+      </Group>
+      <Group title="Help fix a problem">
+        <SendDiagnostics />
       </Group>
       <p className="mt-10 text-center text-xs text-ink-3">Tidepool runs on your server, for your music.</p>
     </div>
