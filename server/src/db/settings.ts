@@ -32,10 +32,14 @@ export const SETTING_DEFS = {
   tidalClientSecret: { kind: 'secret', default: '' },
   discogsUserAgent: { kind: 'string', default: '' },
   libraryFolders: { kind: 'string', default: '' },
-  autoMergeAlbums: { kind: 'bool', default: true },
-  autoGenreRules: { kind: 'bool', default: true },
+  autoMergeAlbums: { kind: 'bool', default: false },
+  autoGenreRules: { kind: 'bool', default: false },
+  /** Days to keep files removed by Fix library (0 = until the trash is emptied by hand). */
+  libTrashDays: { kind: 'int', default: 0, min: 0, max: 3650 },
+  /** Debug mode: detailed diagnostics (requests, timings, client reports) kept for the diagnostics packet. */
+  debugMode: { kind: 'bool', default: false },
   libraryTidarrs: { kind: 'string', default: '' },
-  fillLyrics: { kind: 'bool', default: true },
+  fillLyrics: { kind: 'bool', default: false },
   fillArtistImages: { kind: 'bool', default: true },
   autoGrabMonthlyCap: { kind: 'int', default: 30, min: 0, max: 1000 },
   homeUrl: { kind: 'string', default: '' },

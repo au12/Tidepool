@@ -9,9 +9,10 @@ import { Settings } from '../src/db/settings.js';
 import { Audit } from '../src/security/audit.js';
 import { LibraryToolsService, cleanPatch, dedupeGenres, genreKey, splitGenres, tidyGenre } from '../src/services/libtools/service.js';
 import { qualityScore, readTags } from '../src/services/libtools/files.js';
+import { effectiveReleaseDate, folderName } from '../src/services/libtools/service.js';
 import type { Ctx } from '../src/context.js';
 // @ts-expect-error plain JS dev helpers
-import { makeMedia } from '../../dev/scripts/make-media.mjs';
+import { addSplitAlbums, makeMedia } from '../../dev/scripts/make-media.mjs';
 // @ts-expect-error plain JS dev helpers
 import { createMediaLibrary } from '../../dev/mock/media.mjs';
 
@@ -198,6 +199,93 @@ describe.skipIf(!hasFfmpeg)('library tools on real files', () => {
     await lt.undo(null, op.id);
     await lt.waitIdle();
     expect(existsSync(gone)).toBe(true);
+  });
+
+  it('explains, merges, undoes and redoes the Daft Punk split (different MusicBrainz releases and dates)', async () => {
+    addSplitAlbums(root);
+    await lt.status();
+    const groups = await lt.findDuplicates();
+    const ram = groups.find((g) => g.name === 'Random Access Memories')!;
+    expect(ram.albums).toHaveLength(4);
+    expect(ram.confidence).toBe('edition');
+    // The Drumless Edition is grouped as a look-alike but not ticked to merge.
+    expect(ram.include).toHaveLength(3);
+    expect(ram.albums.find((a) => a.id === ram.targetId)!.folder).toBe('Daft Punk/Random Access Memories [5RA0e1]');
+    expect(ram.reasons.join(' ')).toMatch(/MusicBrainz release/);
+    expect(ram.reasons.join(' ')).toMatch(/release dates differ/);
+    const disco = groups.find((g) => g.name === 'Discovery')!;
+    expect(disco.albums).toHaveLength(2);
+
+    const plan = await lt.planMerge(ram.include, ram.targetId);
+    expect(plan.songsAfter).toBe(6);
+    expect(plan.fields.map((f) => f.label)).toEqual(expect.arrayContaining(['MusicBrainz release', 'Date']));
+    expect(plan.actions.some((a) => a.title.startsWith('Folder:'))).toBe(true);
+
+    const getLucky = path.join(root, 'Music/Daft Punk/Random Access Memories [6DeHVX]/08 - Get Lucky (feat. Pharrell Williams and Nile Rodgers).flac');
+    const original = readTags(getLucky);
+    const op = await lt.merge(null, ram.include, ram.targetId);
+    await lt.waitIdle();
+    expect(lt.getOp(op.id).status).toBe('done');
+    const merged = path.join(root, 'Music/Daft Punk/Random Access Memories');
+    expect(readdirSync(merged).filter((f) => !f.startsWith('.')).sort()).toEqual([
+      '01 - Give Life Back to Music.flac', '02 - The Game of Love.flac', '03 - Giorgio by Moroder.flac',
+      '05 - Instant Crush (feat. Julian Casablancas).flac', '06 - Lose Yourself to Dance (feat. Pharrell Williams).flac',
+      '08 - Get Lucky (feat. Pharrell Williams and Nile Rodgers).flac', 'folder.jpg',
+    ]);
+    for (const old of ['Random Access Memories [32JyYw]', 'Random Access Memories [5RA0e1]', 'Random Access Memories [6DeHVX]']) expect(existsSync(path.join(root, 'Music/Daft Punk', old))).toBe(false);
+    const lucky = readTags(path.join(merged, '08 - Get Lucky (feat. Pharrell Williams and Nile Rodgers).flac'));
+    expect(lucky.mbAlbumId).toBe('7d1b2d38-97e8-4fc7-b0fa-f275dcbea77a');
+    expect(lucky.recordingDate).toBe('2023-05-12');
+    expect(lucky.originalDate).toBe('2013-05-17');
+    expect(lucky.artists).toEqual(['Daft Punk, Pharrell Williams, Nile Rodgers']);
+    const after = await lt.findDuplicates();
+    const left = after.find((g) => g.name === 'Random Access Memories');
+    // Only the Drumless Edition look-alike is left beside the one merged album.
+    expect(left?.albums.map((a) => a.songCount).sort()).toEqual([1, 6]);
+    expect(lt.opFiles(op.id).some((f) => f.changes.some((c) => c.field === 'MusicBrainz release'))).toBe(true);
+
+    const undo = await lt.undo(null, op.id);
+    await lt.waitIdle();
+    expect(lt.getOp(undo.id).status).toBe('done');
+    expect(lt.getOp(op.id).status).toBe('undone');
+    expect(existsSync(merged)).toBe(false);
+    expect(existsSync(path.join(root, 'Music/Daft Punk/Random Access Memories [5RA0e1]/folder.jpg'))).toBe(true);
+    expect(existsSync(path.join(root, 'Music/Daft Punk/Random Access Memories [6DeHVX]/folder.jpg'))).toBe(true);
+    const back = readTags(getLucky);
+    expect(back.mbAlbumId).toBe(original.mbAlbumId);
+    expect(back.recordingDate).toBe('2013-05-20');
+    expect(back.originalDate).toBe('');
+
+    // Redo: undoing the undo makes the merge again.
+    expect(lt.getOp(undo.id).canUndo).toBe(true);
+    const redo = await lt.undo(null, undo.id);
+    await lt.waitIdle();
+    expect(lt.getOp(redo.id).status).toBe('done');
+    expect(lt.getOp(op.id).status).toBe('done');
+    expect(readTags(path.join(merged, '08 - Get Lucky (feat. Pharrell Williams and Nile Rodgers).flac')).mbAlbumId).toBe('7d1b2d38-97e8-4fc7-b0fa-f275dcbea77a');
+  });
+
+  it('leaves a tag alone on undo when it changed since', async () => {
+    await lt.status();
+    const album = (await lt.native.albums()).find((a) => a.name === 'Quiet Songs')!;
+    const ids = (await lt.native.albumSongs(album.id)).map((s) => s.id);
+    const op = await lt.editTags(null, ids.map((id) => ({ id, patch: { comment: 'first' } })));
+    await lt.waitIdle();
+    const later = await lt.editTags(null, [{ id: ids[0]!, patch: { comment: 'changed later' } }]);
+    await lt.waitIdle();
+    expect(lt.getOp(later.id).status).toBe('done');
+    const undo = await lt.undo(null, op.id);
+    await lt.waitIdle();
+    expect(lt.getOp(undo.id).warnings.join(' ')).toMatch(/changed since/);
+    const tags = (await lt.readSongTags(ids)).map((t) => t.tags!.comment).sort();
+    expect(tags).toEqual(['', 'changed later']);
+  });
+
+  it('names folders plainly and reads release dates the way Navidrome does', () => {
+    expect(folderName('TRON: Legacy - The Complete Edition')).toBe('TRON_ Legacy - The Complete Edition');
+    expect(folderName('What?. ')).toBe('What_');
+    expect(effectiveReleaseDate({ recordingDate: '2023-05-12', originalDate: '2013-05-17', releaseDate: '' })).toBe('2023-05-12');
+    expect(effectiveReleaseDate({ recordingDate: '2013-05-20', originalDate: '', releaseDate: '' })).toBe('');
   });
 
   it('cleans edits', () => {

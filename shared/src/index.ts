@@ -596,6 +596,8 @@ export interface AdminSettings {
   autoGenreRules: AdminSettingField<boolean>;
   libraryTidarrs: AdminSettingField;
   fillLyrics: AdminSettingField<boolean>;
+  libTrashDays: AdminSettingField<number>;
+  debugMode: AdminSettingField<boolean>;
   fillArtistImages: AdminSettingField<boolean>;
   autoGrabMonthlyCap: AdminSettingField<number>;
   homeUrl: AdminSettingField;
@@ -805,6 +807,8 @@ export interface LibFolder {
   folder: string | null;
   detected: boolean;
   songs: number;
+  /** Tidepool can create files in the folder (null when no folder is linked). */
+  writable: boolean | null;
 }
 
 /** Admin → Status: filling missing Navidrome artist pictures from Tidal. */
@@ -830,6 +834,16 @@ export interface LibToolsStatus {
   fillLyrics: boolean;
 }
 
+/** The tags Navidrome uses to decide which songs form one album, read from one of its files. */
+export interface AlbumIdentity {
+  albumArtist: string;
+  mbAlbumId: string;
+  /** The release date as Navidrome works it out (Picard-style tags put it in DATE). */
+  releaseDate: string;
+  originalDate: string;
+  albumVersion: string;
+}
+
 export interface DupAlbum {
   id: string;
   name: string;
@@ -839,6 +853,7 @@ export interface DupAlbum {
   quality: string;
   folder: string;
   coverId: string;
+  identity?: AlbumIdentity | null;
 }
 
 export interface DupGroup {
@@ -851,6 +866,10 @@ export interface DupGroup {
   confidence: 'same' | 'edition';
   albums: DupAlbum[];
   targetId: string;
+  /** Plain-words reasons Navidrome shows these as separate albums. */
+  reasons: string[];
+  /** Albums ticked to merge by default: same name as the one to keep (other editions are left out). */
+  include: string[];
 }
 
 /** One copy of a song that's in the library more than once. */
@@ -898,8 +917,15 @@ export interface MergePlan {
   sources: DupAlbum[];
   /** Album-wide tags every merged song gets. */
   tags: { album: string; albumArtist: string; year: number | null; genres: string[] };
+  /** Album-wide tags that differ today, and the one value they all get. */
+  fields: { label: string; values: string[]; to: string }[];
   actions: MergeAction[];
   warnings: string[];
+  moveFiles: boolean;
+  /** Songs whose tags change (including ones already on the album to keep). */
+  retagged: number;
+  /** Songs on the album afterwards. */
+  songsAfter: number;
 }
 
 /** The tags Get Info can change, as they are in the file. */
@@ -956,6 +982,20 @@ export interface LibOp {
   finishedAt: string | null;
   error: string | null;
   canUndo: boolean;
+  /** Changes made together by one "Fix all". */
+  batchId: string | null;
+  /** For an undo: the change it undid. Undoing an undo redoes the change. */
+  undoes: string | null;
+  /** Things left alone, like a tag changed by something else since. */
+  warnings: string[];
+}
+
+/** One file a change touched, for the History details. */
+export interface LibOpFile {
+  action: 'retag' | 'move' | 'trash';
+  path: string;
+  to: string | null;
+  changes: { field: string; before: unknown; after: unknown }[];
 }
 
 export interface GenreRow {
