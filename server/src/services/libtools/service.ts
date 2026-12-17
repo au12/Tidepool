@@ -3,6 +3,11 @@ import { existsSync, readdirSync } from 'node:fs';
 import { readdir, rm, rmdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type {
+  GenreIdeas,
+  MbMatches,
+  MbPlan,
+  MbRelease,
+  MbTrack,
   AlbumGenreRow,
   AlbumIdentity,
   LibOpFile,
@@ -32,6 +37,7 @@ import { httpJson } from '../../lib/http.js';
 import type { UserRow } from '../../security/sessions.js';
 import { CompletionService } from './completion.js';
 import { LyricsFiller } from './lyrics.js';
+import { MusicBrainzClient } from './musicbrainz.js';
 import { EXTRA_FIELDS, MediaRoots, beforeOf, diffPatch, emptyPatch, isSystemPath, moveFile, pruneEmpty, qualityScore, rawKeyField, readRaw, readTags, trashFile, writeTags, type RawFields, type TagPatch, type TagSet, TRASH_DIR } from './files.js';
 
 interface OpFileRow {
@@ -159,6 +165,7 @@ export class LibraryToolsService {
   readonly completion: CompletionService;
   readonly lyrics: LyricsFiller;
   private lfm: LastFmClient;
+  readonly mb = new MusicBrainzClient();
   private busy: Promise<unknown> = Promise.resolve();
 
   constructor(private ctx: Ctx) {
@@ -209,6 +216,7 @@ export class LibraryToolsService {
       autoMerge: this.ctx.settings.get('autoMergeAlbums'),
       autoGenreRules: this.ctx.settings.get('autoGenreRules'),
       fillLyrics: this.ctx.settings.get('fillLyrics'),
+      trashDays: this.ctx.settings.get('libTrashDays'),
     };
     if (!this.native.configured) return { ...base, message: 'Set the Navidrome service account (a Navidrome admin) in Admin, Settings first.' };
     let libs;
@@ -1526,6 +1534,238 @@ export class LibraryToolsService {
     return { genres: [], from: null };
   }
 
+  /* ------------------------------------------------------------ MusicBrainz */
+
+  private async albumFiles(albumId: string): Promise<{ album: NnAlbum; songs: NnSong[]; files: { song: NnSong; abs: string; tags: TagSet }[] }> {
+    const album = await this.native.album(albumId);
+    const songs = (await this.native.albumSongs(albumId)).filter((s) => !s.missing);
+    const files: { song: NnSong; abs: string; tags: TagSet }[] = [];
+    for (const s of songs) {
+      const abs = this.abs(s);
+      if (!existsSync(abs)) continue;
+      try {
+        files.push({ song: s, abs, tags: readTags(abs) });
+      } catch {
+        /* unreadable: listed as a problem by the plan */
+      }
+    }
+    return { album, songs, files };
+  }
+
+  /** MusicBrainz releases that could be this album, best first, with the one its files point at marked. */
+  async musicbrainzMatches(albumId: string, query?: { artist?: string; album?: string }): Promise<MbMatches> {
+    await this.requireReady();
+    const { album, files } = await this.albumFiles(albumId);
+    const current = files.find((f) => f.tags.mbAlbumId)?.tags.mbAlbumId ?? '';
+    const artist = query?.artist?.trim() || album.albumArtist;
+    const name = query?.album?.trim() || album.name;
+    let hits = await this.mb.searchReleases(artist, name, files.length);
+    // A release the files already name comes first even if the search ranks it lower.
+    if (current && !hits.some((h) => h.id === current)) {
+      const r = await this.mb.release(current).catch(() => null);
+      if (r) hits = [r, ...hits];
+    }
+    return { album: { id: album.id, name: album.name, artist: album.albumArtist, songs: files.length, coverId: `al-${album.id}` }, current, candidates: hits.slice(0, 15) };
+  }
+
+  /** Each song of the album matched to a track of the release, by disc and number, then by title. */
+  private matchTracks(files: { song: NnSong; tags: TagSet }[], tracks: MbTrack[]): Map<string, MbTrack> {
+    const out = new Map<string, MbTrack>();
+    const used = new Set<string>();
+    const close = (f: { song: NnSong; tags: TagSet }, t: MbTrack) => similarity(normText(f.tags.title || f.song.title), normText(t.title)) >= 0.5 || (t.length > 0 && Math.abs((f.song.duration || 0) - t.length) <= 4);
+    for (const f of files) {
+      const disc = f.tags.disc || f.song.discNumber || 1;
+      const num = f.tags.track || f.song.trackNumber;
+      const t = tracks.find((x) => !used.has(x.trackId) && x.disc === disc && x.position === num && close(f, x));
+      if (t) {
+        out.set(f.song.id, t);
+        used.add(t.trackId);
+      }
+    }
+    for (const f of files) {
+      if (out.has(f.song.id)) continue;
+      let best: MbTrack | null = null;
+      let score = 0;
+      for (const t of tracks) {
+        if (used.has(t.trackId)) continue;
+        const sc = similarity(normText(f.tags.title || f.song.title), normText(t.title));
+        if (sc > score) {
+          score = sc;
+          best = t;
+        }
+      }
+      if (best && score >= 0.75) {
+        out.set(f.song.id, best);
+        used.add(best.trackId);
+      }
+    }
+    return out;
+  }
+
+  /** Tags a song gets from a release (album-wide, plus its own track when matched). */
+  private releasePatch(r: MbRelease, abs: string, t: MbTrack | undefined, opts: { titles: boolean }): TagPatch {
+    const discTracks = t ? r.tracks.filter((x) => x.disc === t.disc).length : 0;
+    const patch: TagPatch = {
+      album: r.title,
+      albumArtists: [r.artist],
+      mbAlbumId: r.id,
+      mbReleaseGroupId: r.releaseGroupId,
+      mbAlbumArtistId: r.artistId,
+      mbReleaseType: r.releaseType,
+      label: r.label,
+      catalogNumber: r.catalogNumber,
+      originalDate: r.originalDate,
+      discCount: r.discCount,
+    };
+    // Dates the way MusicBrainz Picard writes them (and Navidrome reads them): the release's date in
+    // DATE, the first release in ORIGINALDATE. MP4 has one date atom, which gets the release date.
+    if (isMp4(abs)) patch.releaseDate = r.date;
+    else {
+      patch.recordingDate = r.date;
+      patch.releaseDate = '';
+    }
+    if (t) {
+      patch.track = t.position;
+      patch.disc = t.disc;
+      patch.trackCount = discTracks;
+      patch.mbTrackId = t.recordingId;
+      patch.mbReleaseTrackId = t.trackId;
+      patch.mbArtistId = t.artistId;
+      if (opts.titles) patch.title = t.title;
+    }
+    return patch;
+  }
+
+  /** What matching the album to a MusicBrainz release would change, song by song. Writes nothing. */
+  async planMusicBrainz(albumId: string, releaseId: string, opts: { titles: boolean }): Promise<MbPlan> {
+    await this.requireReady();
+    const [{ album, songs, files }, release] = await Promise.all([this.albumFiles(albumId), this.mb.release(releaseId)]);
+    const matched = this.matchTracks(files, release.tracks);
+    const plan: MbPlan = { release, songs: [], unchanged: 0, unmatched: [], problems: [], album: { id: album.id, name: album.name, artist: album.albumArtist } };
+    for (const s of songs) if (!files.some((f) => f.song.id === s.id)) plan.problems.push(`${s.title}: Tidepool can't read this file.`);
+    for (const f of files) {
+      const t = matched.get(f.song.id);
+      if (!t) plan.unmatched.push(f.tags.title || f.song.title);
+      const d = diffPatch(f.tags, this.releasePatch(release, f.abs, t, opts));
+      const fields = Object.keys(d).filter((k) => k !== 'raw') as (keyof TagSet)[];
+      if (!fields.length) {
+        plan.unchanged++;
+        continue;
+      }
+      plan.songs.push({ id: f.song.id, title: f.tags.title || f.song.title, path: this.relPath(f.song), track: t ? `${release.discCount > 1 ? `${t.disc}-` : ''}${t.position}. ${t.title}` : null, changes: fields.map((k) => ({ field: FIELD_NAMES[k] ?? k, before: f.tags[k], after: d[k] })) });
+    }
+    return plan;
+  }
+
+  /** Tag the album from a MusicBrainz release (logged, undoable), then have Navidrome rescan. */
+  async applyMusicBrainz(user: UserRow | null, albumId: string, releaseId: string, opts: { titles: boolean }): Promise<LibOp> {
+    await this.requireReady();
+    const [{ album, files }, release] = await Promise.all([this.albumFiles(albumId), this.mb.release(releaseId)]);
+    if (!files.length) throw badRequest('Tidepool can’t read any of this album’s files.');
+    const matched = this.matchTracks(files, release.tracks);
+    const patches = new Map(files.map((f) => [f.song.id, this.releasePatch(release, f.abs, matched.get(f.song.id), opts)]));
+    const op = this.startOp('retag', `Tagged “${album.name}” by ${album.albumArtist} from MusicBrainz (${[release.date, release.country, release.format].filter(Boolean).join(', ') || release.title})`, user, false);
+    void this.exclusive(() => this.retagSongs(op.id, files.map((f) => f.song), (_cur, s) => patches.get(s.id) ?? null));
+    return op;
+  }
+
+  /* ------------------------------------------------------------ genres, picked by you */
+
+  /** The albums an artist page covers: albums whose album artist is this artist. */
+  private async artistAlbums(artistId: string): Promise<NnAlbum[]> {
+    const albums = (await this.native.albums()).filter((a) => !a.missing);
+    const own = albums.filter((a) => a.albumArtistId === artistId);
+    if (own.length) return own;
+    // Older Navidrome: match by name through one of the artist's albums.
+    return albums.filter((a) => a.id === artistId);
+  }
+
+  /**
+   * Genre ideas for an album or an artist, from MusicBrainz votes (and Last.fm tags when a key is
+   * set), most votes first. Nothing is written: you pick which to use.
+   */
+  async genreIdeas(target: { albumId?: string; artistId?: string }): Promise<GenreIdeas> {
+    await this.requireReady();
+    const known = new Map((await this.native.genres().catch(() => [])).map((g) => [genreKey(g.name), g.name]));
+    let albums: NnAlbum[] = [];
+    let artistName = '';
+    let rgId = '';
+    let albumName = '';
+    let artistMbid = '';
+    if (target.albumId) {
+      const { album, files } = await this.albumFiles(target.albumId);
+      albums = [album];
+      artistName = album.albumArtist;
+      albumName = album.name;
+      rgId = files.find((f) => f.tags.mbReleaseGroupId)?.tags.mbReleaseGroupId ?? '';
+      artistMbid = files.find((f) => f.tags.mbAlbumArtistId)?.tags.mbAlbumArtistId ?? '';
+    } else if (target.artistId) {
+      albums = await this.artistAlbums(target.artistId);
+      artistName = albums[0]?.albumArtist ?? '';
+      for (const a of albums.slice(0, 3)) {
+        const songs = await this.native.albumSongs(a.id).catch(() => [] as NnSong[]);
+        const s = songs.find((x) => !x.missing && existsSync(this.abs(x)));
+        if (s) {
+          artistMbid = readTags(this.abs(s)).mbAlbumArtistId;
+          if (artistMbid) break;
+        }
+      }
+    }
+    if (!albums.length) throw notFound('No albums found for that artist in your library.');
+    const current = dedupeGenres(albums.flatMap((a) => a.genres?.map((g) => g.name) ?? (a.genre ? [a.genre] : [])));
+    const tally = new Map<string, { name: string; votes: number; sources: Set<string> }>();
+    const add = (name: string, votes: number, source: string) => {
+      const n = tidyGenre(name);
+      if (!n || n.length > 40 || votes <= 0) return;
+      const k = genreKey(n);
+      const cur = tally.get(k) ?? { name: known.get(k) ?? n, votes: 0, sources: new Set<string>() };
+      cur.votes += votes;
+      cur.sources.add(source);
+      tally.set(k, cur);
+    };
+    const errors: string[] = [];
+    try {
+      if (target.albumId) {
+        if (!rgId) rgId = (await this.mb.findReleaseGroup(artistName, albumName))?.id ?? '';
+        for (const g of await this.mb.releaseGroupGenres(rgId)) add(g.name, g.count, 'MusicBrainz (album)');
+      }
+      const ar = await this.mb.artistGenres(artistName, artistMbid);
+      for (const g of ar?.genres ?? []) add(g.name, target.albumId ? Math.max(1, Math.round(g.count / 2)) : g.count, 'MusicBrainz (artist)');
+    } catch (err) {
+      errors.push(`MusicBrainz didn’t answer (${(err as Error).message}).`);
+    }
+    if (this.lfm.configured) {
+      try {
+        const tags = await this.lfm.topTags(artistName, target.albumId ? albumName : undefined);
+        for (const t of tags.slice(0, 10)) if (!/\d{4}|seen live|favou?rite|albums? i own|female|male|vocalists?|american|british|french|usa|uk/i.test(t.name)) add(t.name, Math.max(1, Math.round(t.count / 20)), 'Last.fm');
+      } catch {
+        /* optional */
+      }
+    }
+    const suggestions = [...tally.values()]
+      .sort((a, b) => b.votes - a.votes)
+      .slice(0, 16)
+      .map((t) => ({ name: t.name, votes: t.votes, sources: [...t.sources], inLibrary: known.has(genreKey(t.name)) }));
+    return {
+      target: target.albumId ? { kind: 'album', id: target.albumId, name: albumName, artist: artistName } : { kind: 'artist', id: target.artistId!, name: artistName, artist: artistName },
+      albums: albums.map((a) => ({ id: a.id, name: a.name, genres: a.genres?.map((g) => g.name) ?? (a.genre ? [a.genre] : []), coverId: `al-${a.id}` })),
+      current,
+      suggestions,
+      libraryGenres: [...known.values()].sort((a, b) => a.localeCompare(b)),
+      errors,
+    };
+  }
+
+  /** What setting these genres on these albums would change (a dry run). */
+  async planAlbumGenres(albumIds: string[], genres: string[]): Promise<TagEditPlan> {
+    await this.requireReady();
+    const clean = dedupeGenres(genres.map(tidyGenre).filter(Boolean));
+    const edits: TagEdit[] = [];
+    for (const id of albumIds) for (const s of (await this.native.albumSongs(id)).filter((x) => !x.missing)) edits.push({ id: s.id, patch: { genres: clean } });
+    if (!edits.length) throw badRequest('Those albums have no songs.');
+    return this.planTagEdit(edits);
+  }
+
   /* ------------------------------------------------------------ after downloads */
 
   /** Called when a download lands: merge any album it split from, and apply genre rules. */
@@ -1687,3 +1927,4 @@ function orderSteps(steps: InternalStep[]): InternalStep[] {
   const rank = { retag: 0, trash: 1, move: 2 } as const;
   return steps.map((st, i) => ({ st, i })).sort((a, b) => rank[a.st.kind] - rank[b.st.kind] || a.i - b.i).map((x) => x.st);
 }
+

@@ -23,10 +23,17 @@ export function registerLibToolsRoutes(app: FastifyInstance, ctx: Ctx): void {
     return lt.setFolder(body.libraryId, body.folder);
   });
 
+  app.post('/api/libtools/folders/check', async (req) => {
+    requireAdmin(req);
+    const body = parse(z.object({ libraryId: z.number().int(), folder: z.string().min(1).max(1000) }).strict(), req.body);
+    return lt.checkFolder(body.libraryId, body.folder);
+  });
+
   app.put('/api/libtools/options', async (req) => {
     requireAdmin(req);
-    const body = parse(z.object({ autoMerge: z.boolean().optional(), autoGenreRules: z.boolean().optional(), fillLyrics: z.boolean().optional() }).strict(), req.body);
+    const body = parse(z.object({ autoMerge: z.boolean().optional(), autoGenreRules: z.boolean().optional(), fillLyrics: z.boolean().optional(), trashDays: z.number().int().min(0).max(3650).optional() }).strict(), req.body);
     ctx.settings.set({
+      ...(body.trashDays !== undefined ? { libTrashDays: body.trashDays } : {}),
       ...(body.autoMerge !== undefined ? { autoMergeAlbums: body.autoMerge } : {}),
       ...(body.autoGenreRules !== undefined ? { autoGenreRules: body.autoGenreRules } : {}),
       ...(body.fillLyrics !== undefined ? { fillLyrics: body.fillLyrics } : {}),
@@ -93,17 +100,51 @@ export function registerLibToolsRoutes(app: FastifyInstance, ctx: Ctx): void {
     return { ok: true };
   });
 
+  const mergeBody = z.object({ albumIds: ids, targetId: z.string().max(100).optional(), moveFiles: z.boolean().optional() }).strict();
+
   app.post('/api/libtools/merge/preview', async (req): Promise<MergePlan> => {
     requireAdmin(req);
-    const body = parse(z.object({ albumIds: ids, targetId: z.string().max(100).optional() }).strict(), req.body);
-    const { internal: _internal, ...plan } = await lt.planMerge(body.albumIds, body.targetId);
+    const body = parse(mergeBody, req.body);
+    const { internal: _internal, ...plan } = await lt.planMerge(body.albumIds, body.targetId, { moveFiles: body.moveFiles });
     return plan;
   });
 
   app.post('/api/libtools/merge', async (req) => {
     const auth = requireAdmin(req);
-    const body = parse(z.object({ albumIds: ids, targetId: z.string().max(100).optional() }).strict(), req.body);
-    return lt.merge(auth.user, body.albumIds, body.targetId);
+    const body = parse(mergeBody, req.body);
+    return lt.merge(auth.user, body.albumIds, body.targetId, { moveFiles: body.moveFiles });
+  });
+
+  /* Fix all: several merges as one batch (undo together from History). */
+  app.post('/api/libtools/merge/all', async (req) => {
+    const auth = requireAdmin(req);
+    const body = parse(z.object({ groups: z.array(z.object({ albumIds: ids, targetId: z.string().max(100).optional() }).strict()).min(1).max(500), moveFiles: z.boolean().optional() }).strict(), req.body);
+    return lt.mergeMany(auth.user, body.groups, { moveFiles: body.moveFiles });
+  });
+
+  /* From an album page: merge with another album, match to MusicBrainz. */
+  app.get<{ Params: { id: string } }>('/api/libtools/albums/:id/merge-candidates', async (req) => {
+    requireAdmin(req);
+    return lt.mergeCandidates(req.params.id);
+  });
+
+  app.get<{ Params: { id: string }; Querystring: { artist?: string; album?: string } }>('/api/libtools/albums/:id/musicbrainz', async (req) => {
+    requireAdmin(req);
+    const q = parse(z.object({ artist: z.string().max(300).optional(), album: z.string().max(300).optional() }), req.query);
+    return lt.musicbrainzMatches(req.params.id, q);
+  });
+
+  const mbBody = z.object({ releaseId: z.string().regex(/^[0-9a-f-]{36}$/i), titles: z.boolean().default(false) }).strict();
+  app.post<{ Params: { id: string } }>('/api/libtools/albums/:id/musicbrainz/preview', async (req) => {
+    requireAdmin(req);
+    const body = parse(mbBody, req.body);
+    return lt.planMusicBrainz(req.params.id, body.releaseId, { titles: body.titles });
+  });
+
+  app.post<{ Params: { id: string } }>('/api/libtools/albums/:id/musicbrainz', async (req) => {
+    const auth = requireAdmin(req);
+    const body = parse(mbBody, req.body);
+    return lt.applyMusicBrainz(auth.user, req.params.id, body.releaseId, { titles: body.titles });
   });
 
   /* genres */
@@ -118,9 +159,21 @@ export function registerLibToolsRoutes(app: FastifyInstance, ctx: Ctx): void {
     return lt.changeGenres(auth.user, body.from, body.to, body.remember);
   });
 
+  app.get<{ Querystring: { albumId?: string; artistId?: string } }>('/api/libtools/genres/ideas', async (req) => {
+    requireAdmin(req);
+    const q = parse(z.object({ albumId: z.string().max(100).optional(), artistId: z.string().max(100).optional() }).refine((v) => v.albumId || v.artistId, 'Which album or artist?'), req.query);
+    return lt.genreIdeas(q);
+  });
+
+  app.post('/api/libtools/genres/albums/preview', async (req) => {
+    requireAdmin(req);
+    const body = parse(z.object({ albumIds: z.array(z.string().min(1).max(100)).min(1).max(500), genres: z.array(genre.min(1)).max(10) }).strict(), req.body);
+    return lt.planAlbumGenres(body.albumIds, body.genres);
+  });
+
   app.post('/api/libtools/genres/albums', async (req) => {
     const auth = requireAdmin(req);
-    const body = parse(z.object({ albumIds: ids, genres: z.array(genre.min(1)).max(10) }).strict(), req.body);
+    const body = parse(z.object({ albumIds: z.array(z.string().min(1).max(100)).min(1).max(500), genres: z.array(genre.min(1)).max(10) }).strict(), req.body);
     return lt.setAlbumGenres(auth.user, body.albumIds, body.genres);
   });
 
@@ -208,8 +261,32 @@ export function registerLibToolsRoutes(app: FastifyInstance, ctx: Ctx): void {
     return lt.getOp(req.params.id);
   });
 
+  app.get<{ Params: { id: string } }>('/api/libtools/ops/:id/files', async (req) => {
+    requireAdmin(req);
+    return lt.opFiles(req.params.id);
+  });
+
   app.post<{ Params: { id: string } }>('/api/libtools/ops/:id/undo', async (req) => {
     const auth = requireAdmin(req);
     return lt.undo(auth.user, req.params.id);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/libtools/batches/:id/undo', async (req) => {
+    const auth = requireAdmin(req);
+    return lt.undoBatch(auth.user, req.params.id);
+  });
+
+  /* trash: removed copies wait here until emptied (never automatically unless a limit is set) */
+  app.get('/api/libtools/trash', async (req) => {
+    requireAdmin(req);
+    return lt.trashInfo();
+  });
+
+  app.post('/api/libtools/trash/empty', async (req) => {
+    const auth = requireAdmin(req);
+    parse(z.object({ confirm: z.literal('EMPTY') }).strict(), req.body);
+    const n = await lt.purgeTrash(true);
+    ctx.audit.log({ userId: auth.user.id, username: auth.user.username, action: 'library.trash.empty', detail: `${n} folders` });
+    return { emptied: n };
   });
 }

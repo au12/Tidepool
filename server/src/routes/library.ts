@@ -53,6 +53,17 @@ export function registerLibraryRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   /* library album/artist → the same thing on Tidal */
   app.get<{ Params: { id: string } }>('/api/library/album/:id/tidal', async (req) => ctx.playlistSongs.tidalAlbum(requireUser(req).user, req.params.id.slice(0, 200)));
+  /* Fans also like: Tidal's similar artists for an artist in your library (Navidrome 0.65 has no Last.fm by default). */
+  app.get<{ Querystring: { name?: string } }>('/api/library/fans-also-like', async (req) => {
+    const auth = requireUser(req);
+    const q = parse(z.object({ name: z.string().trim().min(1).max(300) }), req.query);
+    return ctx.library.withUser(auth.user.id, async () => {
+      const artist = await ctx.discovery.resolveArtist(q.name);
+      if (!artist) return { artist: null, similar: [] };
+      const similar = await ctx.tidal.similarArtists(artist.id, 24).catch(() => []);
+      return { artist, similar: ctx.catalog.artists(similar) };
+    });
+  });
   app.get<{ Params: { id: string } }>('/api/library/artist/:id/tidal', async (req) => ctx.playlistSongs.tidalArtist(requireUser(req).user, req.params.id.slice(0, 200)));
 
   /* playlist mirrors */

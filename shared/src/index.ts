@@ -381,6 +381,8 @@ export interface SecurityOverview {
 
 export type FindReason =
   | { type: 'similar-artist'; seed: string }
+  | { type: 'further-out'; seed: string }
+  | { type: 'artist-radio'; seed: string }
   | { type: 'radio'; seed: string }
   | { type: 'listenbrainz' }
   | { type: 'lastfm'; seed: string }
@@ -400,6 +402,8 @@ export interface ForYou {
   finds: FindItem[];
   newReleases: Album[];
   rails: { title: string; seed: Artist | null; tracks: Track[] }[];
+  /** "Artists like X": artists you don't have yet, from Tidal's similar artists. */
+  artistRails: { title: string; seed: Artist | null; artists: Artist[] }[];
   warming: boolean;
 }
 
@@ -832,6 +836,8 @@ export interface LibToolsStatus {
   autoMerge: boolean;
   autoGenreRules: boolean;
   fillLyrics: boolean;
+  /** Days removed files stay in the trash; 0 keeps them until you empty it. */
+  trashDays: number;
 }
 
 /** The tags Navidrome uses to decide which songs form one album, read from one of its files. */
@@ -1207,4 +1213,75 @@ export interface EqSearchResult {
   source: string;
   /** Path inside the AutoEq results folder. */
   path: string;
+}
+
+/* ------------------------------------------------------------------ MusicBrainz, genre ideas */
+
+export interface MbReleaseHit {
+  id: string;
+  title: string;
+  artist: string;
+  date: string;
+  country: string;
+  format: string;
+  trackCount: number;
+  label: string;
+  catalogNumber: string;
+  status: string;
+  disambiguation: string;
+  releaseGroupId: string;
+  primaryType: string;
+  score: number;
+}
+
+export interface MbTrack {
+  disc: number;
+  position: number;
+  title: string;
+  length: number;
+  recordingId: string;
+  trackId: string;
+  artist: string;
+  artistId: string;
+}
+
+export interface MbRelease extends MbReleaseHit {
+  artistId: string;
+  originalDate: string;
+  releaseType: string;
+  discCount: number;
+  tracks: MbTrack[];
+  genres: { name: string; count: number }[];
+}
+
+export interface MbGenre {
+  name: string;
+  count: number;
+}
+
+
+export interface MbMatches {
+  album: { id: string; name: string; artist: string; songs: number; coverId: string };
+  /** The release the files are tagged with now, if any. */
+  current: string;
+  candidates: MbReleaseHit[];
+}
+
+export interface MbPlan {
+  album: { id: string; name: string; artist: string };
+  release: MbRelease;
+  songs: { id: string; title: string; path: string; track: string | null; changes: { field: string; before: unknown; after: unknown }[] }[];
+  unchanged: number;
+  /** Songs that matched no track of the release: they get the album details only. */
+  unmatched: string[];
+  problems: string[];
+}
+
+export interface GenreIdeas {
+  target: { kind: 'album' | 'artist'; id: string; name: string; artist: string };
+  albums: { id: string; name: string; genres: string[]; coverId: string }[];
+  current: string[];
+  suggestions: { name: string; votes: number; sources: string[]; inLibrary: boolean }[];
+  libraryGenres: string[];
+  errors: string[];
 }
