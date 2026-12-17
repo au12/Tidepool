@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.5.0 — 2026-12-16
 
 A safer, fuller Fix library built around albums that show up twice, Discover with far more variety, Fans also like on artist pages, A–Z bars in the phone apps, and one-tap diagnostics from every app.
 
