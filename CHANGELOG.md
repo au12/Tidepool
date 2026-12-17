@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+A safer, fuller Fix library built around albums that show up twice, Discover with far more variety, Fans also like on artist pages, A–Z bars in the phone apps, and one-tap diagnostics from every app.
+
+### Added
+- **Merge with another album, from the album page.** Admins get **Fix this album** on every album: pick the other copy from that artist's albums, see exactly what will change, and merge. The Duplicates list now says in plain words why Navidrome split each album (a different MusicBrainz release, release date, edition or album artist), which is why two albums with the same name and cover showed up separately.
+- **Fix one or fix all.** Every duplicate group can be fixed on its own, or tick several and **Fix all**; a batch undoes in one go with **Undo all**.
+- **Tag from MusicBrainz.** Match an album to a MusicBrainz release (date, country, format and track count shown) and Tidepool writes the album details, ids, label, catalogue number and dates the way MusicBrainz Picard does. Your song titles stay unless you ask for MusicBrainz's.
+- **Pick genres for an album or artist.** Suggestions come from MusicBrainz and Last.fm with vote counts and sources; you choose, preview and apply. Nothing is guessed from the sound.
+- **Folders per library.** Give each library its own container path (like `/adam-music` for `/mnt/user/Media/Music`); Tidepool finds which Navidrome library lives where, or you type it on the Setup tab and **Check** it first.
+- **Fans also like** at the bottom of artist pages on the web and in the phone apps, from Tidal's similar artists.
+- **A–Z bar** in the iPhone and Android apps on Songs, Albums (sorted by title or artist), Artists and Favorites. Songs now list A to Z, and Favorites can be sorted by title or artist.
+- **Send diagnostics** in Settings on the web, iPhone, Android and Mac: recent errors, crash reports and device details (no passwords) go to your server. **Admin → Diagnostics** downloads everything as one file, shows problems and crashes, marks moments in the log and has a Debug mode. [More](docs/diagnostics.md)
+
+### Changed
+- **Nothing in Fix library happens on its own.** Automatic merging after downloads and automatic genre rules are off unless you turn them on.
+- **Undo has no time limit, and undos can be redone.** Removed files stay in the library's hidden trash until you empty it (or set it to empty itself after so many days). History shows every file and tag a change touched.
+- **Merges put the songs in one folder named just the album**, like `Daft Punk/Random Access Memories`, without tidarr's `[5RA0e1]` codes. Shown in the preview; turn it off to only fix tags.
+- **Discover has far more variety.** Picks spread across many of your artists instead of a handful, reach further out from them, add artist radio, and skip songs you were shown in the last two weeks.
+- **Autoplay and mixes keep working on Navidrome 0.65**, which no longer asks Last.fm for similar songs by default: Tidepool fills in from Tidal.
+- **The server restarts itself after a crash** (a few times, with a pause between), and notes it for diagnostics.
+
+### Fixed
+- **Merges now stick.** A merge only set some of the tags Navidrome groups albums by, so a merged album could split again after a rescan. It now sets the MusicBrainz release, original and release dates, edition and totals on every song, and no longer overwrote the full date with just the year.
+- **Safer writes.** Each file is written to a copy and read back (tags and audio) before it replaces the original; covers left in emptied folders go to the trash instead of being deleted.
+- **Android tabs.** Tapping a tab always goes back to that section's first page, even from deep inside it, and the tab stays highlighted on its sub-pages.
+
 ## v3.4.0 — 2026-12-16
 
 Casting with nothing to set up, on every app: phones and Macs find speakers themselves, Tidepool decides whether the server or your phone plays to them, and Android gets AirPlay.

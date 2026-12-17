@@ -59,7 +59,8 @@ It's built for the people in your house who just want to find music, not manage 
 - Browse Tidal's editorial pages, moods and genres.
 
 **Discover**
-- **Today**: a fresh set of songs every morning, picked from what you actually play in Navidrome (plus ListenBrainz or Last.fm if you add them), with a reason for each pick.
+- **Today**: a fresh set of songs every morning, picked from what you actually play in Navidrome (plus ListenBrainz or Last.fm if you add them), with a reason for each pick. Picks spread across many of your artists, reach further out from them, and skip what you've already been shown.
+- **Fans also like** at the bottom of every artist page: similar artists from Tidal.
 - **Swipe deck**: songs play as soon as a card appears. Swipe right to love, left to skip, up to get it. Swipe through your picks, an artist's radio, a mix, or any playlist.
 - **New from your artists**: fresh releases from the artists in your library, and automatic grabs from the ones you follow.
 - **Push notifications** for your daily finds and when something you asked for is ready.
@@ -72,11 +73,12 @@ It's built for the people in your house who just want to find music, not manage 
 - Follow artists (or have favoriting them follow them) to get their new releases automatically: pick which kinds of releases, optionally fill in the back catalog, with a monthly limit.
 
 **Fix library** (admins)
-- Merge albums that show up twice (tidarr's single-song albums next to the full album), with a preview, quality-aware duplicate handling and automatic merging after downloads.
-- Clean up genres: suggested merges of spellings, rename, and genres for albums that have none, applied to new music too.
+- Merge albums that show up twice even though the name and cover match (different MusicBrainz releases, dates or album artists), from the Duplicates list or from an album page with **Merge with another album**. Every merge is previewed, says why the albums were split, and puts the songs in one folder named just the album.
+- Tag an album from MusicBrainz, and pick genres for an album or artist from MusicBrainz and Last.fm suggestions (never guessed from the sound).
+- Nothing changes on its own: fix one at a time or tick several and **Fix all**. Clean up genre spellings and give genre-less albums one.
 - Complete albums you only have part of, upgrade lossy albums to lossless, and fill in missing lyrics from LRCLIB.
 - Artists with no picture in Navidrome get their photo from Tidal, nightly and after downloads (Navidrome 0.61+; nothing is added to your music folders).
-- Every change can be undone for 30 days. [More](docs/library-tools.md)
+- Point Tidepool at each library's folder with any container path (like `/adam-music`). Files are written to a copy and checked before they replace the original, and every change can be undone (and redone), however old. [More](docs/library-tools.md)
 
 **Downloads and playlists**
 - Import Spotify and Apple Music playlists, review the matches, and get the missing songs.
@@ -104,7 +106,7 @@ It's built for the people in your house who just want to find music, not manage 
    docker exec tidarr cat /shared/.tidarr-api-key
    ```
 
-To use **Fix library**, also fill in the template's **Music folders** path with the share that holds your music (for example `/mnt/user/Media`). It's optional; everything else works without it.
+To use **Fix library**, also give Tidepool your music folders: fill in the template's **Music folders** path with the share that holds your music (for example `/mnt/user/Media`), or add a path per library, like container `/adam-music` → host `/mnt/user/Media/Music` ([steps](docs/library-tools.md#setup-show-tidepool-your-music-folders)). It's optional; everything else works without it.
 
 Settings are saved in the database under `/config`, so they survive updates and you never have to edit the container to change them.
 
@@ -119,7 +121,9 @@ services:
     container_name: tidepool
     restart: unless-stopped
     ports: ["8433:8433"]
-    volumes: ["./tidepool:/config", "/path/to/music:/media"]   # /media is optional: it lets Fix library edit files
+    volumes:
+      - ./tidepool:/config
+      - /path/to/music:/adam-music   # optional, one per library, any name: lets Fix library edit files
     environment:
       TZ: America/New_York
     read_only: true
@@ -159,6 +163,7 @@ Native apps for iPhone and Android live in `apps/ios` (SwiftUI) and `apps/androi
 - An equalizer with a 10-band custom curve or a correction profile for your headphones from AutoEq (thousands of models).
 - Downloaded playlists keep themselves up to date, the next few songs are saved ahead on Wi-Fi so a dead zone doesn't stop the music, and favorites made offline are sent later.
 - Uses Tidepool's home address on your Wi-Fi and the public one away (Admin → Settings → Home address).
+- An A–Z bar on Songs, Albums, Artists and Favorites to jump straight to a letter.
 - Siri, Shortcuts and widgets on iPhone; Google Assistant ("Hey Google, play the album Harvest on Tidepool") and app shortcuts on Android. [More](docs/voice-and-shortcuts.md)
 
 The apps sign in to Tidepool (two-step sign-in rules still apply) and stream through it, so Navidrome never needs to be reachable from the internet and the app never stores your Navidrome password.
@@ -210,6 +215,10 @@ Only the things the container needs before the app starts:
 | `ADMIN_CIDRS` | Emergency only. If a network change locks you out of Admin, Settings, set this to your network (for example `192.168.1.0/24`), fix the setting in the app, then remove it. |
 
 **Upgrading from an older version?** Variables like `TIDARR_URL`, `NAVIDROME_URL` or `PUBLIC_URL` are copied into Admin, Settings the first time the new version starts (your old `TIDARR_URL` becomes the first tidarr). After that they're ignored, and the log tells you which ones you can delete from the container.
+
+### Something not working?
+
+**Settings → Send diagnostics** in any app sends recent errors, crash reports and device details (no passwords) to your server; an admin downloads everything as one file from **Admin → Diagnostics**. [More](docs/diagnostics.md)
 
 Good to know:
 - Spotify playlist import reads the public embed, so very long playlists import their first 100 or so songs.
