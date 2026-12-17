@@ -121,8 +121,8 @@ enum Library {
     }
 
     /// Every song, 100 at a time (Navidrome lists them all for an empty search).
-    static func allSongs(offset: Int) async throws -> [Song] {
-        try await fetch(SearchBody.self, "search3", ["query": "", "songCount": "100", "songOffset": String(offset), "albumCount": "0", "artistCount": "0"]).searchResult3?.song ?? []
+    static func allSongs(offset: Int, size: Int = 100) async throws -> [Song] {
+        try await fetch(SearchBody.self, "search3", ["query": "", "songCount": String(size), "songOffset": String(offset), "albumCount": "0", "artistCount": "0"]).searchResult3?.song ?? []
     }
 
     static func search(_ q: String) async throws -> SearchBody.Result {
