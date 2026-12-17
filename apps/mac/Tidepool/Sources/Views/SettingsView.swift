@@ -9,6 +9,7 @@ struct SettingsView: View {
             PlaybackSettings().tabItem { Label("Playback", systemImage: "play.circle") }
             ControlsSettings().tabItem { Label("Controls", systemImage: "keyboard") }
             StorageSettings().tabItem { Label("Storage", systemImage: "internaldrive") }
+            DiagnosticsSettings().tabItem { Label("Diagnostics", systemImage: "ladybug") }
         }
         .frame(width: 480)
         .scenePadding()
@@ -176,6 +177,46 @@ private struct StorageSettings: View {
             }
             Text("Tidepool keeps copies of what you've browsed so it opens fast and works offline. Clearing it is safe; it fills again as you browse.")
                 .font(.callout).foregroundStyle(.secondary)
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// Settings ▸ Diagnostics: send what went wrong on this Mac to the Tidepool server.
+private struct DiagnosticsSettings: View {
+    @Environment(AppSession.self) private var session
+    @State private var text = ""
+    @State private var sending = false
+    @State private var status: String?
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("What happened? (optional)", text: $text, axis: .vertical)
+                    .lineLimit(3...8)
+                HStack {
+                    if let status { Text(status).foregroundStyle(.secondary) }
+                    Spacer()
+                    if sending { ProgressView().controlSize(.small) }
+                    Button("Send Diagnostics") {
+                        sending = true
+                        Task {
+                            do {
+                                try await Diagnostics.shared.send(note: text, api: session.api, state: Diagnostics.currentState())
+                                text = ""
+                                status = "Sent. Thanks, that helps."
+                            } catch {
+                                status = error.localizedDescription
+                            }
+                            sending = false
+                        }
+                    }
+                    .disabled(sending || !session.isSignedIn)
+                }
+            } footer: {
+                Text("Sends this Mac's recent errors, songs that wouldn't play, crash reports from macOS, what was playing, and the Mac model and macOS version, but no passwords. Your admin downloads it from Admin ▸ Diagnostics on the web. Tidepool \(Diagnostics.appVersion) (\(Diagnostics.build)), \(Diagnostics.shared.eventCount) things noted.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
     }

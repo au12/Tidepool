@@ -51,6 +51,7 @@ class TidepoolApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        app.tidepool.android.core.Diagnostics.init(this)
         prefs = Prefs(this)
         scrobbler = Scrobbler(this)
         addresses = AddressPicker(this)

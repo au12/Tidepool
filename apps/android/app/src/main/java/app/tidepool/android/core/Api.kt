@@ -86,12 +86,14 @@ class Api(val base: String, val token: String?) {
         val resp = try {
             client.newCall(req).execute()
         } catch (e: IOException) {
+            Diagnostics.note("request", "${req.method} ${req.url.encodedPath} couldn't reach the server", mapOf("error" to "${e.javaClass.simpleName}: ${e.message ?: ""}", "host" to req.url.host))
             throw ApiException.Offline()
         }
         resp.use {
             val text = it.body?.string() ?: ""
             if (it.isSuccessful) return@withContext text
             val msg = runCatching { json.decodeFromString(ErrorBody.serializer(), text).message }.getOrNull()
+            if (it.code >= 500 || it.code == 429) Diagnostics.note("request", "${req.method} ${req.url.encodedPath} → ${it.code}", mapOf("message" to (msg ?: "")))
             if (it.code == 401) throw ApiException.Unauthorized(msg ?: "Please sign in again.")
             throw ApiException.Server(msg ?: "The server returned an error (${it.code}).")
         }

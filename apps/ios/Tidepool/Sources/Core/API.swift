@@ -83,16 +83,21 @@ struct API: Sendable {
         } catch let e as URLError {
             switch e.code {
             case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .cannotFindHost, .cannotConnectToHost, .timedOut, .internationalRoamingOff:
+                Diagnostics.shared.note("request", "\(req.httpMethod ?? "GET") \(req.url?.path ?? "") couldn't reach the server", ["error": "\(e.code.rawValue) \(e.localizedDescription)", "host": req.url?.host ?? ""])
                 throw APIError.offline
             case .cancelled:
                 throw CancellationError()
             default:
+                Diagnostics.shared.note("request", "\(req.httpMethod ?? "GET") \(req.url?.path ?? "") failed", ["error": "\(e.code.rawValue) \(e.localizedDescription)"])
                 throw APIError.server(e.localizedDescription)
             }
         }
         guard let http = resp as? HTTPURLResponse else { throw APIError.server("No response from the server.") }
         if (200..<300).contains(http.statusCode) { return data }
         let msg = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.message
+        if http.statusCode >= 500 || http.statusCode == 429 {
+            Diagnostics.shared.note("request", "\(req.httpMethod ?? "GET") \(req.url?.path ?? "") → \(http.statusCode)", ["message": msg ?? ""])
+        }
         if http.statusCode == 401 { throw APIError.unauthorized(msg ?? "Please sign in again.") }
         throw APIError.server(msg ?? "The server returned an error (\(http.statusCode)).")
     }

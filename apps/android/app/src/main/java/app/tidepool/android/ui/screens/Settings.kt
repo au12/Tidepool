@@ -92,6 +92,7 @@ fun SettingsScreen() {
     var limitPicker by remember { mutableStateOf(false) }
     var rgPicker by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf(false) }
+    var diagnostics by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
 
     PoolBackground(tint = Pool.glass, strength = 0.1f) {
@@ -154,6 +155,7 @@ fun SettingsScreen() {
                         Toasts.show("Cache cleared")
                     }
                 }
+                item { ValueRow("Send diagnostics", "") { diagnostics = true } }
                 item { ValueRow("Sign out", "", danger = true) { confirmSignOut = true } }
                 item { Footer("Tidepool ${BuildConfig.VERSION_NAME} · Little discoveries, washed up daily.") }
             }
@@ -211,6 +213,7 @@ fun SettingsScreen() {
         confirmButton = { TextButton(onClick = { rgPicker = false }) { Text("Done") } },
     )
     if (carPicker) CarPlaylistDialog { carPicker = false }
+    if (diagnostics) SendDiagnosticsDialog { diagnostics = false }
     if (confirmSignOut) AlertDialog(
         onDismissRequest = { confirmSignOut = false }, containerColor = Pool.surface,
         title = { Text("Sign out of Tidepool?") }, text = { Text("Your downloads stay on this phone.") },
@@ -287,4 +290,54 @@ private fun newer(a: String, b: String): Boolean {
         if (d != 0) return d > 0
     }
     return false
+}
+
+/** Settings → Send diagnostics: what went wrong on this phone, sent to the Tidepool server. */
+@Composable
+private fun SendDiagnosticsDialog(onDone: () -> Unit) {
+    val app = TidepoolApp.instance
+    var text by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (!sending) onDone() }, containerColor = Pool.surface,
+        title = { Text("Send diagnostics") },
+        text = {
+            Column {
+                Text(
+                    "Sends this phone's recent errors, songs that wouldn't play, why the app last stopped, what was playing, and the phone model and Android version. No passwords. Your admin downloads it from Admin → Diagnostics on the web.",
+                    color = Pool.ink2, fontSize = 13.sp,
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    text, { text = it }, label = { Text("What happened? (optional)") }, minLines = 3,
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                )
+                Text("Tidepool ${BuildConfig.VERSION_NAME} · ${app.tidepool.android.core.Diagnostics.count} things noted", color = Pool.ink3, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !sending, onClick = {
+                sending = true
+                app.scope.launch {
+                    val c = PlayerConnection.current.value
+                    val state = mapOf<String, Any?>(
+                        "playing" to c?.let { "${it.id} ${it.title}" },
+                        "isPlaying" to PlayerConnection.isPlaying.value,
+                        "isBuffering" to PlayerConnection.isBuffering.value,
+                        "positionSec" to PlayerConnection.position.value / 1000,
+                        "queue" to PlayerConnection.upNext.value.size,
+                        "offline" to app.offline,
+                        "connected" to app.network.connected.value,
+                        "metered" to app.network.metered.value,
+                        "usingHomeAddress" to (app.prefs.active.value != app.prefs.server.value),
+                        "streamingQuality" to app.streamingQuality.label,
+                    )
+                    runCatching { app.tidepool.android.core.Diagnostics.send(app.api, text, state) }
+                        .onSuccess { Toasts.show("Sent. Thanks, that helps."); onDone() }
+                        .onFailure { Toasts.show(it.message ?: "Couldn't send.") }
+                    sending = false
+                }
+            }) { Text(if (sending) "Sending…" else "Send") }
+        },
+        dismissButton = { TextButton(enabled = !sending, onClick = onDone) { Text("Cancel") } },
+    )
 }

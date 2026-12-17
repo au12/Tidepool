@@ -762,6 +762,7 @@ final class Player {
             player.remove(item)
             return
         }
+        Diagnostics.shared.note("playback", "A song wouldn't play", ["song": item.song.id, "title": item.song.title, "error": item.error.map { String(describing: $0) } ?? "", "log": item.errorLog()?.events.last.map { "\($0.errorStatusCode) \($0.errorComment ?? "")" } ?? ""])
         Toast.show("Couldn't play “\(item.song.title)”. Skipping.")
         if currentIndex + 1 < queue.count { load(index: currentIndex + 1, autoplay: true) } else { player.pause() }
     }
