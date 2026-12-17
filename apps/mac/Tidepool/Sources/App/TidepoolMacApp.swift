@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var keyMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Diagnostics.shared.start()
         NowPlaying.shared.start()
         #if DEBUG
         if ScreenshotMode.isOn { Task { await ScreenshotMode.apply() } }
@@ -73,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         Player.shared.saveState()
+        Diagnostics.shared.didLeaveCleanly("quit")
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

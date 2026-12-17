@@ -125,6 +125,14 @@ struct SettingsView: View {
             }
 
             Section {
+                NavigationLink {
+                    SendDiagnosticsView()
+                } label: { Label("Send diagnostics", systemImage: "ladybug") }
+            } footer: {
+                Text("If something isn't working, this sends recent errors and device details (no passwords) to your Tidepool server for your admin.")
+            }
+
+            Section {
                 HStack {
                     Text("Version")
                     Spacer()
@@ -283,5 +291,52 @@ struct HomeSectionsView: View {
         .scrollContentBackground(.hidden)
         .background(PoolBackground(tint: Theme.glass, strength: 0.1))
         .navigationTitle("Home sections")
+    }
+}
+
+/// Settings → Send diagnostics: what went wrong on this iPhone, sent to the Tidepool server.
+struct SendDiagnosticsView: View {
+    @Environment(AppSession.self) private var session
+    @State private var text = ""
+    @State private var sending = false
+    @State private var sent = false
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("What happened? (optional)", text: $text, axis: .vertical)
+                    .lineLimit(3...8)
+            } footer: {
+                Text("Sends this iPhone's recent errors, songs that wouldn't play, crash reports from iOS, what was playing, and the model and iOS version. No passwords. Your admin downloads it from Admin → Diagnostics on the web.")
+            }
+            Section {
+                Button {
+                    sending = true
+                    Task {
+                        do {
+                            try await Diagnostics.shared.send(note: text, api: session.api, state: Diagnostics.currentState())
+                            sent = true
+                            text = ""
+                            Toast.show("Sent. Thanks, that helps.")
+                        } catch {
+                            Toast.show(error.localizedDescription)
+                        }
+                        sending = false
+                    }
+                } label: {
+                    HStack {
+                        Label(sent ? "Sent" : "Send diagnostics", systemImage: sent ? "checkmark" : "paperplane")
+                        Spacer()
+                        if sending { ProgressView() }
+                    }
+                }
+                .disabled(sending)
+            } footer: {
+                Text("Tidepool \(Diagnostics.appVersion) (\(Diagnostics.build)) · \(Diagnostics.shared.eventCount) things noted on this iPhone")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(PoolBackground(tint: Theme.glass, strength: 0.1))
+        .navigationTitle("Send diagnostics")
     }
 }

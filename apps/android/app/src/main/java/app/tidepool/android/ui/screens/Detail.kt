@@ -15,6 +15,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items as lazyItems
+import app.tidepool.android.core.TPArtist
+import app.tidepool.android.ui.components.Shelf
+import kotlinx.serialization.Serializable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -278,6 +282,7 @@ fun ArtistScreen(artistId: String) {
     val data = rememberLoad(artistId) { app.library.artist(artistId) }
     val a = data.value
     val top = rememberLoad(a?.name) { a?.name?.let { runCatching { app.library.topSongs(it) }.getOrDefault(emptyList()) } ?: emptyList() }
+    val fans = rememberLoad(a?.name) { a?.name?.takeIf { !app.offline }?.let { n -> runCatching { app.api.get<FansBody>("/api/library/fans-also-like", mapOf("name" to n)).similar }.getOrDefault(emptyList()) } ?: emptyList() }
     val favs by app.favorites.ids.collectAsState()
     val art = navArt(a?.coverArt)
     val tint = rememberArtColor(art)
@@ -329,6 +334,11 @@ fun ArtistScreen(artistId: String) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "h-$title") { Text(title, style = MaterialTheme.typography.titleLarge, color = Pool.ink, modifier = Modifier.padding(horizontal = 20.dp)) }
                     items(albums, key = { it.id }) { Box(Modifier.padding(horizontal = 10.dp)) { AlbumCard(it, width = null) } }
                 }
+                // Tidal's similar artists (Navidrome 0.65 no longer has Last.fm's by default).
+                val similar = fans.value.orEmpty()
+                if (similar.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "fans") {
+                    Shelf("Fans also like") { lazyItems(similar, key = { it.id }) { TPArtistTile(it) } }
+                }
                 if (a == null) item(span = { GridItemSpan(maxLineSpan) }) { StateBox(loading = data.loading, error = data.error, retry = data.reload) }
             }
         }
@@ -337,6 +347,8 @@ fun ArtistScreen(artistId: String) {
     }
 }
 
+
+@Serializable private data class FansBody(val similar: List<TPArtist> = emptyList())
 
 /** Groups an artist's releases by OpenSubsonic release type; untagged counts as an album. */
 fun releaseGroups(albums: List<Album>, artistId: String): List<Pair<String, List<Album>>> {

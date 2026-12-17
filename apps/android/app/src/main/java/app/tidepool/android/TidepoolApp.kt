@@ -1,5 +1,6 @@
 package app.tidepool.android
 
+import app.tidepool.android.core.Diagnostics
 import android.app.Application
 import app.tidepool.android.core.Api
 import app.tidepool.android.core.AudioQuality
@@ -51,6 +52,7 @@ class TidepoolApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        Diagnostics.init(this)
         prefs = Prefs(this)
         scrobbler = Scrobbler(this)
         addresses = AddressPicker(this)

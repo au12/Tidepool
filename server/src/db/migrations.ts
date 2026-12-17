@@ -414,4 +414,27 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE cast_devices ADD COLUMN power_off TEXT NOT NULL DEFAULT 'woken'; -- never | woken | always: standby when casting stops
   ALTER TABLE cast_devices ADD COLUMN last_seen TEXT;
   `,
+  /* 9: library change batches and redo, discovery variety, diagnostics packets */ `
+  ALTER TABLE lib_ops ADD COLUMN batch_id TEXT;                -- changes made together by "Fix all"
+  ALTER TABLE lib_ops ADD COLUMN undoes TEXT;                  -- for an undo: the change it undid (undo the undo to redo)
+  CREATE INDEX lib_ops_batch ON lib_ops(batch_id);
+  CREATE TABLE discovery_seen (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    track_id TEXT NOT NULL,
+    artist_id TEXT,
+    seen_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, track_id)
+  );
+  CREATE INDEX discovery_seen_user ON discovery_seen(user_id, seen_at);
+  CREATE TABLE diagnostics (
+    id TEXT PRIMARY KEY,
+    user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    platform TEXT NOT NULL,             -- web | ios | android | mac | server
+    app_version TEXT,
+    device TEXT,
+    note TEXT,
+    size INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  `,
 ];

@@ -13,8 +13,14 @@ import { useQuery } from '@tanstack/react-query';
 import { plural, relative } from '../lib/format';
 import { toast } from '../state/toast';
 import { Backups } from './AdminBackups';
+import { AdminDiagnostics } from '../components/Diagnostics';
 
-type Tab = 'approvals' | 'status' | 'settings' | 'speakers' | 'people' | 'backups' | 'activity';
+function DiagnosticsTab() {
+  const settings = useAdminSettings(true);
+  return <AdminDiagnostics settings={settings.data} />;
+}
+
+type Tab = 'approvals' | 'status' | 'settings' | 'speakers' | 'people' | 'backups' | 'activity' | 'diagnostics';
 
 function Approvals() {
   const q = useApprovals(true);
@@ -903,6 +909,7 @@ export function Admin({ me }: { me: Me }) {
           { value: 'people', label: 'People' },
           { value: 'backups', label: 'Backups' },
           { value: 'activity', label: 'Activity' },
+          { value: 'diagnostics', label: 'Diagnostics' },
         ]}
       />
       <Link to="/admin/library" className="mt-4 flex items-center gap-3 rounded-3xl bg-surface p-4 hover:bg-surface-2">
@@ -920,6 +927,7 @@ export function Admin({ me }: { me: Me }) {
       {tab === 'people' && me.adminNetwork && <People me={me} />}
       {tab === 'backups' && me.adminNetwork && <Backups />}
       {tab === 'activity' && me.adminNetwork && <Activity />}
+      {tab === 'diagnostics' && me.adminNetwork && <DiagnosticsTab />}
     </div>
   );
 }

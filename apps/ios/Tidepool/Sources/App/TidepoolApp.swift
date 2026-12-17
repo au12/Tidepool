@@ -28,11 +28,13 @@ struct TidepoolApp: App {
         }
         .onChange(of: phase) { _, p in
             if p == .background {
+                Diagnostics.shared.didLeaveCleanly("background")
                 Player.shared.saveState()
                 // Keep reporting while music plays in the background; otherwise rest.
                 if !Player.shared.isPlaying { ConnectClient.shared.stop() }
                 WidgetBridge.update()
             }
+            if p == .active { Diagnostics.shared.didBecomeActive() }
             if p == .active, AppSession.shared.isSignedIn {
                 Scrobbler.shared.flush()
                 Downloads.shared.resumePending()
@@ -52,6 +54,7 @@ struct TidepoolApp: App {
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        Diagnostics.shared.start()
         AudioSession.configure()
         MainActor.assumeIsolated {
             NowPlaying.shared.start()

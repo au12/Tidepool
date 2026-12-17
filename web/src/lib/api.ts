@@ -1,4 +1,5 @@
 import type { ApiErrorBody } from '@tidepool/shared';
+import { note } from './diagnostics';
 
 let csrf: string | null = null;
 let onUnauthorized: (() => void) | null = null;
@@ -44,12 +45,14 @@ export async function api<T>(path: string, opts: { method?: Method; body?: unkno
     });
   } catch (err) {
     if ((err as Error).name === 'AbortError') throw err;
+    note('request', `${method} ${path.split('?')[0]} couldn’t reach the server`);
     throw new ApiError(0, 'offline', 'Can’t reach Tidepool. Check your connection.');
   }
   if (res.status === 204) return undefined as T;
   const data = (await res.json().catch(() => ({}))) as Partial<ApiErrorBody> & T;
   if (!res.ok) {
     if (res.status === 401 && data.error === 'unauthorized') onUnauthorized?.();
+    if (res.status >= 500 || res.status === 429) note('request', `${method} ${path.split('?')[0]} → ${res.status}`, { error: data.error, message: data.message });
     throw new ApiError(res.status, data.error ?? 'error', data.message ?? 'Something went wrong.', data.details);
   }
   return data as T;

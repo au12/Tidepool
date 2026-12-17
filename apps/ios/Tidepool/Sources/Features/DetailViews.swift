@@ -370,6 +370,7 @@ struct ArtistView: View {
     @Environment(Favorites.self) private var favorites
     @State private var artist: Artist?
     @State private var top: [Song] = []
+    @State private var fans: [TPArtist] = []
     @State private var error: String?
     @State private var selection = SelectionState()
     private let cols = [GridItem(.adaptive(minimum: 150), spacing: 16)]
@@ -410,6 +411,9 @@ struct ArtistView: View {
                         }
                     }
                 }
+                if !fans.isEmpty {
+                    Shelf(title: "Fans also like") { ForEach(fans) { TPArtistTile(artist: $0) } }
+                }
                 if artist == nil { StateView(loading: error == nil, error: error) { Task { await load() } } }
             }
             .padding(.bottom, 30)
@@ -418,6 +422,13 @@ struct ArtistView: View {
         .navigationBarTitleDisplayMode(.inline)
         .selectionBar($selection, all: Array(top.prefix(10)))
         .task { await load() }
+    }
+
+    private struct FansBody: Decodable { var similar: [TPArtist] }
+
+    /// Tidal's similar artists (Navidrome 0.65 no longer has Last.fm's by default).
+    private static func fansAlsoLike(_ name: String) async -> [TPArtist] {
+        (try? await AppSession.shared.api.send(FansBody.self, "/api/library/fans-also-like", query: ["name": name]))?.similar ?? []
     }
 
     private func playAll(shuffle: Bool) {
@@ -437,6 +448,7 @@ struct ArtistView: View {
             artist = a
             error = nil
             top = (try? await Library.topSongs(artist: a.name)) ?? []
+            fans = await Self.fansAlsoLike(a.name)
         } catch {
             self.error = error.localizedDescription
         }

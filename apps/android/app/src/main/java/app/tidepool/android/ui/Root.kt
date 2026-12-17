@@ -36,12 +36,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.activity.compose.BackHandler
@@ -118,7 +116,10 @@ private fun MainScaffold() {
     LaunchedEffect(toast) { toast?.let { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(it.second) } }
     val playerOpen by Nav.playerOpen.collectAsState()
     val hasQueue by PlayerConnection.hasQueue.collectAsState()
-    val backStack by nav.currentBackStackEntryAsState()
+    val stack by nav.currentBackStack.collectAsState()
+    // The section a page belongs to is the nearest tab below it in the back stack, so the tab
+    // stays highlighted on its sub-pages (Library → Artists → an artist still lights Library).
+    val section = stack.asReversed().firstNotNullOfOrNull { e -> tabs.firstOrNull { it.route == e.destination.route }?.route } ?: "home"
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
@@ -131,14 +132,16 @@ private fun MainScaffold() {
                     }
                     NavigationBar(containerColor = Pool.bg.copy(alpha = 0.97f), tonalElevation = androidx.compose.ui.unit.Dp(0f)) {
                         tabs.forEach { t ->
-                            val selected = backStack?.destination?.hierarchy?.any { it.route == t.route } == true
+                            val selected = section == t.route
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = {
+                                    // Always the top of that section, whether it's the one you're in or another.
+                                    Nav.playerOpen.value = false
+                                    if (selected && nav.popBackStack(t.route, inclusive = false)) return@NavigationBarItem
                                     nav.navigate(t.route) {
-                                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                        popUpTo(nav.graph.findStartDestination().id) { inclusive = t.route == "home" }
                                         launchSingleTop = true
-                                        restoreState = true
                                     }
                                 },
                                 icon = { Icon(t.icon, null) },

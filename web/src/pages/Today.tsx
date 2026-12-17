@@ -1,11 +1,12 @@
+import { Fragment } from 'react';
 import { Link } from 'react-router';
 import { motion, useReducedMotion } from 'motion/react';
 import { Layers, Search } from 'lucide-react';
-import type { DownloadRequest, Me, Track } from '@tidepool/shared';
+import type { DownloadRequest, ForYou, Me, Track } from '@tidepool/shared';
 import { ACTIVE_REQUEST_STATUSES, artistNames } from '@tidepool/shared';
 import { Artwork } from '../components/Artwork';
 import { PlayButton } from '../components/PlayButton';
-import { GenreChip, NewReleaseTile, PlaylistTile, Rail, SongTile } from '../components/Tiles';
+import { ArtistTile, GenreChip, NewReleaseTile, PlaylistTile, Rail, SongTile } from '../components/Tiles';
 import { Button, ErrorNote, Section } from '../components/ui';
 import { useBrowse, useForYou, useRequests } from '../lib/hooks';
 import { greeting, plural } from '../lib/format';
@@ -145,9 +146,9 @@ export function Today({ me }: { me: Me }) {
         </Section>
       )}
 
-      {fy.data?.rails.map((r) => (
+      {fy.data?.rails.map((r, i) => (
+        <Fragment key={r.title}>
         <Section
-          key={r.title}
           title={r.title}
           action={r.seed ? <Link to={`/discover?source=radio:artist:${r.seed.id}`} className="text-sm font-semibold text-glass">More like this</Link> : undefined}
         >
@@ -157,7 +158,10 @@ export function Today({ me }: { me: Me }) {
             ))}
           </Rail>
         </Section>
+        {fy.data?.artistRails?.[i] && <ArtistRail rail={fy.data.artistRails[i]!} />}
+        </Fragment>
       ))}
+      {fy.data && fy.data.artistRails?.slice(fy.data.rails.length).map((r) => <ArtistRail key={r.title} rail={r} />)}
 
       {links && links.kind === 'links' && (
         <Section title="Moods and genres">
@@ -194,5 +198,20 @@ export function Today({ me }: { me: Me }) {
         </div>
       )}
     </div>
+  );
+}
+
+function ArtistRail({ rail }: { rail: ForYou['artistRails'][number] }) {
+  return (
+    <Section
+      title={rail.title}
+      action={rail.seed ? <Link to={`/artist/${rail.seed.id}`} className="text-sm font-semibold text-glass">{rail.seed.name}</Link> : undefined}
+    >
+      <Rail>
+        {rail.artists.map((a) => (
+          <ArtistTile key={a.id} artist={a} />
+        ))}
+      </Rail>
+    </Section>
   );
 }

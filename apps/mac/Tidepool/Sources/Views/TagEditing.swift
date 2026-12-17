@@ -3,7 +3,7 @@ import SwiftUI
 
 // Editing songs' tags from the Mac: Get Info (one song or many at once) and Find and Replace.
 // The server writes the files (library tools, admins only): every change is previewed first,
-// logged, undoable for 30 days, and Navidrome rescans afterwards so the new tags show up everywhere.
+// logged, undoable from History, and Navidrome rescans afterwards so the new tags show up everywhere.
 
 /// The tags Get Info can change, as they are in the file (server `EditableTags`).
 struct FileTags: Codable, Equatable, Sendable {
@@ -446,7 +446,7 @@ struct GetInfoSheet: View {
     private var buttons: some View {
         HStack {
             if case .reviewing(let plan) = phase {
-                Text(plan.songs.isEmpty ? "Nothing would change." : "\(plan.songs.count == 1 ? "1 song" : "\(plan.songs.count) songs") will change. You can undo this for 30 days.")
+                Text(plan.songs.isEmpty ? "Nothing would change." : "\(plan.songs.count == 1 ? "1 song" : "\(plan.songs.count) songs") will change. You can undo this from History.")
                     .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button("Back") { phase = .editing }
@@ -655,7 +655,7 @@ struct FindReplaceSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Find and Replace").font(.title3.weight(.semibold))
-            Text("In the tags of \(songs.count == 1 ? "1 song" : "\(songs.count) songs"). You can undo this for 30 days.")
+            Text("In the tags of \(songs.count == 1 ? "1 song" : "\(songs.count) songs"). You can undo this from History.")
                 .foregroundStyle(.secondary)
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
                 GridRow {

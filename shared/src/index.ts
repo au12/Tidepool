@@ -381,6 +381,8 @@ export interface SecurityOverview {
 
 export type FindReason =
   | { type: 'similar-artist'; seed: string }
+  | { type: 'further-out'; seed: string }
+  | { type: 'artist-radio'; seed: string }
   | { type: 'radio'; seed: string }
   | { type: 'listenbrainz' }
   | { type: 'lastfm'; seed: string }
@@ -400,6 +402,8 @@ export interface ForYou {
   finds: FindItem[];
   newReleases: Album[];
   rails: { title: string; seed: Artist | null; tracks: Track[] }[];
+  /** "Artists like X": artists you don't have yet, from Tidal's similar artists. */
+  artistRails: { title: string; seed: Artist | null; artists: Artist[] }[];
   warming: boolean;
 }
 
@@ -596,6 +600,8 @@ export interface AdminSettings {
   autoGenreRules: AdminSettingField<boolean>;
   libraryTidarrs: AdminSettingField;
   fillLyrics: AdminSettingField<boolean>;
+  libTrashDays: AdminSettingField<number>;
+  debugMode: AdminSettingField<boolean>;
   fillArtistImages: AdminSettingField<boolean>;
   autoGrabMonthlyCap: AdminSettingField<number>;
   homeUrl: AdminSettingField;
@@ -805,6 +811,8 @@ export interface LibFolder {
   folder: string | null;
   detected: boolean;
   songs: number;
+  /** Tidepool can create files in the folder (null when no folder is linked). */
+  writable: boolean | null;
 }
 
 /** Admin → Status: filling missing Navidrome artist pictures from Tidal. */
@@ -828,6 +836,18 @@ export interface LibToolsStatus {
   autoMerge: boolean;
   autoGenreRules: boolean;
   fillLyrics: boolean;
+  /** Days removed files stay in the trash; 0 keeps them until you empty it. */
+  trashDays: number;
+}
+
+/** The tags Navidrome uses to decide which songs form one album, read from one of its files. */
+export interface AlbumIdentity {
+  albumArtist: string;
+  mbAlbumId: string;
+  /** The release date as Navidrome works it out (Picard-style tags put it in DATE). */
+  releaseDate: string;
+  originalDate: string;
+  albumVersion: string;
 }
 
 export interface DupAlbum {
@@ -839,6 +859,7 @@ export interface DupAlbum {
   quality: string;
   folder: string;
   coverId: string;
+  identity?: AlbumIdentity | null;
 }
 
 export interface DupGroup {
@@ -851,6 +872,10 @@ export interface DupGroup {
   confidence: 'same' | 'edition';
   albums: DupAlbum[];
   targetId: string;
+  /** Plain-words reasons Navidrome shows these as separate albums. */
+  reasons: string[];
+  /** Albums ticked to merge by default: same name as the one to keep (other editions are left out). */
+  include: string[];
 }
 
 /** One copy of a song that's in the library more than once. */
@@ -898,8 +923,15 @@ export interface MergePlan {
   sources: DupAlbum[];
   /** Album-wide tags every merged song gets. */
   tags: { album: string; albumArtist: string; year: number | null; genres: string[] };
+  /** Album-wide tags that differ today, and the one value they all get. */
+  fields: { label: string; values: string[]; to: string }[];
   actions: MergeAction[];
   warnings: string[];
+  moveFiles: boolean;
+  /** Songs whose tags change (including ones already on the album to keep). */
+  retagged: number;
+  /** Songs on the album afterwards. */
+  songsAfter: number;
 }
 
 /** The tags Get Info can change, as they are in the file. */
@@ -956,6 +988,20 @@ export interface LibOp {
   finishedAt: string | null;
   error: string | null;
   canUndo: boolean;
+  /** Changes made together by one "Fix all". */
+  batchId: string | null;
+  /** For an undo: the change it undid. Undoing an undo redoes the change. */
+  undoes: string | null;
+  /** Things left alone, like a tag changed by something else since. */
+  warnings: string[];
+}
+
+/** One file a change touched, for the History details. */
+export interface LibOpFile {
+  action: 'retag' | 'move' | 'trash';
+  path: string;
+  to: string | null;
+  changes: { field: string; before: unknown; after: unknown }[];
 }
 
 export interface GenreRow {
@@ -1167,4 +1213,125 @@ export interface EqSearchResult {
   source: string;
   /** Path inside the AutoEq results folder. */
   path: string;
+}
+
+/* ------------------------------------------------------------------ MusicBrainz, genre ideas */
+
+export interface MbReleaseHit {
+  id: string;
+  title: string;
+  artist: string;
+  date: string;
+  country: string;
+  format: string;
+  trackCount: number;
+  label: string;
+  catalogNumber: string;
+  status: string;
+  disambiguation: string;
+  releaseGroupId: string;
+  primaryType: string;
+  score: number;
+}
+
+export interface MbTrack {
+  disc: number;
+  position: number;
+  title: string;
+  length: number;
+  recordingId: string;
+  trackId: string;
+  artist: string;
+  artistId: string;
+}
+
+export interface MbRelease extends MbReleaseHit {
+  artistId: string;
+  originalDate: string;
+  releaseType: string;
+  discCount: number;
+  tracks: MbTrack[];
+  genres: { name: string; count: number }[];
+}
+
+export interface MbGenre {
+  name: string;
+  count: number;
+}
+
+
+export interface MbMatches {
+  album: { id: string; name: string; artist: string; songs: number; coverId: string };
+  /** The release the files are tagged with now, if any. */
+  current: string;
+  candidates: MbReleaseHit[];
+}
+
+export interface MbPlan {
+  album: { id: string; name: string; artist: string };
+  release: MbRelease;
+  songs: { id: string; title: string; path: string; track: string | null; changes: { field: string; before: unknown; after: unknown }[] }[];
+  unchanged: number;
+  /** Songs that matched no track of the release: they get the album details only. */
+  unmatched: string[];
+  problems: string[];
+}
+
+export interface GenreIdeas {
+  target: { kind: 'album' | 'artist'; id: string; name: string; artist: string };
+  albums: { id: string; name: string; genres: string[]; coverId: string }[];
+  current: string[];
+  suggestions: { name: string; votes: number; sources: string[]; inLibrary: boolean }[];
+  libraryGenres: string[];
+  errors: string[];
+}
+
+/* ---------------------------------------------------------------- diagnostics */
+
+export interface DiagPacketInfo {
+  id: string;
+  by: string | null;
+  platform: string;
+  appVersion: string | null;
+  device: string | null;
+  note: string | null;
+  size: number;
+  createdAt: string;
+}
+
+export interface DiagServerSummary {
+  version: string;
+  startedAt: string;
+  uptimeSec: number;
+  debugMode: boolean;
+  node: string;
+  platform: string;
+  memory: { rssMb: number; heapUsedMb: number; heapTotalMb: number; externalMb: number; containerLimitMb: number | null; hostTotalMb: number; hostFreeMb: number };
+  cpu: { cores: number; load: number[]; hostUptimeSec: number };
+  eventLoop: { lagMs: number; maxLagMs: number };
+  logCounts: { warnings: number; errors: number };
+  /** Warnings and errors grouped by message, newest first. */
+  problems: { level: 'warn' | 'error'; message: string; count: number; last: string; detail: Record<string, unknown> | null }[];
+  routes: { route: string; count: number; errors: number; clientErrors: number; avgMs: number; p95Ms: number; maxMs: number }[];
+  /** Runs that ended without a clean shutdown (crash, out of memory, container killed). */
+  crashes: { startedAt: string; lastAlive: string; version: string; rssMb: number }[];
+  moments: { at: string; by: string | null; note: string; where: string | null }[];
+  packets: DiagPacketInfo[];
+}
+
+/** What an app sends with "Send diagnostics" (every field optional; secrets are stripped on arrival). */
+export interface DiagPacket {
+  platform: 'web' | 'ios' | 'android' | 'mac';
+  appVersion?: string;
+  build?: string;
+  note?: string;
+  device?: Record<string, unknown>;
+  /** Recent events, oldest first: errors, failed requests, playback failures, crashes, launches. */
+  events?: { at: string; kind: string; message: string; detail?: unknown }[];
+  /** Numbers: memory, storage, network, battery, launch counts, crash counts. */
+  metrics?: Record<string, unknown>;
+  /** Platform crash and hang reports (MetricKit on Apple, ApplicationExitInfo on Android). */
+  reports?: unknown[];
+  /** Current state: what was playing, casting, connection, settings that matter. */
+  state?: Record<string, unknown>;
 }

@@ -1,5 +1,6 @@
 package app.tidepool.android.playback
 
+import app.tidepool.android.core.Diagnostics
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.annotation.OptIn
@@ -191,6 +192,10 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPlayerError(error: PlaybackException) {
             val title = player.currentMediaItem?.mediaMetadata?.title ?: "this song"
+            Diagnostics.note(
+                "playback", "A song wouldn't play",
+                mapOf("song" to (player.currentMediaItem?.mediaId ?: ""), "title" to title.toString(), "code" to error.errorCodeName, "message" to (error.message ?: ""), "cause" to (error.cause?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: ""), "offline" to app.offline.toString()),
+            )
             Toasts.show(if (app.offline) "“$title” isn't downloaded. Skipping." else "Couldn't play “$title”. Skipping.")
             if (player.hasNextMediaItem()) {
                 player.seekToNextMediaItem()

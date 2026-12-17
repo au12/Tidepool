@@ -1,10 +1,11 @@
 // Navidrome's native API over real audio files, for testing library tools against the mock.
 // Each top-level folder of MOCK_MEDIA_DIR is one library (sorted by name: id 1, 2, ...).
-// Albums group the way Navidrome's default does: album artist + album name.
+// Albums group the way Navidrome's default does (PID.Album): the MusicBrainz release id when the
+// files have one, else album artist + album name + album version.
 import { createHash } from 'node:crypto';
 import { readdirSync, statSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { File as TagFile } from 'node-taglib-sharp';
+import { File as TagFile, TagTypes } from 'node-taglib-sharp';
 
 const AUDIO = /\.(flac|m4a|mp3|ogg|opus)$/i;
 const h = (s) => createHash('md5').update(s).digest('hex').slice(0, 22);
@@ -37,7 +38,8 @@ export function createMediaLibrary(root) {
         let props;
         try {
           const f = TagFile.createFromPath(abs);
-          t = { title: f.tag.title, album: f.tag.album, albumArtists: f.tag.albumArtists, performers: f.tag.performers, year: f.tag.year, genres: f.tag.genres, track: f.tag.track, disc: f.tag.disc };
+          const x = f.getTag(TagTypes.Xiph, false);
+          t = { title: f.tag.title, album: f.tag.album, albumArtists: f.tag.albumArtists, performers: f.tag.performers, year: f.tag.year, genres: f.tag.genres, track: f.tag.track, disc: f.tag.disc, mbid: f.tag.musicBrainzReleaseId || '', version: x?.getFieldFirstValue('ALBUMVERSION') || '' };
           props = { bitrate: f.properties.audioBitrate, sampleRate: f.properties.audioSampleRate, bitDepth: f.properties.bitsPerSample, duration: f.properties.durationMilliseconds / 1000 };
           f.dispose();
         } catch {
@@ -47,7 +49,7 @@ export function createMediaLibrary(root) {
         const artist = t.performers?.join(', ') || 'Unknown Artist';
         const albumArtist = t.albumArtists?.join(', ') || artist;
         const album = t.album || '[Unknown Album]';
-        const albumId = h(`${lib.id}|${albumArtist.toLowerCase()}|${album.toLowerCase()}`);
+        const albumId = t.mbid ? h(`${lib.id}|mb|${t.mbid}`) : h(`${lib.id}|${albumArtist.toLowerCase()}|${album.toLowerCase()}|${t.version.toLowerCase()}`);
         const genres = (t.genres ?? []).flatMap((g) => g.split(/[;/,]/)).map((g) => g.trim()).filter(Boolean);
         songs.push({
           id: h(`${lib.id}|${rel}|${albumId}|${t.track}|${t.title}`),

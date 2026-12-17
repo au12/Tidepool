@@ -38,6 +38,7 @@ import { applyPendingRestore, BackupService, RESTART_CODE } from './services/bac
 import { HouseholdService } from './services/household.js';
 import { RadioService } from './services/radio.js';
 import { ConnectHub } from './services/connect.js';
+import { DiagnosticsService } from './services/diagnostics.js';
 import { AutoEqService } from './services/autoeq.js';
 
 async function main(): Promise<void> {
@@ -100,6 +101,15 @@ async function main(): Promise<void> {
   ctx.radio = new RadioService(ctx);
   ctx.connect = new ConnectHub(ctx);
   ctx.autoeq = new AutoEqService(ctx);
+  ctx.diagnostics = new DiagnosticsService(ctx);
+  ctx.diagnostics.start();
+  // Log what broke into the diagnostics report, then stop as Node would (the supervisor or Docker restarts it).
+  const fatal = (kind: string) => (err: unknown) => {
+    ctx.diagnostics.noteFatal(kind, err);
+    setTimeout(() => process.exit(1), 200).unref();
+  };
+  process.on('uncaughtException', fatal('error'));
+  process.on('unhandledRejection', fatal('rejected promise'));
   if (restored) app.log.warn(`Backup: ${restored}.`);
 
   ctx.push.init();
@@ -124,6 +134,7 @@ async function main(): Promise<void> {
     ctx.requests.stop();
     ctx.sse.close();
     ctx.cast.close();
+    ctx.diagnostics.stop();
     try {
       await app.close();
     } finally {

@@ -14,6 +14,8 @@ import fastifyStatic from '@fastify/static';
 import type { StaticConfig } from './config.js';
 import type { Ctx } from './context.js';
 import { AppError, forbidden } from './lib/errors.js';
+import { teeStream } from './lib/logRing.js';
+import { registerDiagnosticsRoutes } from './routes/diagnostics.js';
 import { registerSecurityHeaders } from './security/headers.js';
 import { Sessions } from './security/sessions.js';
 import { registerAuthRoutes } from './auth/routes.js';
@@ -45,6 +47,7 @@ export function createFastify(cfg: StaticConfig): FastifyInstance {
   const opts: FastifyServerOptions = {
     logger: {
       level: cfg.logLevel,
+      stream: teeStream,
       redact: {
         paths: [
           'req.headers.cookie',
@@ -128,6 +131,7 @@ export async function configureApp(app: FastifyInstance, ctx: Ctx): Promise<void
   app.addHook('onResponse', async (req, reply) => {
     // Cast keys travel in the path; keep them out of the log.
     const url = req.url.split('?')[0]!.replace(/^(\/api\/cast\/[sa]\/)[^/]+/, '$1[key]');
+    if (url.startsWith('/api/')) ctx.diagnostics?.record(`${req.method} ${url.startsWith('/api/subsonic/') || !req.routeOptions.url ? url : req.routeOptions.url}`, reply.statusCode, reply.elapsedTime);
     if (QUIET_PREFIXES.some((p) => url.startsWith(p)) && reply.statusCode < 500) return;
     const line = { method: req.method, url, status: reply.statusCode, ms: Math.round(reply.elapsedTime), user: req.auth?.user.username };
     if (reply.statusCode >= 500) req.log.warn(line, 'request failed');
@@ -161,6 +165,7 @@ export async function configureApp(app: FastifyInstance, ctx: Ctx): Promise<void
   registerRadioRoutes(app, ctx);
   registerConnectRoutes(app, ctx);
   registerEqRoutes(app, ctx);
+  registerDiagnosticsRoutes(app, ctx);
   registerMiscRoutes(app, ctx);
   registerSubsonicRoutes(app, ctx);
   registerCastRoutes(app, ctx);

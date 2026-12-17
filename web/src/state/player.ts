@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { note, setStateProvider } from '../lib/diagnostics';
 import type { RadioStation, Track, UserPrefs } from '@tidepool/shared';
 import { artistNames, imageUrl } from '@tidepool/shared';
 import { load, save } from '../lib/storage';
@@ -294,7 +295,10 @@ function makeElement(): HTMLAudioElement {
       return;
     }
     const s = usePlayer.getState();
-    if (s.current && a.getAttribute('src') && !isSilent()) usePlayer.setState({ isPlaying: false, isLoading: false, error: 'This song won’t play right now.' });
+    if (s.current && a.getAttribute('src') && !isSilent()) {
+      note('playback', 'A song wouldn’t play', { song: s.current.id, title: s.current.title, code: a.error?.code ?? null, message: a.error?.message ?? null, src: (a.getAttribute('src') ?? '').split('?')[0] });
+      usePlayer.setState({ isPlaying: false, isLoading: false, error: 'This song won’t play right now.' });
+    }
   });
   return a;
 }
@@ -1083,3 +1087,20 @@ export async function restoreQueueFromServer(): Promise<void> {
     /* nothing saved, or Navidrome is down */
   }
 }
+
+setStateProvider(() => {
+  const s = usePlayer.getState();
+  return {
+    playing: s.current ? { id: s.current.id, title: s.current.title, library: !!s.current.nd } : null,
+    isPlaying: s.isPlaying,
+    isLoading: s.isLoading,
+    position: Math.round(s.position),
+    duration: Math.round(s.duration),
+    queue: s.queue.length,
+    index: s.index,
+    repeat: s.repeat,
+    error: s.error,
+    castTarget: s.castTarget ? { kind: s.castTarget.kind, name: s.castTarget.name } : null,
+    airplay: s.airplayOn,
+  };
+});

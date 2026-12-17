@@ -1,6 +1,9 @@
 import { Readable } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
 import type { Ctx } from '../context.js';
+import type { NdCreds } from '../integrations/navidrome.js';
+import type { UserRow } from '../security/sessions.js';
+import { similarFromTidal } from '../services/similarFallback.js';
 import { AppError, notFound, unauthorized } from '../lib/errors.js';
 import { requireUser } from '../security/guards.js';
 import { NavidromeAuthError } from '../integrations/navidrome.js';
@@ -99,6 +102,20 @@ export function subsonicQuery(method: string, query: Record<string, unknown>): U
   return out;
 }
 
+/** An empty similar-songs answer, filled from Tidal's similar artists in the library. Null to keep Navidrome's. */
+async function fillSimilar(ctx: Ctx, user: UserRow, creds: NdCreds, method: string, query: URLSearchParams, text: string): Promise<string | null> {
+  const body = JSON.parse(text) as { 'subsonic-response'?: Record<string, unknown> & { status?: string } };
+  const r = body['subsonic-response'];
+  const key = method === 'getSimilarSongs2' ? 'similarSongs2' : 'similarSongs';
+  if (!r || r.status !== 'ok' || ((r[key] as { song?: unknown[] } | undefined)?.song?.length ?? 0) > 0) return null;
+  const id = query.get('id');
+  if (!id) return null;
+  const songs = await similarFromTidal(ctx, user, creds, id, Math.min(200, Number(query.get('count') ?? 50) || 50));
+  if (!songs.length) return null;
+  r[key] = { song: songs };
+  return JSON.stringify(body);
+}
+
 const PASS_HEADERS = ['content-type', 'content-length', 'accept-ranges', 'content-range', 'last-modified', 'etag', 'content-disposition', 'x-content-duration'];
 
 export function registerSubsonicRoutes(app: FastifyInstance, ctx: Ctx): void {
@@ -140,6 +157,10 @@ export function registerSubsonicRoutes(app: FastifyInstance, ctx: Ctx): void {
         }
         if (method === 'updatePlaylist' && upstream.ok && /"status"\s*:\s*"ok"/.test(text)) {
           await ctx.playlistSongs.afterAdd(auth.user, creds, query.get('playlistId') ?? undefined, query.getAll('songIdToAdd'));
+        }
+        if ((method === 'getSimilarSongs' || method === 'getSimilarSongs2') && upstream.ok) {
+          const filled = await fillSimilar(ctx, auth.user, creds, method, query, text).catch(() => null);
+          if (filled) return reply.code(200).header('content-type', 'application/json; charset=utf-8').header('cache-control', 'no-store').send(filled);
         }
         reply.code(upstream.status).header('content-type', 'application/json; charset=utf-8').header('cache-control', 'no-store');
         return reply.send(text);
