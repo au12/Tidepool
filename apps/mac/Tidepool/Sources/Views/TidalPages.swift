@@ -25,31 +25,9 @@ struct AlbumSourceSwitch: View {
     }
 }
 
-/// Getting and previewing Tidal music, the same calls the phones use.
+/// Getting Tidal music, the same calls the phones use. Previews play through `TidalQueue` (shared with the iPhone app).
 @MainActor
 enum TidalActions {
-    static func song(for track: TPTrack) async -> Song? {
-        let api = AppSession.shared.api
-        if let nd = track.lib?.navidromeId, track.lib?.state == "full",
-           let song = try? await api.subsonic(SongBody.self, "getSong", ["id": nd]).song {
-            return song
-        }
-        guard track.streamable else { Toast.show("This song can't be previewed."); return nil }
-        do {
-            let signed = try await api.send(TPSignedURL.self, "/api/preview/sign/\(track.id)")
-            var s = Song(id: "tidal-\(track.id)", title: track.fullTitle)
-            s.album = track.album?.title
-            s.artist = track.artistLine
-            s.duration = track.duration
-            s.externalURL = signed.url
-            s.imageRef = track.album?.cover
-            return s
-        } catch {
-            Toast.show(error.localizedDescription)
-            return nil
-        }
-    }
-
     static func get(kind: String, id: String) async -> TPDownloadRequest? {
         struct Body: Encodable { var kind: String; var id: String; var source = "manual" }
         do {
@@ -80,7 +58,9 @@ struct TidalAlbumView: View {
                     detail: [d.album.releaseDate.map { String($0.prefix(4)) }, "\(d.album.numberOfTracks) songs", d.album.quality?.uppercased()].compactMap { $0 }.joined(separator: " · ")
                 ) {
                     Button {
-                        Task { if let tracks = Optional(d.tracks), let first = tracks.first, let s = await TidalActions.song(for: first) { Player.shared.play([s], context: "Tidal · \(d.album.title)") } }
+                        if let first = d.tracks.first(where: { $0.streamable || $0.lib?.state == "full" }) {
+                            TidalQueue.play(first, queue: d.tracks, context: "Tidal · \(d.album.title)")
+                        }
                     } label: { Label("Preview", systemImage: "play.fill") }
                     .controlSize(.large)
                     if lib?.state != "full" {
@@ -97,7 +77,7 @@ struct TidalAlbumView: View {
                 }
                 .padding(24)
                 List(Array(d.tracks.enumerated()), id: \.element.id) { i, t in
-                    TidalTrackRow(number: i + 1, track: t)
+                    TidalTrackRow(number: i + 1, track: t, queue: d.tracks, context: "Tidal · \(d.album.title)")
                 }
                 .listStyle(.inset(alternatesRowBackgrounds: true))
             }
@@ -114,6 +94,9 @@ struct TidalAlbumView: View {
 private struct TidalTrackRow: View {
     let number: Int
     let track: TPTrack
+    /// The whole album, so the songs after this one play on when it ends.
+    let queue: [TPTrack]
+    let context: String
     @State private var status: String?
 
     var body: some View {
@@ -144,7 +127,7 @@ private struct TidalTrackRow: View {
     }
 
     private func play() {
-        Task { if let s = await TidalActions.song(for: track) { Player.shared.play([s], context: "Tidal preview") } }
+        TidalQueue.play(track, queue: queue, context: context)
     }
 }
 

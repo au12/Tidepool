@@ -85,7 +85,8 @@ export class PreviewService {
 
   async stream(req: FastifyRequest, reply: FastifyReply, trackId: string, quality: PreviewQuality, userId: string): Promise<void> {
     const n = this.active.get(userId) ?? 0;
-    if (n >= 4) throw tooMany('Too many previews at once.');
+    // The playing song, the next one loading for gapless, and a skip or two still closing.
+    if (n >= 6) throw tooMany('Too many previews at once.');
     this.active.set(userId, n + 1);
     const release = () => {
       const c = (this.active.get(userId) ?? 1) - 1;

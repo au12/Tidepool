@@ -615,8 +615,10 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     let queue = s.queue;
     let index = s.queue.findIndex((t) => queueKey(t) === queueKey(track));
     if (opts.queue && opts.queue.length) {
-      queue = opts.queue.map(keyed);
-      index = Math.max(0, opts.queue.findIndex((t) => t.id === track.id));
+      // Songs Tidal won't stream are left out, so a list of previews plays straight through.
+      const list = opts.queue.filter((t) => t.streamable !== false || t.id === track.id);
+      queue = list.map(keyed);
+      index = Math.max(0, list.findIndex((t) => t.id === track.id));
       set({ unshuffled: null, autoFrom: null, queueEdited: false });
     } else if (index < 0) {
       queue = [keyed(track)];

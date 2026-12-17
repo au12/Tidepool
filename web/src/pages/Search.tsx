@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ClipboardPaste, Search as SearchIcon, X } from 'lucide-react';
-import type { CatalogItem, ResolveResult } from '@tidepool/shared';
+import type { CatalogItem, ResolveResult, Track } from '@tidepool/shared';
 import { artistNames } from '@tidepool/shared';
 import { Artwork } from '../components/Artwork';
 import { GetButton } from '../components/GetButton';
@@ -38,7 +38,7 @@ export function routeFor(r: ResolveResult): string {
   }
 }
 
-function TopResult({ item }: { item: CatalogItem }) {
+function TopResult({ item, tracks, context }: { item: CatalogItem; tracks?: Track[]; context?: string }) {
   if (item.kind === 'artist') {
     return (
       <Link to={`/artist/${item.item.id}`} viewTransition onClick={markHero} className="flex items-center gap-4 rounded-3xl bg-surface p-4 transition hover:bg-surface-2">
@@ -74,7 +74,7 @@ function TopResult({ item }: { item: CatalogItem }) {
       <div className="flex items-center gap-4 rounded-3xl bg-surface p-4">
         <div className="relative">
           <Artwork image={t.album?.cover} size={240} className="h-24 w-24" />
-          <PlayButton track={t} size="sm" className="absolute right-1.5 bottom-1.5" />
+          <PlayButton track={t} queue={tracks?.some((x) => x.id === t.id) ? tracks : [t, ...(tracks ?? [])]} context={context} size="sm" className="absolute right-1.5 bottom-1.5" />
         </div>
         <div className="min-w-0 flex-1">
           <p className="line-clamp-2 font-display text-2xl font-[740] leading-tight">{t.title}</p>
@@ -245,7 +245,7 @@ export function Search() {
         <div>
           {r.top[0] && (
             <Section title="Top result">
-              <TopResult item={r.top[0]} />
+              <TopResult item={r.top[0]} tracks={r.tracks} context={`Search: ${q}`} />
             </Section>
           )}
           {r.tracks.length > 0 && (
