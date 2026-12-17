@@ -72,6 +72,7 @@ import app.tidepool.android.core.TPFindItem
 import app.tidepool.android.core.TPForYou
 import app.tidepool.android.core.TPResolveResult
 import app.tidepool.android.core.TPSearchResults
+import app.tidepool.android.core.TPAlbumDetail
 import app.tidepool.android.core.TPTrack
 import app.tidepool.android.core.Toasts
 import app.tidepool.android.playback.PlayerConnection
@@ -165,7 +166,7 @@ fun HomeScreen() {
                             Shelf("Your playlists", onAction = { Nav.go("playlists") }) { items(d.playlists.take(18), key = { it.id }) { PlaylistCard(it) } }
                         }
                         "finds" -> if (d.finds.isNotEmpty()) item(key = sec) {
-                            Shelf("Today’s finds", onAction = { Nav.go("discover") }) { items(d.finds.take(12), key = { it.track.id }) { TPSongTile(it.track) } }
+                            Shelf("Today’s finds", onAction = { Nav.go("discover") }) { items(d.finds.take(12), key = { it.track.id }) { TPSongTile(it.track, queue = d.finds.map { f -> f.track }) } }
                         }
                         "downloaded" -> if (downloadedAlbums.isNotEmpty()) item(key = sec) { DownloadedShelf(downloadedAlbums) }
                     }
@@ -277,7 +278,12 @@ fun SearchScreen() {
                     "mix" -> r.id?.let { Nav.go("tidalMix/$it") }
                     "track" -> r.id?.let { id ->
                         val t = runCatching { app.api.get<TPTrack>("/api/track/$id") }.getOrNull()
-                        if (t != null) { t.album?.let { Nav.go("discoverAlbum/${it.id}") }; DiscoverActions.play(t) }
+                        if (t != null) {
+                            t.album?.let { Nav.go("discoverAlbum/${it.id}") }
+                            // Play on through the rest of its album.
+                            val album = t.album?.let { a -> runCatching { app.api.get<TPAlbumDetail>("/api/album/${a.id}") }.getOrNull() }
+                            DiscoverActions.play(t, album?.tracks.orEmpty())
+                        }
                     }
                     else -> Toasts.show("Bring whole Spotify and Apple Music playlists in from Downloads on the web.")
                 }
@@ -415,10 +421,10 @@ fun SearchScreen() {
                     if (libSongs.isEmpty()) item { StateBox(empty = "Nothing downloaded matches “$query”.") }
                 } else if (r != null) {
                     item { Caption("ON TIDAL") }
-                    r.top.firstOrNull()?.let { top -> item { TopResult(top) } }
+                    r.top.firstOrNull()?.let { top -> item { TopResult(top, r.tracks) } }
                     if (r.tracks.isNotEmpty()) {
                         item { ShelfHeader("Songs") }
-                        items(r.tracks.take(8), key = { "t-${it.id}" }) { TPTrackRow(it) }
+                        items(r.tracks.take(8), key = { "t-${it.id}" }) { TPTrackRow(it, queue = r.tracks) }
                     }
                     if (r.artists.isNotEmpty()) item { Shelf("Artists") { items(r.artists, key = { it.id }) { TPArtistTile(it) } } }
                     if (r.albums.isNotEmpty()) item { Shelf("Albums") { items(r.albums, key = { it.id }) { TPAlbumCard(it) } } }
@@ -442,7 +448,7 @@ private fun Caption(text: String) {
 
 /** The best match on Tidal, as a big card. */
 @Composable
-private fun TopResult(item: TPCatalogItem) {
+private fun TopResult(item: TPCatalogItem, tracks: List<TPTrack> = emptyList()) {
     val artist = item.artist
     val album = item.album
     val track = item.track
@@ -454,7 +460,7 @@ private fun TopResult(item: TPCatalogItem) {
                     when {
                         artist != null -> Nav.go("tidalArtist/${artist.id}")
                         album != null -> Nav.go("discoverAlbum/${album.id}")
-                        track != null -> DiscoverActions.play(track)
+                        track != null -> DiscoverActions.play(track, listOf(track) + tracks.filter { it.id != track.id })
                     }
                 }
                 .padding(16.dp),

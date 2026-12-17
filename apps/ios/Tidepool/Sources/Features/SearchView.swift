@@ -161,7 +161,7 @@ struct SearchView: View {
             if songs.isEmpty { StateView(emptyTitle: "Nothing downloaded matches “\(query)”.", emptySystemImage: "magnifyingglass") }
         } else if let r = tidal {
             caption("ON TIDAL")
-            if let top = r.top?.first { TopResult(item: top) }
+            if let top = r.top?.first { TopResult(item: top, tracks: r.tracks) }
             if !r.tracks.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     ShelfHeader(title: "Songs")
@@ -214,7 +214,10 @@ struct SearchView: View {
             case "track":
                 if let id = r.id, let t = try? await AppSession.shared.api.send(TPTrack.self, "/api/track/\(id)") {
                     if let a = t.album { Router.shared.go(.discoverAlbum(a.id)) }
-                    DiscoverActions.play(t, queue: [t])
+                    // Play on through the rest of its album.
+                    var queue = [t]
+                    if let a = t.album, let d = try? await AppSession.shared.api.send(TPAlbumDetail.self, "/api/album/\(a.id)") { queue = d.tracks }
+                    DiscoverActions.play(t, queue: queue)
                 }
             case "artist": if let id = r.id { Router.shared.go(.tidalArtist(id)) }
             case "playlist": if let id = r.id { Router.shared.go(.tidalPlaylist(id)) }
@@ -263,6 +266,8 @@ struct SearchView: View {
 /// The best match on Tidal, as a big card.
 private struct TopResult: View {
     let item: TPCatalogItem
+    /// The other songs found, so the top song plays on into them.
+    var tracks: [TPTrack] = []
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             ShelfHeader(title: "Top result")
@@ -284,7 +289,7 @@ private struct TopResult: View {
             .buttonStyle(SquishStyle())
         case .track(let t):
             HStack(spacing: 14) {
-                Button { DiscoverActions.play(t, queue: [t]) } label: {
+                Button { DiscoverActions.play(t, queue: [t] + tracks.filter { $0.id != t.id }) } label: {
                     ArtworkView(source: t.album?.cover.map { .tidepool($0) }, size: 96, radius: 12)
                         .overlay(alignment: .bottomTrailing) {
                             Image(systemName: "play.fill").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.glassInk)

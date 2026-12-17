@@ -162,16 +162,14 @@ enum DiscoverActions {
         }
     }
 
-    /// Plays from the library when we have it, otherwise a full-length preview from Tidal.
+    /// Plays from the library when we have it, otherwise a full-length preview from Tidal, with the
+    /// rest of `queue` (an album, search results) after it, so the next song starts when one ends.
     @MainActor
     static func play(_ track: TPTrack, queue: [TPTrack], catchy: Bool = false) {
-        Task {
-            guard let song = await song(for: track) else { return }
-            let context = song.id.hasPrefix("tidal-") ? "Discover preview" : "Discover"
-            let skip = catchy && (AppSession.shared.me?.prefs?.skipIntro ?? true)
-            let at = skip ? goodPart(track.duration) : 0
-            if at > 0 { Player.shared.play([song], context: context, position: Double(at), force: true) } else { Player.shared.play(song, context: context) }
-        }
+        let skip = catchy && (AppSession.shared.me?.prefs?.skipIntro ?? true)
+        let at = skip ? goodPart(track.duration) : 0
+        let preview = track.lib?.state != "full"
+        TidalQueue.play(track, queue: queue, context: preview ? "Discover preview" : "Discover", position: at > 0 ? Double(at) : nil)
     }
 
     /// Where "the catchy part" starts, the same rule as the web: about a third in, between 20 s and a minute.

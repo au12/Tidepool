@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,6 +66,8 @@ import app.tidepool.android.core.Toasts
 import app.tidepool.android.playback.PlayerConnection
 import app.tidepool.android.ui.Nav
 import app.tidepool.android.ui.components.ArtRef
+import app.tidepool.android.ui.components.PillStyle
+import app.tidepool.android.ui.components.WebPill
 import app.tidepool.android.ui.components.Artwork
 import app.tidepool.android.ui.components.Badge
 import app.tidepool.android.ui.components.WebDetailHeader
@@ -74,9 +77,13 @@ import app.tidepool.android.ui.components.TideDownloadButton
 import app.tidepool.android.ui.components.rememberArtColor
 import app.tidepool.android.ui.theme.Pool
 import app.tidepool.android.ui.theme.PoolBackground
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -103,14 +110,71 @@ object DiscoverActions {
         }
     }
 
-    /** Plays from the library when we have it, otherwise a full-length preview; [catchy] starts at the good part when that setting is on. */
-    fun play(track: TPTrack, catchy: Boolean = false) {
+    /** The most songs put in one queue (the server signs at most 200 links in one go). */
+    private const val LIMIT = 200
+
+    private fun libraryId(t: TPTrack): String? = t.lib?.takeIf { it.state == "full" }?.navidromeId
+    private fun canPlay(t: TPTrack) = t.streamable || libraryId(t) != null
+
+    /** Whether [song] is the player's copy of this Tidal track. */
+    fun matches(song: Song, t: TPTrack) = song.id == "tidal-${t.id}" || (libraryId(t) != null && song.id == libraryId(t))
+
+    /**
+     * Songs for a list of Tidal tracks (an album, search results, Discover picks), in order: the
+     * library copy where we have it, a full-length preview for the rest. Songs that can't play are left out.
+     */
+    suspend fun songs(tracks: List<TPTrack>): List<Song> = coroutineScope {
+        val app = TidepoolApp.instance
+        val list = tracks.filter { canPlay(it) }.distinctBy { it.id }.take(LIMIT)
+        // Library copies, fetched side by side.
+        val library = list.mapNotNull { libraryId(it) }.distinct()
+            .map { id -> async { id to runCatching { app.api.subsonic<SongBody>("getSong", mapOf("id" to id)).song }.getOrNull() } }
+            .awaitAll().mapNotNull { (id, s) -> s?.let { id to it } }.toMap()
+        // One request signs every preview link.
+        val ids = list.filter { t -> t.streamable && libraryId(t)?.let { library[it] } == null }.map { it.id }
+        val links = signed(ids)
+        list.mapNotNull { t ->
+            libraryId(t)?.let { library[it] } ?: links[t.id]?.let { url ->
+                Song(id = "tidal-${t.id}", title = t.fullTitle, album = t.album?.title, artist = t.artistLine,
+                    duration = t.duration, externalUrl = url, imageRef = t.album?.cover)
+            }
+        }
+    }
+
+    @Serializable private data class SignedUrls(val urls: Map<String, String> = emptyMap())
+
+    private suspend fun signed(ids: List<String>): Map<String, String> = coroutineScope {
+        if (ids.isEmpty()) return@coroutineScope emptyMap()
+        val app = TidepoolApp.instance
+        runCatching { app.api.get<SignedUrls>("/api/preview/sign", mapOf("ids" to ids.joinToString(","))).urls }.getOrNull()
+            // A server from before 3.5.1: sign them one by one.
+            ?: ids.map { id -> async { id to runCatching { app.api.get<TPSignedUrl>("/api/preview/sign/$id").url }.getOrNull() } }
+                .awaitAll().mapNotNull { (id, u) -> u?.let { id to it } }.toMap()
+    }
+
+    /**
+     * Plays [track] from the library when we have it, otherwise a full-length preview, with the rest
+     * of [queue] (an album, search results) after it, so the next song starts when one ends (gapless)
+     * and Back restarts the song. [catchy] starts at the good part when that setting is on.
+     */
+    fun play(track: TPTrack, queue: List<TPTrack> = emptyList(), catchy: Boolean = false) {
         val app = TidepoolApp.instance
         app.scope.launch {
-            val s = song(track) ?: return@launch
+            if (!canPlay(track)) { Toasts.show("This song can't be previewed."); return@launch }
+            var list = if (queue.any { it.id == track.id }) queue else listOf(track) + queue
+            // Keep the queue around the tapped song when the list is longer than one queue can hold.
+            if (list.size > LIMIT) {
+                val i = list.indexOfFirst { it.id == track.id }
+                val from = (i - LIMIT / 4).coerceIn(0, list.size - LIMIT)
+                list = list.subList(from, from + LIMIT)
+            }
+            val songs = songs(list)
+            val start = songs.indexOfFirst { matches(it, track) }
+            if (start < 0) { Toasts.show("This song can't be played right now."); return@launch }
             val skip = catchy && (app.prefs.me.value?.prefs?.skipIntro ?: true)
             val at = if (skip) goodPart(track.duration) else 0
-            PlayerConnection.play(listOf(s), context = if (s.id.startsWith("tidal-")) "Discover preview" else "Discover", force = at > 0, startMs = at * 1000L)
+            val context = if (songs[start].id.startsWith("tidal-")) "Discover preview" else "Discover"
+            PlayerConnection.play(songs, startAt = start, context = context, force = at > 0, startMs = at * 1000L)
         }
     }
 
@@ -144,10 +208,10 @@ fun GetButton(kind: String, id: String, lib: TPLibraryStatus?, req: TPRequestRef
 }
 
 @Composable
-fun TPTrackRow(track: TPTrack, reason: String? = null) {
+fun TPTrackRow(track: TPTrack, reason: String? = null, queue: List<TPTrack> = emptyList()) {
     val current by PlayerConnection.current.collectAsState()
     val isCurrent = current?.id == "tidal-${track.id}" || (track.lib?.navidromeId != null && current?.id == track.lib?.navidromeId)
-    Row(Modifier.fillMaxWidth().clickable { DiscoverActions.play(track) }.padding(horizontal = 20.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable { DiscoverActions.play(track, queue) }.padding(horizontal = 20.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Artwork(track.album?.cover?.let { ArtRef.Tidepool(it) }, 52.dp, shape = RoundedCornerShape(8.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -232,7 +296,7 @@ fun DiscoverBrowseScreen() {
                         }
                         if (r.tracks.isNotEmpty()) {
                             item { SectionTitle("Songs") }
-                            items(r.tracks, key = { "s-${it.id}" }) { TPTrackRow(it) }
+                            items(r.tracks, key = { "s-${it.id}" }) { TPTrackRow(it, queue = r.tracks) }
                         }
                     }
                 }
@@ -263,7 +327,7 @@ fun DiscoverBrowseScreen() {
                         }
                     }
                     if (fy.warming && fy.finds.isEmpty()) item { StateBox(empty = "Tidepool is still learning your taste. Check back after a bit of listening.") }
-                    items(fy.finds, key = { "f-${it.track.id}" }) { TPTrackRow(it.track, it.reason.text) }
+                    items(fy.finds, key = { "f-${it.track.id}" }) { TPTrackRow(it.track, it.reason.text, queue = fy.finds.map { f -> f.track }) }
                     if (fy.newReleases.isNotEmpty()) {
                         item { SectionTitle("New from your artists") }
                         item { LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(fy.newReleases, key = { it.id }) { TPAlbumCard(it) } } }
@@ -299,6 +363,10 @@ fun DiscoverAlbumScreen(albumId: String) {
                             chips = listOfNotNull(d.album.quality?.uppercase())) {
                             val nd = d.album.lib?.navidromeId
                             val s = status ?: d.album.req?.status
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            d.tracks.firstOrNull { it.streamable || it.lib?.state == "full" }?.let { first ->
+                                WebPill("Play", Icons.Rounded.PlayArrow, PillStyle.Lume, height = 46.dp) { DiscoverActions.play(first, d.tracks) }
+                            }
                             Box(
                                 Modifier.height(46.dp).clip(CircleShape).background(Pool.glass).clickable(enabled = s == null) {
                                     if (nd != null && d.album.lib?.state == "full") Nav.go("album/$nd")
@@ -316,10 +384,11 @@ fun DiscoverAlbumScreen(albumId: String) {
                                     color = Pool.glassInk, fontWeight = FontWeight.Bold,
                                 )
                             }
+                            }
                             Spacer(Modifier.height(10.dp))
                         }
                     }
-                    items(d.tracks, key = { it.id }) { TPTrackRow(it) }
+                    items(d.tracks, key = { it.id }) { TPTrackRow(it, queue = d.tracks) }
                 }
             }
         }

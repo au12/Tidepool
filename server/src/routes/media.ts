@@ -14,6 +14,20 @@ export function registerMediaRoutes(app: FastifyInstance, ctx: Ctx): void {
     return { url: ctx.preview.sign(auth.user.id, id, quality), quality };
   });
 
+  /**
+   * Signed preview URLs for a whole list at once (an album, search results), so the apps can queue
+   * previews and play them one after another without a request per song.
+   */
+  app.get('/api/preview/sign', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req) => {
+    const auth = requireUser(req);
+    const { ids } = parse(z.object({ ids: z.string().regex(/^\d{1,15}(,\d{1,15}){0,199}$/) }), req.query);
+    const prefs = ctx.users.prefs(auth.user);
+    const quality = ctx.preview.resolveQuality(prefs.previewQuality);
+    const urls: Record<string, string> = {};
+    for (const id of new Set(ids.split(','))) urls[id] = ctx.preview.sign(auth.user.id, id, quality);
+    return { urls, quality };
+  });
+
   app.get('/api/preview/play/:id', { config: { rateLimit: { max: 600, timeWindow: '1 minute' } } }, async (req, reply) => {
     const { id } = parse(z.object({ id: z.string().regex(/^\d{1,15}$/) }), req.params);
     const q = req.query as { q?: string; exp?: string; u?: string; sig?: string };

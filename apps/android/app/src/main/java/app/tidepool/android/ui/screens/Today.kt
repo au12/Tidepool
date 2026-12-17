@@ -145,7 +145,7 @@ fun TodayScreen() {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 WebPill("Dive in", Icons.Rounded.Layers, PillStyle.Glass, height = 48.dp) { Nav.go("deck") }
                                 Box(
-                                    Modifier.size(48.dp).clip(CircleShape).background(Pool.surface2).clickable { DiscoverActions.play(lead.track, catchy = true) },
+                                    Modifier.size(48.dp).clip(CircleShape).background(Pool.surface2).clickable { DiscoverActions.play(lead.track, finds.map { it.track }, catchy = true) },
                                     contentAlignment = Alignment.Center,
                                 ) { Icon(Icons.Rounded.PlayArrow, "Play ${lead.track.title}", tint = Pool.ink) }
                             }
@@ -158,7 +158,7 @@ fun TodayScreen() {
                 if (d == null) { item { StateBox(loading = true) }; return@LazyColumn }
                 if (finds.size > 3) item {
                     Shelf("Today’s finds", "Swipe through", { Nav.go("deck") }) {
-                        items(finds, key = { it.track.id }) { f -> TPSongTile(f.track, note = f.reason.text) }
+                        items(finds, key = { it.track.id }) { f -> TPSongTile(f.track, note = f.reason.text, queue = finds.map { it.track }) }
                     }
                 }
                 if (d.active.isNotEmpty()) item { OnItsWay(d.active) }
@@ -169,7 +169,7 @@ fun TodayScreen() {
                     item(key = "rail-${rail.title}") {
                         val seed = rail.seed
                         Shelf(rail.title, "More like this", seed?.let { s -> { Nav.go("deck?source=${Uri.encode("radio:artist:${s.id}")}") } }) {
-                            items(rail.tracks, key = { it.id }) { TPSongTile(it) }
+                            items(rail.tracks, key = { it.id }) { TPSongTile(it, queue = rail.tracks) }
                         }
                     }
                 }
@@ -253,9 +253,9 @@ private fun OnItsWay(items: List<TPDownloadRequest>) {
 
 /** A Tidal song as a square tile with a play button, like the web's song tiles. */
 @Composable
-fun TPSongTile(track: TPTrack, note: String? = null) {
+fun TPSongTile(track: TPTrack, note: String? = null, queue: List<TPTrack> = emptyList()) {
     Column(Modifier.width(150.dp)) {
-        Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable { DiscoverActions.play(track) }) {
+        Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable { DiscoverActions.play(track, queue) }) {
             Artwork(track.album?.cover?.let { ArtRef.Tidepool(it) }, 150.dp, shape = RoundedCornerShape(12.dp))
             Box(
                 Modifier.align(Alignment.BottomEnd).padding(8.dp).size(40.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(Pool.glass),
@@ -325,7 +325,7 @@ fun BrowseSectionView(s: TPBrowseSection) {
         "albums" -> Shelf(t.ifBlank { "Albums" }) { items(s.albums, key = { it.id }) { TPAlbumCard(it) } }
         "tracks" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ShelfHeader(t.ifBlank { "Songs" })
-            s.tracks.take(10).forEach { TPTrackRow(it) }
+            s.tracks.take(10).forEach { TPTrackRow(it, queue = s.tracks) }
         }
         "playlists" -> Shelf(t.ifBlank { "Playlists" }) { items(s.playlists, key = { it.id }) { TPPlaylistTile(it) } }
         "artists" -> Shelf(t.ifBlank { "Artists" }) { items(s.artists, key = { it.id }) { TPArtistTile(it) } }
@@ -362,12 +362,12 @@ fun TidalTracksScreen(kind: String, id: String) {
                 if (l == null) { item { StateBox(loading = data.loading, error = data.error, retry = data.reload) }; return@LazyColumn }
                 item {
                     WebDetailHeader(art, if (kind == "mix") "Mix" else "Playlist", l.title, subtitle = l.byLine, meta = "${l.tracks.size} songs") {
-                        WebPill("Play", Icons.Rounded.PlayArrow, PillStyle.Lume) { l.tracks.firstOrNull()?.let { DiscoverActions.play(it) } }
+                        WebPill("Play", Icons.Rounded.PlayArrow, PillStyle.Lume) { l.tracks.firstOrNull()?.let { DiscoverActions.play(it, l.tracks) } }
                     }
                 }
                 if (!l.text.isNullOrBlank()) item { Text(l.text, color = Pool.ink2, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) }
                 item { Spacer(Modifier.height(12.dp)) }
-                items(l.tracks, key = { it.id }) { TPTrackRow(it) }
+                items(l.tracks, key = { it.id }) { TPTrackRow(it, queue = l.tracks) }
             }
         }
     }
@@ -389,7 +389,7 @@ fun TidalArtistScreen(id: String) {
                 item {
                     WebDetailHeader(art, "Artist", d.artist.name, meta = if (d.artist.lib?.state == "full") "In your library" else null, round = true) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            WebPill("Play", Icons.Rounded.PlayArrow, PillStyle.Lume) { d.topTracks.firstOrNull()?.let { DiscoverActions.play(it) } }
+                            WebPill("Play", Icons.Rounded.PlayArrow, PillStyle.Lume) { d.topTracks.firstOrNull()?.let { DiscoverActions.play(it, d.topTracks) } }
                             WebPill("More like this", Icons.Rounded.Layers) { Nav.go("deck?source=${Uri.encode("radio:artist:${d.artist.id}")}") }
                         }
                     }
@@ -398,7 +398,7 @@ fun TidalArtistScreen(id: String) {
                 if (d.topTracks.isNotEmpty()) item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         ShelfHeader("Top songs")
-                        d.topTracks.take(10).forEach { TPTrackRow(it) }
+                        d.topTracks.take(10).forEach { TPTrackRow(it, queue = d.topTracks) }
                     }
                 }
                 if (d.albums.isNotEmpty()) item { Shelf("Albums") { items(d.albums, key = { it.id }) { TPAlbumCard(it) } } }
