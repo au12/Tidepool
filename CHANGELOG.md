@@ -1,5 +1,14 @@
 # Changelog
 
+## v3.5.1 — 2026-12-17
+
+Previews now play straight through.
+
+### Fixed
+- **Previews keep playing.** Tap a song you don't have yet on a Tidal album, in search results or on Discover, and the songs after it play on by themselves, with no gap between them. Back restarts the song, or goes to the one before in the first few seconds. This works on the web, iPhone, Mac and Android. The iPhone, Mac and Android apps used to stop after the one song.
+- Songs that Tidal won't stream are skipped instead of stopping the list, and the search top result plays on into the other songs found.
+- The Android app's Tidal album page has a **Play** button, like the web and iPhone.
+
 ## v3.5.0 — 2026-12-16
 
 A safer, fuller Fix library built around albums that show up twice, Discover with far more variety, Fans also like on artist pages, A–Z bars in the phone apps, and one-tap diagnostics from every app.
