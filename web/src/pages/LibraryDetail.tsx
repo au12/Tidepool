@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { Car, Download, Globe, Heart, ListEnd, ListMusic, ListPlus, Lock, Pencil, Radio, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
+import { Car, Database, Download, Globe, Heart, ListEnd, ListMusic, ListPlus, Lock, Merge, Pencil, Radio, SlidersHorizontal, Sparkles, Tag, Trash2, Wrench } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import type { SmartPlaylist } from '@tidepool/shared';
+import type { Artist, SmartPlaylist } from '@tidepool/shared';
+import { GenreSheet, MergeSheet, MusicBrainzSheet } from '../components/LibraryFix';
+import { ArtistTile, Rail } from '../components/Tiles';
 import { summary } from '../lib/smartRules';
 import { DetailHero } from '../components/DetailHero';
 import { AlbumSourceSwitch, useTidalAlbumFor } from '../components/AlbumSource';
@@ -74,6 +76,8 @@ export function NdAlbumPage() {
   const rate = useRate();
   const [picker, setPicker] = useState(false);
   const [rating, setRating] = useState(0);
+  const [fix, setFix] = useState<null | 'menu' | 'merge' | 'mb' | 'genres'>(null);
+  const isAdmin = !!useMe().data?.isAdmin;
   const tracks = useMemo(() => songsToTracks(q.data?.song), [q.data]);
   useEffect(() => setRating(q.data?.userRating ?? 0), [q.data?.userRating]);
   if (q.isLoading) return <HeroSkeleton />;
@@ -160,6 +164,11 @@ export function NdAlbumPage() {
             <a href={downloadUrl(a.id)} download aria-label="Download the album" title="Download the album" className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-surface-2/70 text-ink-2 hover:text-ink">
               <Download className="h-5 w-5" />
             </a>
+            {isAdmin && (
+              <IconButton label="Fix this album" onClick={() => setFix('menu')} className="h-11 w-11 bg-surface-2/70">
+                <Wrench className="h-5 w-5" />
+              </IconButton>
+            )}
           </>
         }
       >
@@ -178,7 +187,57 @@ export function NdAlbumPage() {
       </div>
       {a.recordLabels?.[0] && <p className="mt-6 text-sm text-ink-3">{a.recordLabels.map((l) => l.name).join(', ')}</p>}
       <PlaylistPicker songIds={tracks.map((t) => t.nd!.songId)} open={picker} onClose={() => setPicker(false)} />
+      <Sheet open={fix === 'menu'} onClose={() => setFix(null)} title="Fix this album">
+        <div className="grid gap-2">
+          <FixOption icon={Merge} title="Merge with another album…" onClick={() => setFix('merge')}>
+            For an album Navidrome shows twice. Pick the other copy; the tags are made the same and the files go in one folder.
+          </FixOption>
+          <FixOption icon={Database} title="Match with MusicBrainz…" onClick={() => setFix('mb')}>
+            Fill in dates, release and track ids from MusicBrainz so the album stays together.
+          </FixOption>
+          <FixOption icon={Tag} title="Genres…" onClick={() => setFix('genres')}>
+            Choose this album’s genres from suggestions.
+          </FixOption>
+        </div>
+        <p className="mt-4 text-sm text-ink-3">Each one shows a preview first, and every change can be undone from Fix library → History.</p>
+      </Sheet>
+      {fix === 'merge' && <MergeSheet albumId={a.id} onClose={() => setFix(null)} />}
+      {fix === 'mb' && <MusicBrainzSheet albumId={a.id} onClose={() => setFix(null)} />}
+      {fix === 'genres' && <GenreSheet target={{ albumId: a.id }} onClose={() => setFix(null)} />}
     </div>
+  );
+}
+
+function FixOption({ icon: Icon, title, children, onClick }: { icon: typeof Merge; title: string; children: React.ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex items-start gap-3 rounded-2xl p-3 text-left ring-1 ring-inset ring-line hover:bg-surface-2">
+      <Icon className="mt-0.5 h-5 w-5 shrink-0 text-glass" />
+      <span>
+        <span className="block font-semibold">{title}</span>
+        <span className="block text-sm text-ink-2">{children}</span>
+      </span>
+    </button>
+  );
+}
+
+/** Tidal's similar artists for a library artist ("Fans also like"), newest to you first. */
+function FansAlsoLike({ name }: { name: string }) {
+  const q = useQuery({
+    queryKey: ['fans-also-like', name],
+    queryFn: () => get<{ artist: Artist | null; similar: Artist[] }>(`/api/library/fans-also-like?name=${encodeURIComponent(name)}`),
+    staleTime: 60 * 60_000,
+    retry: false,
+  });
+  const list = q.data?.similar ?? [];
+  if (!list.length) return null;
+  return (
+    <Section title="Fans also like">
+      <Rail>
+        {list.map((s) => (
+          <ArtistTile key={s.id} artist={s} />
+        ))}
+      </Rail>
+    </Section>
   );
 }
 
@@ -213,6 +272,8 @@ export function NdArtistPage() {
   const info = useArtistInfo(id);
   const top = useTopSongs(q.data?.name);
   const [bioOpen, setBioOpen] = useState(false);
+  const [genres, setGenres] = useState(false);
+  const isAdmin = !!useMe().data?.isAdmin;
   if (q.isLoading) return <HeroSkeleton />;
   if (q.isError || !q.data) return <ErrorNote error={q.error} retry={() => void q.refetch()} />;
   const a = q.data;
@@ -242,6 +303,11 @@ export function NdArtistPage() {
               Radio
             </Button>
             <FavButton kind="artist" id={a.id} starred={!!a.starred} />
+            {isAdmin && (
+              <IconButton label="Genres for this artist" onClick={() => setGenres(true)} className="h-11 w-11 bg-surface-2/70">
+                <Tag className="h-5 w-5" />
+              </IconButton>
+            )}
           </>
         }
       >
@@ -274,9 +340,11 @@ export function NdArtistPage() {
           </CardGrid>
         </Section>
       )}
+      <FansAlsoLike name={a.name} />
       <Sheet open={bioOpen} onClose={() => setBioOpen(false)} title={a.name} wide>
         <p className="whitespace-pre-line text-ink-2">{bio}</p>
       </Sheet>
+      {genres && <GenreSheet target={{ artistId: a.id }} onClose={() => setGenres(false)} />}
     </div>
   );
 }

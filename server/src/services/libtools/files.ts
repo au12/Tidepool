@@ -458,6 +458,7 @@ const SYSTEM_DIRS = new Set(['/', '/bin', '/boot', '/config', '/dev', '/etc', '/
 export function isSystemPath(p: string): boolean {
   const abs = path.resolve(p);
   if (SYSTEM_DIRS.has(abs)) return true;
+  if (/^\/(nix|old_root|lib\w*\.usr-is-merged|bin\.usr-is-merged|sbin\.usr-is-merged)(\/|$)/.test(abs)) return true;
   const top = `/${abs.split('/')[1] ?? ''}`;
   return ['/proc', '/sys', '/dev', '/etc', '/usr', '/bin', '/sbin', '/boot', '/config', '/app', '/run', '/var', '/root', '/lib', '/lib64'].includes(top);
 }

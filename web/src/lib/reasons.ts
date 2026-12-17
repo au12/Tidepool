@@ -5,6 +5,10 @@ export function reasonText(r: FindReason | null | undefined): string {
   switch (r.type) {
     case 'similar-artist':
       return `Because you like ${r.seed}`;
+    case 'further-out':
+      return `Further out from ${r.seed}`;
+    case 'artist-radio':
+      return `On ${r.seed} radio`;
     case 'radio':
       return `Sounds like “${r.seed}”`;
     case 'listenbrainz':

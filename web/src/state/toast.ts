@@ -6,6 +6,8 @@ export interface Toast {
   message: string;
   image?: string | null;
   action?: { label: string; href?: string; onClick?: () => void };
+  /** How long it stays up, in ms. */
+  duration?: number;
 }
 
 interface ToastState {
@@ -21,7 +23,7 @@ export const useToasts = create<ToastState>((set, get) => ({
   push: (t) => {
     const id = seq++;
     set({ toasts: [...get().toasts.slice(-2), { ...t, id }] });
-    setTimeout(() => get().dismiss(id), t.kind === 'error' ? 6000 : 3800);
+    setTimeout(() => get().dismiss(id), t.duration ?? (t.kind === 'error' ? 6000 : 3800));
   },
   dismiss: (id) => set({ toasts: get().toasts.filter((x) => x.id !== id) }),
 }));

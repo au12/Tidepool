@@ -65,7 +65,10 @@ export function addSplitAlbums(root) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const dir = path.resolve(process.argv[2] || 'dev/data/media');
+  // node dev/scripts/make-media.mjs [dir] [--split]   (--split adds the split Daft Punk albums)
+  const args = process.argv.slice(2);
+  const dir = path.resolve(args.find((a) => !a.startsWith('--')) || 'dev/data/media');
   makeMedia(dir);
+  if (args.includes('--split')) addSplitAlbums(dir);
   console.log(`Test library written to ${dir}. Start the mock with MOCK_MEDIA_DIR=${dir} and Tidepool with MEDIA_DIR=${dir}.`);
 }
