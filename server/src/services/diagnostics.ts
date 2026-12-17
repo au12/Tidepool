@@ -385,7 +385,7 @@ function stripUserinfo(s: string): string {
 }
 
 /** Drop anything that looks like a credential from a packet an app sent. */
-function scrub(v: unknown, depth = 0): unknown {
+export function scrub(v: unknown, depth = 0): unknown {
   if (depth > 12) return '[deep]';
   if (Array.isArray(v)) return v.slice(0, 5000).map((x) => scrub(x, depth + 1));
   if (v && typeof v === 'object') {

@@ -1317,7 +1317,7 @@ export class LibraryToolsService {
   }
 
   /**
-   * Remove extra copies: each goes to its library's trash (undoable for 30 days), and everyone's
+   * Remove extra copies: each goes to its library's trash (undoable until the trash is emptied), and everyone's
    * stars, ratings and playlist spots move to the copy that stays. Never across libraries.
    */
   async removeDuplicateSongs(user: UserRow | null, groups: { keepId: string; removeIds: string[] }[]): Promise<LibOp> {
@@ -1437,7 +1437,7 @@ export class LibraryToolsService {
     return plan;
   }
 
-  /** Write the edit (logged, undoable for 30 days), then have Navidrome rescan. */
+  /** Write the edit (logged and undoable), then have Navidrome rescan. */
   async editTags(user: UserRow | null, edits: TagEdit[], summary?: string): Promise<LibOp> {
     await this.requireReady();
     const targets = (await this.editTargets(edits)).filter((t) => !t.song.missing);

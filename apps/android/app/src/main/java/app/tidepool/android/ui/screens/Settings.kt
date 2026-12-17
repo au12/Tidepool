@@ -1,5 +1,6 @@
 package app.tidepool.android.ui.screens
 
+import app.tidepool.android.core.Diagnostics
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -311,7 +312,7 @@ private fun SendDiagnosticsDialog(onDone: () -> Unit) {
                     text, { text = it }, label = { Text("What happened? (optional)") }, minLines = 3,
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 )
-                Text("Tidepool ${BuildConfig.VERSION_NAME} · ${app.tidepool.android.core.Diagnostics.count} things noted", color = Pool.ink3, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("Tidepool ${BuildConfig.VERSION_NAME} · ${Diagnostics.count} things noted", color = Pool.ink3, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
             }
         },
         confirmButton = {
@@ -331,7 +332,7 @@ private fun SendDiagnosticsDialog(onDone: () -> Unit) {
                         "usingHomeAddress" to (app.prefs.active.value != app.prefs.server.value),
                         "streamingQuality" to app.streamingQuality.label,
                     )
-                    runCatching { app.tidepool.android.core.Diagnostics.send(app.api, text, state) }
+                    runCatching { Diagnostics.send(app.api, text, state) }
                         .onSuccess { Toasts.show("Sent. Thanks, that helps."); onDone() }
                         .onFailure { Toasts.show(it.message ?: "Couldn't send.") }
                     sending = false

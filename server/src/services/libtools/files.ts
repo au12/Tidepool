@@ -439,7 +439,7 @@ export async function pruneEmpty(dir: string, stopAt: string): Promise<void> {
 
 export const TRASH_DIR = '.tidepool-trash';
 
-/** Move a file into the library's trash (kept for 30 days, hidden from Navidrome). */
+/** Move a file into the library's trash (kept until the trash is emptied, hidden from Navidrome). */
 export async function trashFile(abs: string, libRoot: string, opId: string): Promise<string> {
   const trashRoot = path.join(libRoot, TRASH_DIR);
   if (!existsSync(trashRoot)) {

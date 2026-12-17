@@ -27,7 +27,7 @@ struct DupSongGroup: Decodable, Identifiable, Hashable, Sendable {
 }
 
 /// Swinsian's duplicate finder: songs that are in a library more than once (same title, artist
-/// and length). Pick the copy to keep; the others go to the library's trash (undoable for 30 days
+/// and length). Pick the copy to keep; the others go to the library's trash (undoable
 /// from Edit → Undo or Fix library), and stars, ratings and playlist spots move to the one you keep.
 /// Admins only, like the rest of the library tools.
 struct DuplicatesView: View {
@@ -90,7 +90,7 @@ struct DuplicatesView: View {
         .confirmationDialog("Remove the extra copies of \(groups?.count ?? 0) songs?", isPresented: $confirmAll) {
             Button("Move \(extraCount) Files to the Trash", role: .destructive) { Task { await remove(groups ?? []) } }
         } message: {
-            Text("The copy marked Keep stays. The others go to the library's trash folder, and you can undo this for 30 days. Stars, ratings and playlist spots move to the copy that stays.")
+            Text("The copy marked Keep stays. The others go to the library's trash folder, and you can undo this from History. Stars, ratings and playlist spots move to the copy that stays.")
         }
         .task(id: "\(tolerance)-\(sameAlbumOnly)-\(library.version)") { await load() }
     }
