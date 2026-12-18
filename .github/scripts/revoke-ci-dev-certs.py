@@ -66,6 +66,7 @@ def main() -> None:
         a = c.get("attributes", {})
         names = f'{a.get("name", "")} {a.get("displayName", "")}'
         if "Created via API" not in names:
+            print(f"Kept {names.strip()}: not made by CI")
             continue  # someone's own Mac: leave it
         try:
             expires = datetime.datetime.fromisoformat(a["expirationDate"].replace("Z", "+00:00"))
@@ -73,6 +74,7 @@ def main() -> None:
             continue
         made = expires - datetime.timedelta(days=365)
         if now - made < datetime.timedelta(hours=1):
+            print(f"Kept {names.strip()}: made less than an hour ago, perhaps by a run happening now")
             continue  # possibly a run happening now
         call("DELETE", f'{API}/certificates/{c["id"]}', jwt)
         removed += 1
