@@ -17,7 +17,6 @@ import os
 import subprocess
 import sys
 import time
-import urllib.parse
 import urllib.request
 
 API = "https://api.appstoreconnect.apple.com/v1"
@@ -54,8 +53,13 @@ def call(method: str, url: str, jwt: str):
 
 def main() -> None:
     jwt = token()
-    query = urllib.parse.urlencode({"filter[certificateType]": "DEVELOPMENT,IOS_DEVELOPMENT", "limit": "200"})
-    certs = call("GET", f"{API}/certificates?{query}", jwt).get("data", [])
+    every = call("GET", f"{API}/certificates?limit=200", jwt).get("data", [])
+    kinds = {}
+    for c in every:
+        t = c.get("attributes", {}).get("certificateType", "?")
+        kinds[t] = kinds.get(t, 0) + 1
+    print("Certificates on the account: " + (", ".join(f"{k} {v}" for k, v in sorted(kinds.items())) or "none"))
+    certs = [c for c in every if c.get("attributes", {}).get("certificateType") in ("DEVELOPMENT", "IOS_DEVELOPMENT")]
     now = datetime.datetime.now(datetime.timezone.utc)
     removed = 0
     for c in certs:
