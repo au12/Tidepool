@@ -1,5 +1,6 @@
 import CoreImage
 import CryptoKit
+import ImageIO
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
@@ -36,6 +37,21 @@ actor ImagePipeline {
         disk = AppPaths.caches.appendingPathComponent("art", isDirectory: true)
         try? FileManager.default.createDirectory(at: disk, withIntermediateDirectories: true)
         memory.countLimit = 300
+        Task.detached(priority: .background) { [disk] in Self.trim(disk) }
+    }
+
+    /// Covers seen while browsing keep to about 200 MB, oldest first.
+    nonisolated private static func trim(_ dir: URL) {
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        let files = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: Array(keys))) ?? []).map { f in
+            let v = try? f.resourceValues(forKeys: keys)
+            return (url: f, size: v?.fileSize ?? 0, date: v?.contentModificationDate ?? .distantPast)
+        }
+        var total = files.reduce(0) { $0 + $1.size }
+        for f in files.sorted(by: { $0.date < $1.date }) where total > 200_000_000 {
+            total -= f.size
+            try? FileManager.default.removeItem(at: f.url)
+        }
     }
 
     enum Source: Hashable, Sendable {
@@ -73,6 +89,8 @@ actor ImagePipeline {
             if case .navidrome(let id) = source, let local = Downloads.artFile(id), let data = try? Data(contentsOf: local), let img = PlatformImage(data: data) {
                 return img
             }
+            // So do songs fetched ahead (and it goes when they do, so no second copy here).
+            if case .navidrome(let id) = source, let local = SongStreams.artFile(id), let img = Self.load(local, size: size) { return img }
             // Any other size we already have beats a placeholder when offline.
             if let other = self.anyCachedSize(source, except: size), await NetworkMonitor.shared.offline { return other }
             let req: URLRequest = await MainActor.run {
@@ -95,6 +113,19 @@ actor ImagePipeline {
         inflight[key] = nil
         if let img { memory.setObject(img, forKey: key as NSString) }
         return img
+    }
+
+    /// A picture from disk, no larger than it's shown.
+    nonisolated private static func load(_ file: URL, size: Int) -> PlatformImage? {
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                       kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: size] as [CFString: Any]
+        guard let src = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else { return nil }
+        #if canImport(UIKit)
+        return UIImage(cgImage: cg)
+        #else
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        #endif
     }
 
     nonisolated private func anyCachedSize(_ source: Source, except: Int) -> PlatformImage? {

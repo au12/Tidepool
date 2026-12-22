@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Artwork is saved with songs ready ahead**, on every app and the web, so covers show where there's no signal. When a song is cleared to make room, its cover goes too, unless another saved song has the same one.
+
+### Changed
+- **Songs you just played stay ready.** The last 10 songs that finished or were skipped are kept, using up to a quarter of the space for streamed songs, and are the last to be cleared. Going back or playing one again starts right away. In the web player this goes for songs that were saved ahead.
+- Covers you see while browsing on iPhone and Mac now keep to about 200 MB instead of growing without end.
+
 ## v3.6.0 — 2026-12-22
 
 Music that starts quickly and keeps playing where the signal doesn't.

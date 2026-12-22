@@ -35,6 +35,7 @@ class StreamCache(
     client: OkHttpClient,
     /** Builds the request for a song now, so a new address or sign-in counts from the next attempt on. */
     private val request: (source: StreamSource, ahead: Boolean) -> Request,
+    private val artRequest: (art: String) -> Request? = { null },
     private val now: () -> Long = System::currentTimeMillis,
     private val note: (message: String, details: Map<String, String>) -> Unit = { _, _ -> },
     /** The server didn't answer: a chance to look for another address (home or away). */
@@ -51,10 +52,13 @@ class StreamCache(
         .build()
 
     @Serializable
-    private data class Saved(val source: StreamSource, val ranges: List<List<Long>>, val total: Long?, val used: Long)
+    private data class Saved(val source: StreamSource, val ranges: List<List<Long>>, val total: Long?, val used: Long, val played: Long = 0)
 
     private inner class Entry(val source: StreamSource, val have: ByteRanges = ByteRanges(), var total: Long? = null, var used: Long = now()) {
         val file = File(dir, fileName(source.key))
+        var art = source.art
+        /** When it was last the song playing (0: never). */
+        var played = 0L
         var readers = 0
         var failure: IOException? = null
         /** The server answered a range request with that range (a finished conversion, or the plain file). */
@@ -68,6 +72,11 @@ class StreamCache(
     }
 
     private val indexFile = File(dir, "index.json")
+    private val artDir = File(dir, "art")
+    /** Covers that are here, and when to ask again for ones that wouldn't come. */
+    private val artHere = HashSet<String>()
+    private val artAgain = HashMap<String, Long>()
+    private var artBusy = false
     private val lock = ReentrantLock()
     private val changed = lock.newCondition()
     private val entries = HashMap<String, Entry>()
@@ -93,7 +102,7 @@ class StreamCache(
     val quietMs: Long get() = lock.withLock { now() - lastByte }
 
     init {
-        dir.mkdirs()
+        artDir.mkdirs()
         load()
     }
 
@@ -140,11 +149,14 @@ class StreamCache(
      */
     fun best(wanted: StreamSource): StreamSource = lock.withLock {
         val copies = entries.values.filter { it.source.songId == wanted.songId && it.failure == null }
-        copies.filter { it.complete }.maxByOrNull { it.source.bytesPerSecond }?.let { return it.source }
-        entries[wanted.key]?.let { return it.source }
+        copies.filter { it.complete }.maxByOrNull { it.source.bytesPerSecond }?.let { return it.source.copy(art = wanted.art) }
+        entries[wanted.key]?.let { return it.source.copy(art = wanted.art) }
         copies.filter { it.have.bytes > 0 && maxOf(it.total ?: it.source.estimatedBytes, it.have.end) - it.have.bytes < wanted.estimatedBytes }
-            .maxByOrNull { it.have.bytes }?.source ?: wanted
+            .maxByOrNull { it.have.bytes }?.source?.copy(art = wanted.art) ?: wanted
     }
+
+    /** The cover saved with a song that's here. */
+    fun artFile(art: String): File? = File(artDir, artName(art)).takeIf { it.exists() }
 
     val bytes: Long get() = lock.withLock { entries.values.sumOf { it.have.bytes } }
 
@@ -228,7 +240,17 @@ class StreamCache(
 
     // MARK: Deciding what to fetch (everything below runs with the lock held)
 
-    private fun entry(source: StreamSource) = entries.getOrPut(source.key) { Entry(source) }
+    private fun entry(source: StreamSource): Entry {
+        val e = entries.getOrPut(source.key) { Entry(source) }
+        val old = e.art
+        // Saved before covers were, or the album has another cover now.
+        if (source.art != null && source.art != old) {
+            e.art = source.art
+            dirty = true
+            if (old != null) forgetArt(old)
+        }
+        return e
+    }
 
     private fun playheadByte(e: Entry): Long {
         val at = positionMs / 1000 * e.source.bytesPerSecond
@@ -238,8 +260,10 @@ class StreamCache(
     private fun pump() {
         val t = now()
         val cur = current?.let(::entry)
+        cur?.played = t
+        val recent = recentlyPlayed(cur)
         // Songs ahead stay within the size people allowed (the next one always may come).
-        var budget = limitBytes * 9 / 10 - (cur?.let { it.total ?: it.source.estimatedBytes } ?: 0)
+        var budget = limitBytes * 9 / 10 - (cur?.let { it.total ?: it.source.estimatedBytes } ?: 0) - recent.sumOf { it.have.bytes }
         val coming = ArrayList<Entry>()
         for (s in ahead) {
             val e = entry(s)
@@ -247,7 +271,7 @@ class StreamCache(
             if (coming.isNotEmpty() && budget < 0) break
             coming += e
         }
-        makeRoom(cur, coming)
+        makeRoom(cur, coming, recent)
         val roomy = dir.usableSpace > MIN_FREE
         val wants = open.mapNotNull { r -> entries[r.key]?.takeIf { it.failure == null }?.let { StreamPlanner.Want(it.view(), r.at, r.blocked) } }
 
@@ -272,8 +296,9 @@ class StreamCache(
             fetches[g.key] = f
             pool.execute(f)
         }
+        val artLeft = allowed && fetchArt(listOfNotNull(cur) + coming, idle = goals.firstOrNull()?.urgent != true)
         val later = allowed && (listOfNotNull(cur) + coming + wants.map { entries.getValue(it.view.key) }).any { it.notBefore > t }
-        if (!ticking && (fetches.isNotEmpty() || todo.isNotEmpty() || dirty || later)) {
+        if (!ticking && (artLeft || fetches.isNotEmpty() || todo.isNotEmpty() || dirty || later)) {
             ticking = true
             timer.schedule(::tick, if (retryAt > t) (retryAt - t).coerceIn(50, TICK_MS) else TICK_MS, TimeUnit.MILLISECONDS)
         }
@@ -299,11 +324,23 @@ class StreamCache(
         if (misses >= 2) pool.execute { client.connectionPool.evictAll(); onUnreachable() }
     }
 
-    /** Deletes the songs played longest ago until everything fits. */
-    private fun makeRoom(cur: Entry?, coming: List<Entry>) {
+    /**
+     * The songs that finished or were skipped last. They keep up to a quarter of the space, so going
+     * back or playing one again doesn't need the network.
+     */
+    private fun recentlyPlayed(cur: Entry?): List<Entry> {
+        val next = ahead.map { it.key }.toSet()
+        var room = limitBytes / 4
+        return entries.values.filter { it.played > 0 && it !== cur && it.source.key !in next && it.have.bytes > 0 }
+            .sortedByDescending { it.played }.take(RECENT)
+            .takeWhile { room -= it.have.bytes; room >= 0 }
+    }
+
+    /** Deletes the songs played longest ago until everything fits, the last few played after all others. */
+    private fun makeRoom(cur: Entry?, coming: List<Entry>, recent: List<Entry>) {
         val keep = (listOfNotNull(cur) + coming).map { it.source.key }.toSet()
         var over = entries.values.sumOf { it.have.bytes } - limitBytes
-        if (over > 0) for (e in entries.values.filter { it.readers == 0 && it.source.key !in keep && it.have.bytes > 0 }.sortedBy { it.used }) {
+        if (over > 0) for (e in entries.values.filter { it.readers == 0 && it.source.key !in keep && it.have.bytes > 0 }.sortedWith(compareBy({ it in recent }, { it.used }))) {
             over -= e.have.bytes
             drop(e)
             if (over <= 0) break
@@ -317,7 +354,61 @@ class StreamCache(
         e.gone = true
         entries.remove(e.source.key)
         e.file.delete()
+        e.art?.let(::forgetArt)
         dirty = true
+    }
+
+    // MARK: Covers
+
+    /** Deletes a cover once no song here uses it. */
+    private fun forgetArt(art: String) {
+        if (entries.values.any { it.art == art }) return
+        artAgain.remove(art)
+        if (artHere.remove(art)) File(artDir, artName(art)).delete()
+    }
+
+    /**
+     * Gets the next missing cover for songs that have begun to arrive, one at a time and never while
+     * the song playing needs the connection. True while there are covers left to get.
+     */
+    private fun fetchArt(songs: List<Entry>, idle: Boolean): Boolean {
+        val missing = songs.filter { it.have.bytes > 0 }.mapNotNull { it.art }.distinct().filter { it !in artHere && artAgain[it] != Long.MAX_VALUE }
+        val t = now()
+        if (idle && !artBusy && t >= retryAt) missing.firstOrNull { (artAgain[it] ?: 0) <= t }?.let { art ->
+            artBusy = true
+            pool.execute { saveArt(art) }
+        }
+        return missing.isNotEmpty()
+    }
+
+    private fun saveArt(art: String) {
+        val tmp = File(artDir, artName(art) + ".tmp")
+        // Long.MAX_VALUE: the server has no such cover, so don't ask again.
+        var again = now() + 5_000
+        var ok = false
+        try {
+            val req = artRequest(art)
+            if (req == null) again = Long.MAX_VALUE
+            else {
+                val c = client.newCall(req)
+                c.timeout().timeout(20, TimeUnit.SECONDS)
+                c.execute().use { r ->
+                    val image = r.isSuccessful && r.header("Content-Type")?.startsWith("image/") == true
+                    if (image) {
+                        tmp.outputStream().use { out -> r.body!!.byteStream().copyTo(out) }
+                        ok = tmp.length() > 0
+                    } else if (r.code < 500 && r.code != 429 && r.code != 408) again = Long.MAX_VALUE
+                }
+            }
+        } catch (_: IOException) {
+        } catch (_: RuntimeException) {
+        }
+        lock.withLock {
+            artBusy = false
+            if (ok && entries.values.any { it.art == art } && tmp.renameTo(File(artDir, artName(art)))) artHere += art
+            else { tmp.delete(); if (!ok) artAgain[art] = again }
+            pump()
+        }
     }
 
     // MARK: Fetching
@@ -504,23 +595,29 @@ class StreamCache(
 
     // MARK: Remembering across launches
 
-    private fun fileName(key: String) = key.map { if (it.isLetterOrDigit() || it == '-' || it == '.') it else '_' }.joinToString("") + ".part"
+    private fun safe(name: String) = name.map { if (it.isLetterOrDigit() || it == '-' || it == '.') it else '_' }.joinToString("")
+    private fun fileName(key: String) = safe(key) + ".part"
+    private fun artName(art: String) = safe(art) + ".img"
 
     private fun load() {
         val saved = runCatching { json.decodeFromString(ListSerializer(Saved.serializer()), indexFile.readText()) }.getOrDefault(emptyList())
         for (s in saved) {
             val ranges = ByteRanges(s.ranges.map { it.toLongArray() })
-            val e = Entry(s.source, ranges, s.total, s.used)
+            val e = Entry(s.source, ranges, s.total, s.used).apply { played = s.played }
             if (ranges.bytes > 0 && e.file.length() >= ranges.end) entries[s.source.key] = e
         }
-        val known = entries.values.map { it.file.name }.toSet() + indexFile.name
+        val known = entries.values.map { it.file.name }.toSet() + indexFile.name + artDir.name
         dir.listFiles()?.filter { it.name !in known }?.forEach { it.delete() }
+        val arts = entries.values.mapNotNull { it.art }.associateBy(::artName)
+        artDir.listFiles()?.forEach { f -> arts[f.name]?.let { artHere += it } ?: f.delete() }
     }
 
     private fun save() {
         dirty = false
         savedAt = now()
-        val all = entries.values.filter { it.have.bytes > 0 }.map { e -> Saved(e.source, e.have.toList().map { it.toList() }, e.total, e.used) }
+        val all = entries.values.filter { it.have.bytes > 0 }.map { e ->
+            Saved(e.source.copy(art = e.art), e.have.toList().map { it.toList() }, e.total, e.used, e.played)
+        }
         val text = json.encodeToString(ListSerializer(Saved.serializer()), all)
         runCatching {
             val tmp = File(dir, "index.json.tmp")
@@ -534,6 +631,8 @@ class StreamCache(
         /** Once a song is flowing, this long without a byte means the connection is dead. */
         const val STALL_MS = 6_000L
         const val TICK_MS = 1_000L
+        /** How many played songs to hold on to. */
+        const val RECENT = 10
         const val JOIN_BYTES = 256L * 1024
         const val MIN_FREE = 300L * 1024 * 1024
         val BACKOFF_MS = longArrayOf(300, 1_000, 2_000, 3_000, 5_000)

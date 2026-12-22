@@ -3,12 +3,22 @@
  * there's no signal. Whole songs only: the browser itself streams the one playing. One song at a
  * time, in order; a dropped connection carries on from the byte where it stopped.
  */
+import { imageUrl } from '@tidepool/shared';
 
 /** Browsers keep these in memory or on disk as they see fit, so stay modest. */
 const MAX_BYTES = 600 * 1024 * 1024;
+/** The songs that finished or were skipped last stay, within a quarter of that, for Back or another go. */
+const KEEP_PLAYED = 10;
 const STALL_MS = 8_000;
 
+/** A song to have ready: where it streams from, and Navidrome's id for its cover. */
+export interface SongAhead {
+  url: string;
+  cover: string | null;
+}
+
 interface Song {
+  cover: string | null;
   /** Finished: an address the audio element can play without the network. */
   local: string | null;
   size: number;
@@ -19,8 +29,12 @@ interface Song {
 }
 
 const songs = new Map<string, Song>();
-let wanted: string[] = [];
-let playing: string | null = null;
+let wanted: SongAhead[] = [];
+let playing: SongAhead | null = null;
+/** Addresses of the songs that played before this one, the last one first. */
+let played: string[] = [];
+/** Covers saved with the songs, by id: an address that works without the network (null: being fetched). */
+const covers = new Map<string, string | null>();
 let inUse: () => (string | null)[] = () => [];
 let connection: () => 'yes' | 'keep' | 'no' = () => 'yes';
 let running: { url: string; ctrl: AbortController } | null = null;
@@ -59,28 +73,60 @@ export function localCopy(url: string): string | null {
 }
 
 /** The songs to have ready, next one first. Fetching for any other song stops. `current` is kept, not fetched. */
-export function wantAhead(urls: string[], current: string | null = null): void {
+export function wantAhead(list: SongAhead[], current: SongAhead | null = null): void {
+  if (playing && playing.url !== current?.url) played = [playing.url, ...played.filter((u) => u !== playing!.url)].slice(0, KEEP_PLAYED);
   playing = current;
-  wanted = [...new Set(urls)];
-  if (running && !wanted.includes(running.url)) running.ctrl.abort();
-  for (const u of wanted) {
-    const s = songs.get(u);
+  wanted = list.filter((w, i) => list.findIndex((x) => x.url === w.url) === i);
+  if (running && !isWanted(running.url)) running.ctrl.abort();
+  for (const w of wanted) {
+    const s = songs.get(w.url);
     if (s) s.used = Date.now();
   }
   tidy();
   pump();
 }
 
+const isWanted = (url: string) => wanted.some((w) => w.url === url);
+
+/** The cover saved with a song on this device. */
+export const localCover = (cover: string | null | undefined): string | null => (cover ? (covers.get(cover) ?? null) : null);
+
 const total = () => [...songs.values()].reduce((n, s) => n + s.size, 0);
 
 function tidy(): void {
   const busy = inUse();
-  const old = [...songs.entries()].filter(([url, s]) => !wanted.includes(url) && !(s.local && url === playing) && !(s.local && busy.includes(s.local))).sort((a, b) => a[1].used - b[1].used);
+  let room = MAX_BYTES / 4;
+  const recent = new Set(played.filter((url) => songs.get(url)?.local && (room -= songs.get(url)!.size) >= 0));
+  const old = [...songs.entries()]
+    .filter(([url, s]) => !isWanted(url) && !(s.local && (url === playing?.url || busy.includes(s.local))))
+    .sort((a, b) => Number(recent.has(a[0])) - Number(recent.has(b[0])) || a[1].used - b[1].used);
   for (const [url, s] of old) {
     // Unfinished songs nobody waits for go; finished ones stay while there's room, for Back.
-    if (s.local && total() <= MAX_BYTES / 2) continue;
+    if (s.local && total() <= (recent.has(url) ? MAX_BYTES : MAX_BYTES / 2)) continue;
     if (s.local) URL.revokeObjectURL(s.local);
     songs.delete(url);
+  }
+  // A cover goes when the last song here that has it does.
+  const used = new Set([playing?.cover, ...wanted.map((w) => w.cover), ...[...songs.values()].map((s) => s.cover)]);
+  for (const [id, local] of covers) {
+    if (used.has(id) || !local) continue;
+    URL.revokeObjectURL(local);
+    covers.delete(id);
+  }
+}
+
+/** Gets the cover too, once its song is here (or playing). Without one the page loads it as usual. */
+async function fetchCover(id: string | null | undefined): Promise<void> {
+  const src = id && imageUrl(id, 1280);
+  if (!id || !src || covers.has(id)) return;
+  covers.set(id, null);
+  try {
+    const res = await fetch(src, { credentials: 'same-origin', signal: AbortSignal.timeout(20_000) });
+    if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) throw new Error(`HTTP ${res.status}`);
+    covers.set(id, URL.createObjectURL(await res.blob()));
+  } catch {
+    // Tried again with the next song.
+    covers.delete(id);
   }
 }
 
@@ -93,20 +139,23 @@ function later(ms: number): void {
 }
 
 function pump(): void {
-  if (running || !wanted.length) return;
-  const next = wanted.find((u) => !songs.get(u)?.local && !songs.get(u)?.failed);
-  if (!next || (next !== wanted[0] && total() > MAX_BYTES)) return;
-  if (!navigator.onLine) return;
+  if (running || (!wanted.length && !playing) || !navigator.onLine) return;
+  const job = wanted.find((w) => !songs.get(w.url)?.local && !songs.get(w.url)?.failed);
+  const coverless = [playing, ...wanted.filter((w) => songs.get(w.url)?.local)].filter((w) => w?.cover && !covers.has(w.cover));
+  if (!job && !coverless.length) return;
   if (connection() !== 'yes') return later(1000);
+  for (const w of coverless) void fetchCover(w?.cover);
+  if (!job || (job !== wanted[0] && total() > MAX_BYTES)) return;
+  const next = job.url;
   const ctrl = new AbortController();
   running = { url: next, ctrl };
-  void fetchSong(next, ctrl)
+  void fetchSong(job, ctrl)
     .then(() => {
       misses = 0;
     })
     .catch(() => {
       // Made way for the song playing: nothing's wrong with the connection.
-      if (wanted.includes(next) && !ctrl.signal.reason?.makeWay) misses++;
+      if (isWanted(next) && !ctrl.signal.reason?.makeWay) misses++;
     })
     .finally(() => {
       running = null;
@@ -115,8 +164,8 @@ function pump(): void {
     });
 }
 
-async function fetchSong(url: string, ctrl: AbortController): Promise<void> {
-  const song = songs.get(url) ?? { local: null, size: 0, parts: [], type: 'audio/mpeg', used: Date.now(), failed: false };
+async function fetchSong({ url, cover }: SongAhead, ctrl: AbortController): Promise<void> {
+  const song = songs.get(url) ?? { cover, local: null, size: 0, parts: [], type: 'audio/mpeg', used: Date.now(), failed: false };
   songs.set(url, song);
   // An estimated length would make a whole song look cut off.
   const u = new URL(url, location.origin);
@@ -160,6 +209,7 @@ async function fetchSong(url: string, ctrl: AbortController): Promise<void> {
     }
     song.local = URL.createObjectURL(new Blob(song.parts, { type: song.type }));
     song.parts = [];
+    void fetchCover(cover);
     tidy();
   } finally {
     clearTimeout(stall);

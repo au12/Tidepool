@@ -53,7 +53,7 @@ fun ArtRef.model(px: Int): Any {
     val app = TidepoolApp.instance
     val bucket = if (px <= 360) 300 else 900
     return when (this) {
-        is ArtRef.Navidrome -> app.downloads.artFile(id) ?: app.api.coverArtUrl(id, bucket)
+        is ArtRef.Navidrome -> app.downloads.artFile(id) ?: app.streams.cache.artFile(id) ?: app.api.coverArtUrl(id, bucket)
         is ArtRef.Tidepool -> app.api.imageUrl(ref, bucket)
         is ArtRef.Url -> url
     }
@@ -72,7 +72,9 @@ fun Artwork(ref: ArtRef?, size: Dp, modifier: Modifier = Modifier, shape: Shape 
         Icon(Icons.Rounded.MusicNote, null, tint = Pool.ink3, modifier = Modifier.size(size * 0.3f))
         if (ref != null) {
             val px = (size.value * 3).toInt()
-            AsyncImage(model = ref.model(px), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            // Looked up once: a cover that gets saved while it's on screen shouldn't load again.
+            val model = remember(ref, px) { ref.model(px) }
+            AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
     }
 }

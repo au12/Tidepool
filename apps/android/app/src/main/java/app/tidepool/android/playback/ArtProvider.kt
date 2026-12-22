@@ -17,7 +17,7 @@ import java.security.MessageDigest
  *
  * Covers come from Tidepool with the app's sign-in, which other apps don't have, so plain web
  * addresses showed blank squares there. This provider hands out `content://` addresses instead
- * and fetches the picture itself (downloaded art first, then a small disk cache, then the server).
+ * and fetches the picture itself (art saved with downloads or with songs fetched ahead first, then a small disk cache, then the server).
  * It only serves three kinds of picture by id, never an arbitrary address:
  *   /cover/<Navidrome cover id>, /img/<Tidal image ref>, /radio/<station id>
  */
@@ -39,7 +39,7 @@ class ArtProvider : ContentProvider() {
         if (seg.size != 2) throw FileNotFoundException(uri.toString())
         val (kind, id) = seg[0] to seg[1]
         val app = TidepoolApp.instance
-        if (kind == "cover") app.downloads.artFile(id)?.let { return ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
+        if (kind == "cover") (app.downloads.artFile(id) ?: app.streams.cache.artFile(id))?.let { return ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
         val dir = File(app.cacheDir, "art-provider").apply { mkdirs() }
         val file = File(dir, hash("$kind/$id") + ".img")
         if (file.exists() && file.length() > 0) return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)

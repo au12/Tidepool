@@ -6,7 +6,7 @@ import { load, save } from '../lib/storage';
 import { nd, ndWrite, similarSongs, songsToTracks, streamUrl, type NdSong } from '../lib/subsonic';
 import { forgetBookmark, resumePoint, saveBookmark, isLongTrack } from '../lib/bookmarks';
 import { toast } from './toast';
-import { connectSongsAhead, localCopy, songsAhead, wantAhead } from '../lib/songsAhead';
+import { connectSongsAhead, localCopy, localCover, songsAhead, wantAhead } from '../lib/songsAhead';
 
 /**
  * Two audio elements: the one playing, and a spare that loads the next song near the end of
@@ -413,10 +413,11 @@ function planAhead(): void {
   const s = usePlayer.getState();
   const n = songsAhead();
   if (!s.current || remote || !n) return wantAhead([]);
-  const cur = navidromeSongId(s.current) ? srcFor(s.current) : null;
+  const song = (t: Track) => ({ url: srcFor(t), cover: t.album?.cover ?? null });
+  const cur = navidromeSongId(s.current) ? song(s.current) : null;
   const rest = s.queue.slice(s.index + 1);
   if (s.repeat === 'all') rest.push(...s.queue.slice(0, s.index));
-  wantAhead(rest.slice(0, n).filter((t) => navidromeSongId(t)).map(srcFor), cur);
+  wantAhead(rest.slice(0, n).filter((t) => navidromeSongId(t)).map(song), cur);
 }
 
 /* ------------------------------------------------------------------ gapless */
@@ -574,7 +575,7 @@ function advanceTo(index: number): void {
 
 function mediaSession(t: Track): void {
   if (!('mediaSession' in navigator)) return;
-  const art = imageUrl(t.album?.cover, 640);
+  const art = localCover(t.album?.cover) ?? imageUrl(t.album?.cover, 640);
   navigator.mediaSession.metadata = new MediaMetadata({
     title: t.version ? `${t.title} (${t.version})` : t.title,
     artist: artistNames(t.artists),

@@ -18,6 +18,8 @@ data class StreamSource(
     val ext: String,
     val estimatedBytes: Long,
     val bytesPerSecond: Long,
+    /** Navidrome's id for the song's cover, saved and cleared along with the song. */
+    val art: String? = null,
 )
 
 /** Which bytes of a file are here: sorted, non-touching [start, end) ranges. */

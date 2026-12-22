@@ -15,6 +15,7 @@ class BadServer : AutoCloseable {
     private val socket = ServerSocket(0)
     private val open = CopyOnWriteArrayList<Socket>()
     val hits = CopyOnWriteArrayList<Hit>()
+    val covers = ConcurrentHashMap<String, ByteArray>()
     val songs = ConcurrentHashMap<String, ByteArray>()
     /** Ids that are being converted: no size, no ranges, until `converted` holds them. */
     val converting = ConcurrentHashMap.newKeySet<String>()
@@ -56,6 +57,13 @@ class BadServer : AutoCloseable {
             val id = line.split(' ')[1].removePrefix("/")
             val from = headers["range"]?.removePrefix("bytes=")?.substringBefore('-')?.toLong()
             hits += Hit(id, from, headers["x-tidepool-purpose"] == "download", System.currentTimeMillis())
+            if (id.startsWith("art/")) {
+                val art = covers[id.removePrefix("art/")]
+                if (art == null) out.write("HTTP/1.1 404 Nope\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                else { out.write("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: ${art.size}\r\n\r\n".toByteArray()); out.write(art) }
+                out.flush()
+                continue
+            }
             refuse[id]?.let { code ->
                 out.write("HTTP/1.1 $code Nope\r\nContent-Length: 0\r\nRetry-After: 1\r\n\r\n".toByteArray())
                 return@let

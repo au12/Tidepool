@@ -40,7 +40,7 @@ final class StreamCacheTests: XCTestCase {
             var r = URLRequest(url: base.url.appendingPathComponent(s.key))
             if ahead { r.setValue("download", forHTTPHeaderField: "X-Tidepool-Purpose") }
             return r
-        })
+        }, artRequest: { URLRequest(url: base.url.appendingPathComponent("art").appendingPathComponent($0)) })
     }
 
     /// A song of `seconds` at 40 kB/s (MP3 320).
@@ -258,6 +258,66 @@ final class StreamCacheTests: XCTestCase {
         wait { cache.bytes <= limit }
         XCTAssertTrue(cache.isComplete("s6") && cache.isComplete("s7"))
         XCTAssertFalse(cache.isComplete("s0"))
+    }
+
+    func testPlayedAndSkippedSongsStayForAWhileAlsoAfterARestart() {
+        let songs = (0..<10).map { song("s\($0)", seconds: 25) } // 1 MB each
+        let limit: Int64 = 8_000_000 // a quarter holds two played songs
+        for i in 0..<6 {
+            plan(songs[i], Array(songs[(i + 1)..<(i + 4)]), limit: limit)
+            // s2 is skipped a moment after it starts.
+            wait { (i == 2 || cache.isComplete("s\(i)")) && cache.isComplete("s\(i + 1)") }
+        }
+        wait { cache.isComplete("s8") }
+        XCTAssertTrue(cache.isComplete("s4") && cache.isComplete("s3"))
+        XCTAssertFalse(cache.isComplete("s0"))
+        XCTAssertLessThanOrEqual(cache.bytes, limit)
+        cache = make()
+        plan(songs[5], Array(songs[6..<10]), limit: limit)
+        wait { cache.isComplete("s8") }
+        XCTAssertTrue(cache.isComplete("s4") && cache.isComplete("s3"))
+    }
+
+    func testCoversComeWithTheSongsAndGoWithThem() {
+        server.covers = ["one": [UInt8](repeating: 1, count: 50_000), "two": [UInt8](repeating: 2, count: 50_000)]
+        func covered(_ id: String, _ art: String) -> StreamSource { var s = song(id, seconds: 20); s.art = art; return s }
+        func file(_ art: String) -> URL? { StreamCache.artFile(art, in: dir) }
+        func asked(_ art: String) -> Int { server.hits.filter { $0.id == "art/\(art)" }.count }
+        let a = covered("a", "one"), b = covered("b", "one"), c = covered("c", "two"), d = covered("d", "gone")
+        plan(a, [b, c, d])
+        wait { file("one") != nil && file("two") != nil && cache.isComplete("d") && asked("gone") == 1 }
+        XCTAssertEqual(file("two").flatMap { try? Data(contentsOf: $0) }, Data(server.covers["two"]!))
+        usleep(1_500_000)
+        XCTAssertEqual(asked("one"), 1)
+        XCTAssertEqual(asked("gone"), 1, "a missing cover is asked for once")
+        cache = make()
+        XCTAssertNotNil(file("one"), "still here after a restart")
+        // b still uses the first cover; c is gone and takes the second along.
+        plan(b)
+        wait { cache.isComplete("b") }
+        cache.clear()
+        XCTAssertNotNil(file("one"))
+        XCTAssertNil(file("two"))
+        plan(d)
+        cache.clear()
+        XCTAssertNil(file("one"))
+    }
+
+    func testCoversFollowWhenTheSignalIsBackAlsoForSongsSavedBeforeCoversWere() {
+        server.covers = ["one": [UInt8](repeating: 1, count: 50_000)]
+        var a = song("a", seconds: 20)
+        plan(a)
+        wait { cache.isComplete("a") }
+        server.dead = true
+        a.art = "one"
+        let now = cache.best(a)
+        XCTAssertEqual(now.art, "one")
+        plan(now)
+        usleep(500_000)
+        XCTAssertNil(StreamCache.artFile("one", in: dir))
+        server.dead = false
+        server.dropAll()
+        wait { StreamCache.artFile("one", in: dir) != nil }
     }
 
     func testMissingSongFailsABusyServerDoesNot() {
