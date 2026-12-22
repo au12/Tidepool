@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Music } from 'lucide-react';
 import { imageUrl, type ImageRef } from '@tidepool/shared';
+import { localCover } from '../lib/songsAhead';
 
 interface Props {
   image: ImageRef | null | undefined;
@@ -15,13 +16,16 @@ interface Props {
 
 /** Artwork from our own image proxy, with a calm placeholder while it loads. */
 export function Artwork({ image, size, alt = '', className = '', round = false, eager = false, vt }: Props) {
-  const src = imageUrl(image, size);
   // Remember which picture loaded or failed, so a new picture in the same spot starts fresh.
   const [loadedSrc, setLoaded] = useState<string | null>(null);
   const [failedSrc, setFailed] = useState<string | null>(null);
+  // Saved with a song that's ready: shows without a signal. Looked up again when a picture won't load,
+  // because the copy may have come in, or been cleared, since.
+  const saved = useMemo(() => localCover(image), [image, failedSrc]);
+  const src = saved && failedSrc !== saved ? saved : imageUrl(image, size);
   const loaded = !!src && loadedSrc === src;
   const failed = !!src && failedSrc === src;
-  const src2x = imageUrl(image, Math.min(1280, size * 2));
+  const src2x = src === saved ? null : imageUrl(image, Math.min(1280, size * 2));
   const shape = round ? 'rounded-full' : 'rounded-[var(--radius-art)]';
   return (
     <div className={`relative overflow-hidden bg-surface ${shape} ${className}`} style={vt ? { viewTransitionName: vt } : undefined}>

@@ -32,6 +32,7 @@ import { IconButton, Sheet } from './ui';
 import { Grip, useReorder } from './Reorder';
 import { CastButton, CastSheet, NowCasting, useCastLine } from './CastPicker';
 import { duration } from '../lib/format';
+import { localCover } from '../lib/songsAhead';
 import { sampleImage, tame } from '../lib/color';
 import { albumHref, artistHref, qualityLabel, useLyrics, useNdAlbum, useStar } from '../lib/subsonic';
 
@@ -42,7 +43,7 @@ function useArtColor(cover: string | null | undefined, vibrant: string | null | 
       setColor(tame(vibrant));
       return;
     }
-    const src = imageUrl(cover, 80);
+    const src = localCover(cover) ?? imageUrl(cover, 80);
     if (src) void sampleImage(src).then(setColor);
   }, [cover, vibrant]);
   return color;
