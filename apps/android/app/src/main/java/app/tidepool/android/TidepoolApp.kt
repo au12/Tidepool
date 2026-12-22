@@ -26,6 +26,7 @@ import app.tidepool.android.core.Bookmarks
 import app.tidepool.android.core.ConnectClient
 import app.tidepool.android.core.PendingStars
 import app.tidepool.android.playback.Equalizer
+import app.tidepool.android.playback.SongStreams
 
 class TidepoolApp : Application(), SingletonImageLoader.Factory {
     companion object {
@@ -44,6 +45,9 @@ class TidepoolApp : Application(), SingletonImageLoader.Factory {
     lateinit var bookmarks: Bookmarks
     lateinit var pendingStars: PendingStars
     lateinit var connect: ConnectClient
+
+    /** Library songs as the player reads them, with the ones coming up fetched ahead. */
+    val streams: SongStreams by lazy { SongStreams(this) }
 
     val api: Api get() = prefs.api
     val offline: Boolean get() = !network.connected.value || prefs.offlineOnly.value

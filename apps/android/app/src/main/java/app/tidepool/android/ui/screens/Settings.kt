@@ -54,6 +54,7 @@ import app.tidepool.android.ui.theme.Pool
 import app.tidepool.android.ui.theme.PoolBackground
 import coil3.SingletonImageLoader
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,6 +90,12 @@ fun SettingsScreen() {
     val active by p.active.collectAsState()
     val eq by Equalizer.state.collectAsState()
     val records by app.downloads.records.collectAsState()
+    val aheadWifi by p.aheadWifi.collectAsState()
+    val aheadCell by p.aheadCellular.collectAsState()
+    val cacheMb by p.streamCacheMb.collectAsState()
+    var cached by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) { while (true) { cached = withContext(Dispatchers.IO) { app.streams.cache.bytes }; delay(2000) } }
+    var numbers by remember { mutableStateOf<NumberChoice?>(null) }
     var picker by remember { mutableStateOf<Triple<String, MutableStateFlow<AudioQuality>, String>?>(null) }
     var limitPicker by remember { mutableStateOf(false) }
     var rgPicker by remember { mutableStateOf(false) }
@@ -129,6 +136,19 @@ fun SettingsScreen() {
                 item { ValueRow("On Wi-Fi", wifi.label) { picker = Triple("On Wi-Fi", p.wifiQuality, "q.wifi") } }
                 item { ValueRow("On mobile data", cell.label) { picker = Triple("On mobile data", p.cellularQuality, "q.cell") } }
                 item { Footer("Original plays your files exactly as stored, including hi-res FLAC. Lower settings use less data. Downloaded songs always play from the download.") }
+
+                item { Header("Songs ready ahead") }
+                item { ValueRow("On Wi-Fi", songsAhead(aheadWifi)) { numbers = NumberChoice("Ready ahead on Wi-Fi", AHEAD, p.aheadWifi, "stream.ahead.wifi", ::songsAhead) } }
+                item { ValueRow("On mobile data", songsAhead(aheadCell)) { numbers = NumberChoice("Ready ahead on mobile data", AHEAD, p.aheadCellular, "stream.ahead.cell", ::songsAhead) } }
+                item { ValueRow("Space for streamed songs", megabytes(cacheMb)) { numbers = NumberChoice("Space for streamed songs", CACHE_MB, p.streamCacheMb, "stream.cacheMB", ::megabytes) } }
+                item {
+                    ValueRow("Clear streamed songs", formatBytes(cached)) {
+                        app.streams.cache.clear()
+                        cached = app.streams.cache.bytes
+                        Toasts.show("Streamed songs cleared")
+                    }
+                }
+                item { Footer("While a song plays, the next ones in your queue are saved on this phone, so the music goes on where there's no signal and skipping starts right away. Songs still start as soon as the first moment of them is here. More songs use more data: about 10 MB each at MP3 320 kbps, 30 MB or more at Original.") }
 
                 item { Header("Downloads") }
                 item { ValueRow("Download quality", dlq.label) { picker = Triple("Download quality", p.downloadQuality, "q.download") } }
@@ -185,6 +205,25 @@ fun SettingsScreen() {
             confirmButton = { TextButton(onClick = { picker = null }) { Text("Done") } },
         )
     }
+    numbers?.let { n ->
+        val current by n.flow.collectAsState()
+        AlertDialog(
+            onDismissRequest = { numbers = null }, containerColor = Pool.surface, title = { Text(n.title) },
+            text = {
+                LazyColumn {
+                    n.choices.forEach { v ->
+                        item {
+                            Row(Modifier.fillMaxWidth().clickable { p.setInt(n.flow, n.key, v); numbers = null }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(n.label(v), color = Pool.ink, modifier = Modifier.weight(1f))
+                                if (v == current) Icon(Icons.Rounded.Check, null, tint = Pool.glass)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { numbers = null }) { Text("Done") } },
+        )
+    }
     if (limitPicker) AlertDialog(
         onDismissRequest = { limitPicker = false }, containerColor = Pool.surface, title = { Text("Storage limit") },
         text = {
@@ -231,6 +270,13 @@ fun SettingsScreen() {
     )
 }
 
+
+private class NumberChoice(val title: String, val choices: List<Int>, val flow: MutableStateFlow<Int>, val key: String, val label: (Int) -> String)
+
+private val AHEAD = listOf(0, 1, 2, 3, 5, 10, 15, 25, 50)
+private val CACHE_MB = listOf(512, 1024, 2048, 5120, 10240, 20480)
+private fun songsAhead(n: Int) = when (n) { 0 -> "Off"; 1 -> "1 song"; else -> "$n songs" }
+private fun megabytes(mb: Int) = if (mb < 1024) "$mb MB" else "${mb / 1024} GB"
 
 @Composable private fun Header(text: String) = Text(text.uppercase(), color = Pool.glass, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 20.dp, top = 22.dp, bottom = 4.dp))
 @Composable private fun Footer(text: String) = Text(text, color = Pool.ink3, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
@@ -331,6 +377,8 @@ private fun SendDiagnosticsDialog(onDone: () -> Unit) {
                         "metered" to app.network.metered.value,
                         "usingHomeAddress" to (app.prefs.active.value != app.prefs.server.value),
                         "streamingQuality" to app.streamingQuality.label,
+                        "songsAhead" to app.streams.aheadCount,
+                        "streamCacheMB" to app.streams.cache.bytes / 1_048_576,
                     )
                     runCatching { Diagnostics.send(app.api, text, state) }
                         .onSuccess { Toasts.show("Sent. Thanks, that helps."); onDone() }
