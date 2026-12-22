@@ -42,7 +42,7 @@ final class StreamPlayerTests: XCTestCase {
     private func log(_ s: String) { print("STREAM: \(name) +\(String(format: "%.2f", Date().timeIntervalSince(began))) \(s)") }
 
     /// Silence as a real MP3 at 320 kbps: a frame with an empty body is a valid one.
-    private func song(_ id: String, seconds: Double, converted: Bool) -> SongItem {
+    private func song(_ id: String, seconds: Double, converted: Bool, guess: Double = 1) -> SongItem {
         let frame: [UInt8] = [0xFF, 0xFB, 0xE0, 0x04] + [UInt8](repeating: 0, count: 1040)
         let frames = Int(seconds * 44_100 / 1_152)
         var bytes: [UInt8] = []
@@ -52,7 +52,7 @@ final class StreamPlayerTests: XCTestCase {
         if converted { server.converting.insert(id) }
         let whole = Int64(seconds)
         let source = StreamSource(key: id, songID: id, params: [:], converted: converted, ext: "mp3",
-                                  estimatedBytes: converted ? whole * 40_000 : Int64(bytes.count), bytesPerSecond: 40_000)
+                                  estimatedBytes: converted ? Int64(Double(whole * 40_000) * guess) : Int64(bytes.count), bytesPerSecond: 40_000)
         let loader = StreamLoader(source: source, cache: cache)
         return SongItem(asset: loader.makeAsset(), entryID: UUID(), song: Song(id: id, title: id), loader: loader)
     }
@@ -87,6 +87,17 @@ final class StreamPlayerTests: XCTestCase {
 
     func testStoredSongsPlayThrough() async { await playThrough(converted: false) }
     func testConvertedSongsPlayThrough() async { await playThrough(converted: true) }
+
+    /// Told far too large a size, a song still ends where its sound ends.
+    func testBadGuessOfTheSizeStillEndsOnTime() async {
+        let a = song("a", seconds: 5.6, converted: true, guess: 1.6)
+        player.insert(a, after: nil)
+        player.play()
+        await wait(3, "start") { time > 0.05 }
+        await wait(9, "it ends") { ended == ["a"] }
+        XCTAssertEqual(a.currentTime().seconds, 5.6, accuracy: 0.2)
+        XCTAssertEqual(failures, [])
+    }
 
     func testStartsFastWhileTheRestIsStillComing() async {
         // Four times as fast as it plays: two minutes take half a minute to fetch.

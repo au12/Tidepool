@@ -875,7 +875,8 @@ final class Player {
     private func tick(_ seconds: Double) {
         guard !isScrubbing, seconds.isFinite else { return }
         currentTime = seconds
-        if let d = player.currentItem?.duration.seconds, d.isFinite, d > 0 { duration = d }
+        // A song still being converted has no real length yet; AVPlayer only has our guess at its size.
+        if let item = player.currentItem as? SongItem, item.loader?.source.converted != true, case let d = item.duration.seconds, d.isFinite, d > 0 { duration = d }
         guard let s = current, !s.isRadio else { return }
         if let e = currentEntry { Scrobbler.shared.progress(s, entry: e.id, time: seconds, duration: duration) }
         if abs(seconds - lastBookmark) >= 30, Bookmarks.qualifies(s) {

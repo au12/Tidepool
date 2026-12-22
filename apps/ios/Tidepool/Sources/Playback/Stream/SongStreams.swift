@@ -50,7 +50,7 @@ final class SongStreams {
     nonisolated static func source(_ song: Song, _ quality: AudioQuality) -> StreamSource {
         let converted = quality.transcodes(song)
         let seconds = max(1, song.durationSeconds > 0 ? Int64(song.durationSeconds) : 240)
-        let kbps = Int64(converted ? quality.bitRate ?? 1000 : (song.bitRate ?? 0) > 0 ? song.bitRate! : 1000)
+        let kbps = Int64(converted ? quality.bitRate ?? max(1000, song.bitRate ?? 0) : (song.bitRate ?? 0) > 0 ? song.bitRate! : 1000)
         let size: Int64? = converted ? nil : song.size
         let bytes = (size ?? 0) > 0 ? size! : seconds * kbps * 125
         var params = quality.streamParams(for: song)
