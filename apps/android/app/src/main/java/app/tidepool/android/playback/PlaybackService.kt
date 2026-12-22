@@ -883,7 +883,7 @@ class PlaybackService : MediaLibraryService() {
         parentId == ROOT -> listOf(
             browsable(TAB_HOME, "Home", extras = styled(STYLE_GRID)),
             browsable(TAB_LIBRARY, "Library", extras = styled(STYLE_LIST)),
-            browsable(TAB_PLAYLISTS, "Playlists", extras = styled(STYLE_GRID)),
+            browsable(TAB_PLAYLISTS, "Playlists", extras = styled(STYLE_LIST)),
             browsable(TAB_DISCOVER, "Discover", extras = styled(STYLE_LIST)),
         )
         parentId == TAB_HOME -> buildList {
@@ -920,8 +920,10 @@ class PlaybackService : MediaLibraryService() {
             (if (all.isNotEmpty()) listOf(shuffleItem(DOWNLOADS, "Shuffle downloads")) else emptyList()) +
                 app.downloads.albums().map { browsable("$ALBUM_PREFIX${it.id}", it.name, it.artist, it.coverArt?.let { c -> ArtProvider.cover(c) }, type = MediaMetadata.MEDIA_TYPE_ALBUM, extras = styled(STYLE_LIST)) }
         }
+        // Names only, no covers: quicker to read while driving. Android Auto makes its own A–Z button
+        // from the titles, so keep the list in the server's alphabetical order.
         parentId == TAB_PLAYLISTS -> app.library.playlists().filterNot { it.name.startsWith("⏳") }.map {
-            browsable("$PLAYLIST_PREFIX${it.id}", it.name, "${it.songCount ?: 0} songs", it.coverArt?.let { c -> ArtProvider.cover(c) }, type = MediaMetadata.MEDIA_TYPE_PLAYLIST, extras = styled(STYLE_LIST))
+            browsable("$PLAYLIST_PREFIX${it.id}", it.name, "${it.songCount ?: 0} songs", type = MediaMetadata.MEDIA_TYPE_PLAYLIST, extras = styled(STYLE_LIST))
         }
         parentId == TAB_DISCOVER -> buildList {
             add(browsable(FRESH, "Fresh finds", "New songs picked for you", extras = styled(STYLE_LIST)))

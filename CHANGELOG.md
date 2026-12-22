@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **Android Auto shows playlists as a plain list**, names and song counts without covers, instead of a grid of pictures. Android Auto's A–Z button still jumps to a letter.
+
 ## v3.5.1 — 2026-12-17
 
 Previews now play straight through.
