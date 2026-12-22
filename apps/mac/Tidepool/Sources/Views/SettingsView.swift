@@ -55,6 +55,17 @@ private struct PlaybackSettings: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section {
+                Picker("Songs to keep ready ahead", selection: $settings.aheadWifi) {
+                    ForEach(AppSettings.aheadChoices, id: \.self) { Text(AppSettings.aheadLabel($0)).tag($0) }
+                }
+                Picker("On a personal hotspot", selection: $settings.aheadCellular) {
+                    ForEach(AppSettings.aheadChoices, id: \.self) { Text(AppSettings.aheadLabel($0)).tag($0) }
+                }
+            } footer: {
+                Text("While a song plays, the next ones in your queue are saved on this Mac, so the music goes on when the connection drops and skipping starts right away.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section {
                 Picker("Volume levelling (ReplayGain)", selection: $settings.replayGain) {
                     ForEach(ReplayGainMode.allCases) { Text($0.label).tag($0) }
                 }
@@ -163,10 +174,30 @@ private struct ShortcutRecorder: View {
 }
 
 private struct StorageSettings: View {
+    @Environment(AppSettings.self) private var settings
     @State private var cleared = false
+    @State private var streamed: Int64 = 0
 
     var body: some View {
+        @Bindable var settings = settings
         Form {
+            Picker("Space for streamed songs", selection: $settings.streamCacheMB) {
+                ForEach(AppSettings.cacheChoices, id: \.self) { Text(AppSettings.cacheLabel($0)).tag($0) }
+            }
+            LabeledContent("Streamed songs", value: ByteCountFormatter.string(fromByteCount: streamed, countStyle: .file))
+            HStack {
+                Spacer()
+                Button("Clear Streamed Songs") {
+                    SongStreams.shared.cache.clear()
+                    streamed = SongStreams.shared.cache.bytes
+                }
+            }
+            .task {
+                while !Task.isCancelled {
+                    streamed = SongStreams.shared.cache.bytes
+                    try? await Task.sleep(for: .seconds(2))
+                }
+            }
             LabeledContent("Cached artwork and pages") {
                 Button(cleared ? "Cleared" : "Clear Cache") {
                     Library.clearCache()

@@ -14,12 +14,17 @@ struct QueueEntry: Identifiable, Codable, Hashable, Sendable {
 final class SongItem: AVPlayerItem {
     let entryID: UUID
     let song: Song
+    /// Feeds it from the stream cache (nil for downloads, previews and radio).
+    let loader: StreamLoader?
 
-    init(asset: AVAsset, entryID: UUID, song: Song) {
+    init(asset: AVAsset, entryID: UUID, song: Song, loader: StreamLoader? = nil) {
         self.entryID = entryID
         self.song = song
+        self.loader = loader
         super.init(asset: asset, automaticallyLoadedAssetKeys: ["playable", "duration"])
     }
+
+    deinit { loader?.close() }
 }
 
 enum RepeatMode: String, Codable { case off, all, one }
@@ -148,6 +153,7 @@ final class Player {
             Task { @MainActor in
                 guard let self, self.remote == nil else { return }
                 self.isBuffering = status == .waitingToPlayAtSpecifiedRate
+                self.holdBackground(self.isBuffering)
                 let playing = status != .paused
                 if playing != self.isPlaying { self.isPlaying = playing; self.onChange?() }
                 NowPlaying.shared.update()
@@ -165,6 +171,12 @@ final class Player {
             MainActor.assumeIsolated { if let item { self?.itemFinished(item) } }
         }
         restore()
+        Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: .seconds(1))
+                self?.watchStream()
+            }
+        }
     }
 
     // MARK: Starting playback
@@ -292,6 +304,7 @@ final class Player {
             duration = 0
             contextTitle = nil
         }
+        planAhead()
         NowPlaying.shared.update()
         saveState()
     }
@@ -485,18 +498,19 @@ final class Player {
         let song = entry.song
         let api = AppSession.shared.api
         let asset: AVURLAsset
+        var loader: StreamLoader?
         if let local = Downloads.shared.localFile(for: song.id) {
             asset = AVURLAsset(url: local)
-        } else if NetworkMonitor.shared.offline {
-            return nil
-        } else if let ext = song.externalURL, let url = api.absolute(ext) {
+        } else if let ext = song.externalURL {
+            guard !NetworkMonitor.shared.offline, let url = api.absolute(ext) else { return nil }
             asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": api.headers])
         } else {
-            let q = AppSettings.shared.streamingQuality
-            let url = api.subsonicURL("stream", q.streamParams(for: song))
-            asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": api.headers])
+            // Without a signal the item simply waits for its bytes; offline mode never gets any.
+            if AppSettings.shared.offlineOnly && !SongStreams.shared.isReady(song) { return nil }
+            loader = SongStreams.shared.loader(for: song)
+            asset = loader!.makeAsset()
         }
-        let item = SongItem(asset: asset, entryID: entry.id, song: song)
+        let item = SongItem(asset: asset, entryID: entry.id, song: song, loader: loader)
         Equalizer.shared.attach(to: item)
         let key = ObjectIdentifier(item)
         itemObservations[key] = item.observe(\.status, options: [.new]) { [weak self] it, _ in
@@ -542,6 +556,7 @@ final class Player {
             item.seek(to: CMTime(seconds: t, preferredTimescale: 600), completionHandler: nil)
         }
         appendNextItem()
+        planAhead()
         applyReplayGain()
         if autoplay {
             AudioSession.activate()
@@ -613,6 +628,94 @@ final class Player {
         }
         for item in player.items().dropFirst() { player.remove(item) }
         appendNextItem()
+        planAhead()
+    }
+
+    // MARK: Songs ahead
+
+    /// Set once something has played, so just opening the app doesn't fetch songs.
+    @ObservationIgnored private var planning = false
+    @ObservationIgnored private var stalledFor = 0
+    @ObservationIgnored private var waitingFor = 0
+
+    /// Queue positions after the current one, in play order. Skipping moves on even when one song repeats.
+    private func upcoming(_ max: Int) -> [Int] {
+        guard queue.indices.contains(currentIndex) else { return [] }
+        var out = Array(((currentIndex + 1)..<queue.count).prefix(max))
+        if repeatMode == .all { out += (0..<currentIndex).prefix(max - out.count) }
+        return out
+    }
+
+    /// Tells the stream cache what's playing here and what to have ready after it.
+    private func planAhead() {
+        if player.rate > 0 || player.timeControlStatus != .paused { planning = true }
+        guard planning else { return }
+        guard remote == nil, let item = player.items().first as? SongItem else {
+            SongStreams.shared.plan(current: nil, position: 0, upcoming: [])
+            return
+        }
+        SongStreams.shared.plan(current: item.loader?.source, position: currentTime, upcoming: upcoming(AppSettings.shared.songsAhead).map { queue[$0].song })
+    }
+
+    /// Joined or left Wi-Fi: the next song may be lined up in the wrong quality.
+    func networkChanged() {
+        SongStreams.shared.networkChanged()
+        guard remote == nil, player.items().count > 1, let next = player.items().last as? SongItem, let source = next.loader?.source,
+              SongStreams.shared.pick(next.song) != source else { return }
+        refreshNextItem()
+    }
+
+    /// Once a second: keeps the cache up to date and the music going.
+    private func watchStream() {
+        guard remote == nil, hasQueue else { return }
+        planAhead()
+        guard player.timeControlStatus == .waitingToPlayAtSpecifiedRate, let item = player.currentItem as? SongItem, item.loader != nil else {
+            stalledFor = 0
+            waitingFor = 0
+            return
+        }
+        // AVPlayer likes to be sure before it starts. A few seconds in hand are enough: the rest is on its way.
+        waitingFor += 1
+        if waitingFor >= 2, item.status == .readyToPlay, buffered(item) >= 3 {
+            player.playImmediately(atRate: 1)
+            return
+        }
+        // No signal and nothing left of this song: rather than sit in silence, go on to the next song
+        // that's all here. Not when the server is merely slow, and only when there is such a song.
+        guard SongStreams.shared.cache.quiet > 5 else { stalledFor = 0; return }
+        stalledFor += 1
+        guard stalledFor >= (NetworkMonitor.shared.isConnected ? 8 : 3) else { return }
+        stalledFor = 0
+        guard let i = upcoming(50).first(where: { SongStreams.shared.isReady(queue[$0].song) }) else { return }
+        Diagnostics.shared.note("stream", "No signal, went on to a saved song", ["song": item.song.id, "connected": String(NetworkMonitor.shared.isConnected)])
+        Toast.show("No signal. Playing the next song that's ready.")
+        load(index: i, autoplay: true)
+    }
+
+    /// Seconds of sound in hand after the playhead.
+    private func buffered(_ item: AVPlayerItem) -> Double {
+        let now = item.currentTime().seconds
+        guard now.isFinite else { return 0 }
+        for r in item.loadedTimeRanges.map(\.timeRangeValue) where r.start.seconds <= now + 0.5 && r.end.seconds > now { return r.end.seconds - now }
+        return 0
+    }
+
+    #if os(iOS)
+    @ObservationIgnored private var background: UIBackgroundTaskIdentifier = .invalid
+    #endif
+
+    /// While a song waits for its first bytes there's no sound, and iOS would put the app to sleep.
+    private func holdBackground(_ on: Bool) {
+        #if os(iOS)
+        if on, background == .invalid {
+            background = UIApplication.shared.beginBackgroundTask(withName: "Waiting for a song") { [weak self] in
+                MainActor.assumeIsolated { self?.holdBackground(false) }
+            }
+        } else if !on, background != .invalid {
+            UIApplication.shared.endBackgroundTask(background)
+            background = .invalid
+        }
+        #endif
     }
 
     private func currentItemChanged() {
@@ -633,6 +736,7 @@ final class Player {
             songStarted()
         }
         appendNextItem()
+        planAhead()
         applyReplayGain()
     }
 
@@ -667,6 +771,8 @@ final class Player {
         player.removeAllItems()
         itemObservations.removeAll()
         isBuffering = false
+        holdBackground(false)
+        planAhead()
     }
 
     /// Bring playback back to this device. `resume` keeps the music going here.
@@ -743,7 +849,6 @@ final class Player {
         startCount += 1
         onChange?()
         lastBookmark = 0
-        Downloads.shared.precache(upNext.prefix(3).map(\.song))
         if let s = current, !s.isRadio { Scrobbler.shared.started(s, entry: currentEntry!.id) }
         NowPlaying.shared.update(newSong: true)
         saveState()

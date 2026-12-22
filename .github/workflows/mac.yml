@@ -72,7 +72,7 @@ jobs:
           set -o pipefail
           xcodebuild test -project TidepoolMac.xcodeproj -scheme Tidepool -destination 'platform=macOS' \
             -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
-            2>&1 | tee test.log | grep -E "error:|Test Case .* (passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" || true
+            2>&1 | tee test.log | grep -E "error:|Test Case .* (passed|failed)|STREAM:|Executed|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" test.log
 
       - name: Show errors

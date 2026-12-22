@@ -264,6 +264,8 @@ extension Diagnostics {
             "cellular": NetworkMonitor.shared.isExpensive,
             "offlineOnly": AppSettings.shared.offlineOnly,
             "streamingQuality": String(describing: AppSettings.shared.streamingQuality),
+            "songsAhead": AppSettings.shared.songsAhead,
+            "streamCacheMB": Int(SongStreams.shared.cache.bytes / 1_048_576),
         ]
         if let c = p.current { s["playing"] = ["id": c.id, "title": c.title] }
         return s

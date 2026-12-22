@@ -37,6 +37,8 @@ targets:
         group: Shared
       - path: ../ios/Tidepool/Sources/Playback/Player.swift
         group: Shared/Playback
+      - path: ../ios/Tidepool/Sources/Playback/Stream
+        group: Shared/Playback
       - path: ../ios/Tidepool/Sources/Playback/NowPlaying.swift
         group: Shared/Playback
       - path: ../ios/Tidepool/Sources/Playback/Scrobbler.swift
