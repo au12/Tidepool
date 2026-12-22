@@ -15,6 +15,9 @@ on:
       version:
         type: string
         required: true
+      runner:
+        type: string
+        default: macos-26
     outputs:
       notarized:
         value: ${{ jobs.build.outputs.notarized }}

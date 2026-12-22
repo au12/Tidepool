@@ -9,6 +9,12 @@ on:
     branches: [main]
     paths: ['package.json', 'CHANGELOG.md']
   workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: Apple silicon machines are sometimes all taken; Intel ones build and test the same app
+        type: choice
+        options: [macos-26, macos-26-intel]
+        default: macos-26
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -155,6 +161,7 @@ jobs:
       contents: write
     uses: ./.github/workflows/ios.yml
     with:
+      runner: ${{ inputs.mac_runner || 'macos-26' }}
       version: ${{ needs.version.outputs.version }}
     secrets: inherit
 
@@ -166,6 +173,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/mac.yml
     with:
+      runner: ${{ inputs.mac_runner || 'macos-26' }}
       version: ${{ needs.version.outputs.version }}
     secrets: inherit
 

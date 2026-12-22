@@ -8,16 +8,24 @@ on:
         description: Also upload to TestFlight
         type: boolean
         default: true
+      runner:
+        description: Apple silicon machines are sometimes all taken; Intel ones build and test the same app
+        type: choice
+        options: [macos-26, macos-26-intel]
+        default: macos-26
   # Called by build.yml when a new version is released.
   workflow_call:
     inputs:
       version:
         type: string
         required: true
+      runner:
+        type: string
+        default: macos-26
 
 concurrency:
   # github.workflow is the caller's name when called, so a release build doesn't cancel a run started by hand.
-  group: ios-${{ github.workflow }}-${{ github.ref }}
+  group: ios-${{ github.workflow }}-${{ github.ref }}-${{ inputs.runner }}
   cancel-in-progress: true
 
 permissions:
@@ -26,7 +34,7 @@ permissions:
 jobs:
   build:
     name: Build unsigned IPA
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 40
     defaults:
       run:
@@ -91,7 +99,7 @@ jobs:
     if: inputs.version != '' || (github.event_name == 'workflow_dispatch' && inputs.testflight)
     # A failed TestFlight upload warns; it never blocks a release.
     continue-on-error: true
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 45
     defaults:
       run:
