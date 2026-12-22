@@ -23,7 +23,8 @@ final class SongStreams {
     }
 
     private init() {
-        SongStreams.api.withLock { $0 = AppSession.shared.api }
+        let api = AppSession.shared.api
+        SongStreams.api.withLock { $0 = api }
         cache = StreamCache(
             dir: AppPaths.caches.appendingPathComponent("stream", isDirectory: true),
             request: { source, ahead in
