@@ -52,6 +52,10 @@ class SongStreams(private val app: TidepoolApp) {
                 }
                 .build()
         },
+        artRequest = { art ->
+            val api = app.api
+            Request.Builder().url(api.coverArtUrl(art, 900)).apply { api.headers.forEach { (k, v) -> header(k, v) } }.build()
+        },
         note = { message, details -> Diagnostics.note("stream", message, details) },
         onUnreachable = { app.scope.launch { app.addresses.choose() } },
     )
@@ -119,6 +123,7 @@ class SongStreams(private val app: TidepoolApp) {
                 ext = quality.fileExtension(song),
                 estimatedBytes = bytes,
                 bytesPerSecond = maxOf(1, bytes / seconds),
+                art = song.coverArt,
             )
         }
     }

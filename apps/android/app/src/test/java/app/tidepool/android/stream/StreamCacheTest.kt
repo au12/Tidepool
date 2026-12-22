@@ -33,7 +33,7 @@ class StreamCacheTest {
 
     private fun make() = StreamCache(dir, OkHttpClient(), { s, ahead ->
         Request.Builder().url("$base/${s.key}").apply { if (ahead) header("X-Tidepool-Purpose", "download") }.build()
-    })
+    }, artRequest = { Request.Builder().url("$base/art/$it").build() })
 
     /** A song of `seconds` at 40 kB/s (MP3 320). */
     private fun song(id: String, seconds: Int = 200, converted: Boolean = false): StreamSource {
@@ -253,6 +253,67 @@ class StreamCacheTest {
         assertTrue("${cache.bytes}", cache.bytes <= limit)
         assertTrue(cache.isComplete("s6") && cache.isComplete("s7"))
         assertFalse(cache.isComplete("s0"))
+    }
+
+    @Test fun `played and skipped songs stay for a while, also after a restart`() {
+        val songs = (0..9).map { song("s$it", seconds = 50) } // 2 MB each
+        val limit = 16_000_000L // a quarter holds two played songs
+        for (i in 0..5) {
+            plan(songs[i], songs.subList(i + 1, i + 4), limit = limit)
+            // s2 is skipped a moment after it starts.
+            waitFor(what = "s$i") { (i == 2 || cache.isComplete("s$i")) && cache.isComplete("s${i + 1}") }
+        }
+        waitFor { cache.isComplete("s8") }
+        assertTrue(cache.isComplete("s4") && cache.isComplete("s3"))
+        assertFalse(cache.isComplete("s0"))
+        assertTrue(cache.bytes <= limit)
+        cache = make()
+        plan(songs[5], songs.subList(6, 10), limit = limit)
+        waitFor { cache.isComplete("s8") }
+        assertTrue(cache.isComplete("s4") && cache.isComplete("s3"))
+    }
+
+    @Test fun `covers come with the songs and go with them`() {
+        server.covers["one"] = ByteArray(50_000) { 1 }
+        server.covers["two"] = ByteArray(50_000) { 2 }
+        val a = song("a", 20).copy(art = "one")
+        val b = song("b", 20).copy(art = "one")
+        val c = song("c", 20).copy(art = "two")
+        val d = song("d", 20).copy(art = "gone")
+        plan(a, listOf(b, c, d))
+        waitFor { cache.artFile("one") != null && cache.artFile("two") != null && cache.isComplete("d") }
+        assertArrayEquals(server.covers["two"], cache.artFile("two")!!.readBytes())
+        assertEquals(1, server.hits.count { it.id == "art/one" })
+        Thread.sleep(1_500)
+        assertEquals("a missing cover is asked for once", 1, server.hits.count { it.id == "art/gone" })
+        cache = make()
+        assertTrue("still here after a restart", cache.artFile("one") != null)
+        // b still uses the first cover; c is gone and takes the second along.
+        plan(b)
+        waitFor { cache.isComplete("b") }
+        cache.clear()
+        assertTrue(cache.artFile("one") != null)
+        assertEquals(null, cache.artFile("two"))
+        plan(d)
+        cache.clear()
+        assertEquals(null, cache.artFile("one"))
+        assertEquals(0, File(dir, "art").list()!!.size)
+    }
+
+    @Test fun `covers follow when the signal is back, and for songs saved before covers were`() {
+        server.covers["one"] = ByteArray(50_000) { 1 }
+        val a = song("a", 20)
+        plan(a)
+        waitFor { cache.isComplete("a") }
+        server.dead = true
+        val now = cache.best(a.copy(art = "one"))
+        assertEquals("one", now.art)
+        plan(now)
+        Thread.sleep(500)
+        assertEquals(null, cache.artFile("one"))
+        server.dead = false
+        server.dropAll()
+        waitFor(15_000) { plan(now); Thread.sleep(200); cache.artFile("one") != null }
     }
 
     @Test fun `a missing song fails, a busy server doesn't`() {

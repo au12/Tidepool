@@ -21,6 +21,7 @@ final class BadServer: @unchecked Sendable {
     private var _songs: [String: [UInt8]] = [:]
     private var _converting: Set<String> = []
     private var _refuse: [String: Int] = [:]
+    private var _covers: [String: [UInt8]] = [:]
     private(set) var port: UInt16 = 0
 
     private func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
@@ -33,6 +34,7 @@ final class BadServer: @unchecked Sendable {
     /// Ids that are being converted: no size, no ranges.
     var converting: Set<String> { get { locked { _converting } } set { locked { _converting = newValue } } }
     var refuse: [String: Int] { get { locked { _refuse } } set { locked { _refuse = newValue } } }
+    var covers: [String: [UInt8]] { get { locked { _covers } } set { locked { _covers = newValue } } }
     var url: URL { URL(string: "http://127.0.0.1:\(port)")! }
 
     init() {
@@ -117,6 +119,13 @@ final class BadServer: @unchecked Sendable {
             }
             let from = headers["range"].flatMap { Int64($0.dropFirst(6).prefix { $0 != "-" }) }
             locked { _hits.append(Hit(id: id, from: from, ahead: headers["x-tidepool-purpose"] == "download")) }
+            if id.hasPrefix("art/") {
+                let art = covers[String(id.dropFirst(4))]
+                let status = art == nil ? "404 Nope" : "200 OK"
+                if !write(c, Array("HTTP/1.1 \(status)\r\nContent-Type: image/jpeg\r\nContent-Length: \(art?.count ?? 0)\r\n\r\n".utf8)[...]) { return }
+                if let art, !write(c, art[...]) { return }
+                continue
+            }
             if let code = refuse[id] {
                 if !write(c, Array("HTTP/1.1 \(code) Nope\r\nContent-Length: 0\r\nRetry-After: 1\r\n\r\n".utf8)[...]) { return }
                 continue

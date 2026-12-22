@@ -26,7 +26,7 @@ final class SongStreams {
         let api = AppSession.shared.api
         SongStreams.api.withLock { $0 = api }
         cache = StreamCache(
-            dir: AppPaths.caches.appendingPathComponent("stream", isDirectory: true),
+            dir: SongStreams.dir,
             request: { source, ahead in
                 guard let api = SongStreams.api.withLock({ $0 }) else { return nil }
                 var r = URLRequest(url: api.subsonicURL("stream", source.params))
@@ -35,10 +35,21 @@ final class SongStreams {
                 if ahead { r.setValue("download", forHTTPHeaderField: "X-Tidepool-Purpose") }
                 return r
             },
+            artRequest: { art in
+                guard let api = SongStreams.api.withLock({ $0 }) else { return nil }
+                var r = URLRequest(url: api.coverArtURL(art, size: 900))
+                for (k, v) in api.headers { r.setValue(v, forHTTPHeaderField: k) }
+                return r
+            },
             note: { message, details in Task { @MainActor in Diagnostics.shared.note("stream", message, details) } },
             onUnreachable: { Task { @MainActor in await AppSession.shared.chooseAddress() } }
         )
     }
+
+    nonisolated private static let dir = AppPaths.caches.appendingPathComponent("stream", isDirectory: true)
+
+    /// The cover saved with a song that's ready on this device.
+    nonisolated static func artFile(_ coverArt: String) -> URL? { StreamCache.artFile(coverArt, in: dir) }
 
     /// Another address, another network, or signed in as someone else: carry on over a fresh connection.
     func networkChanged() {
@@ -63,7 +74,8 @@ final class SongStreams {
             converted: converted,
             ext: quality.fileExtension(for: song),
             estimatedBytes: bytes,
-            bytesPerSecond: max(1, bytes / seconds)
+            bytesPerSecond: max(1, bytes / seconds),
+            art: song.coverArt
         )
     }
 

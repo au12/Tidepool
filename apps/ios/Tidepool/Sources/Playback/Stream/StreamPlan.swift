@@ -14,6 +14,8 @@ struct StreamSource: Codable, Hashable, Sendable {
     var ext: String
     var estimatedBytes: Int64
     var bytesPerSecond: Int64
+    /// Navidrome's id for the song's cover, saved and cleared along with the song.
+    var art: String?
 }
 
 /// Which bytes of a file are here: sorted, non-touching ranges.

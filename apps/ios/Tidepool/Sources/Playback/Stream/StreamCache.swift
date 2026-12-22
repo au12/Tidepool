@@ -30,6 +30,8 @@ final class StreamCache: NSObject, @unchecked Sendable {
     private let dir: URL
     /// Builds the request for a song now, so a new address or sign-in counts from the next attempt on.
     private let request: @Sendable (_ source: StreamSource, _ ahead: Bool) -> URLRequest?
+    private let artRequest: @Sendable (String) -> URLRequest?
+    private let artDir: URL
     private let note: @Sendable (_ message: String, _ details: [String: String]) -> Void
     /// The server didn't answer: a chance to look for another address (home or away).
     private let onUnreachable: @Sendable () -> Void
@@ -56,17 +58,24 @@ final class StreamCache: NSObject, @unchecked Sendable {
     private var pumping = false
     private var roomy = true
     private var roomChecked = Date.distantPast
+    /// Covers that are here, and when to ask again for ones that wouldn't come.
+    private var artHere: Set<String> = []
+    private var artAgain: [String: Date] = [:]
+    private var artBusy = false
 
     init(dir: URL,
          request: @escaping @Sendable (_ source: StreamSource, _ ahead: Bool) -> URLRequest?,
+         artRequest: @escaping @Sendable (_ art: String) -> URLRequest? = { _ in nil },
          note: @escaping @Sendable (_ message: String, _ details: [String: String]) -> Void = { _, _ in },
          onUnreachable: @escaping @Sendable () -> Void = {}) {
         self.dir = dir
         self.request = request
+        self.artRequest = artRequest
+        artDir = dir.appendingPathComponent("art", isDirectory: true)
         self.note = note
         self.onUnreachable = onUnreachable
         super.init()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: artDir, withIntermediateDirectories: true)
         session = makeSession()
         queue.sync { load() }
     }
@@ -137,14 +146,22 @@ final class StreamCache: NSObject, @unchecked Sendable {
     /// The copy to play for a song that exists in several qualities: a whole one, else one that has
     /// less left to fetch than `wanted` would take from the start, else `wanted`.
     func best(_ wanted: StreamSource) -> StreamSource {
-        queue.sync {
+        // Songs saved by earlier versions don't know their cover.
+        func with(_ s: StreamSource) -> StreamSource { var s = s; s.art = wanted.art; return s }
+        return queue.sync {
             let copies = entries.values.filter { $0.source.songID == wanted.songID && $0.failure == nil }
-            if let whole = copies.filter(\.complete).max(by: { $0.source.bytesPerSecond < $1.source.bytesPerSecond }) { return whole.source }
-            if let same = entries[wanted.key] { return same.source }
+            if let whole = copies.filter(\.complete).max(by: { $0.source.bytesPerSecond < $1.source.bytesPerSecond }) { return with(whole.source) }
+            if let same = entries[wanted.key] { return with(same.source) }
             func left(_ e: Entry) -> Int64 { max(e.total ?? e.source.estimatedBytes, e.have.end) - e.have.bytes }
             return copies.filter { $0.have.bytes > 0 && left($0) < wanted.estimatedBytes }
-                .max { $0.have.bytes < $1.have.bytes }?.source ?? wanted
+                .max { $0.have.bytes < $1.have.bytes }.map { with($0.source) } ?? wanted
         }
+    }
+
+    /// The cover saved with a song that's here. Safe to call from anywhere.
+    static func artFile(_ art: String, in dir: URL) -> URL? {
+        let f = dir.appendingPathComponent("art", isDirectory: true).appendingPathComponent(artName(art))
+        return FileManager.default.fileExists(atPath: f.path) ? f : nil
     }
 
     var bytes: Int64 { queue.sync { entries.values.reduce(0) { $0 + $1.have.bytes } } }
@@ -259,6 +276,9 @@ final class StreamCache: NSObject, @unchecked Sendable {
     fileprivate final class Entry {
         let source: StreamSource
         let file: URL
+        var art: String?
+        /// When it was last the song playing.
+        var played: Date?
         var have = ByteRanges()
         var total: Int64?
         var used = Date()
@@ -276,6 +296,7 @@ final class StreamCache: NSObject, @unchecked Sendable {
 
         init(_ source: StreamSource, dir: URL) {
             self.source = source
+            art = source.art
             file = dir.appendingPathComponent(StreamCache.fileName(source.key))
             ranged = !source.converted
         }
@@ -286,7 +307,16 @@ final class StreamCache: NSObject, @unchecked Sendable {
     }
 
     private func entry(_ s: StreamSource) -> Entry {
-        if let e = entries[s.key] { return e }
+        if let e = entries[s.key] {
+            // Saved before covers were, or the album has another cover now.
+            if let art = s.art, art != e.art {
+                let old = e.art
+                e.art = art
+                dirty = true
+                if let old { forgetArt(old) }
+            }
+            return e
+        }
         let e = Entry(s, dir: dir)
         entries[s.key] = e
         return e
@@ -299,8 +329,10 @@ final class StreamCache: NSObject, @unchecked Sendable {
         defer { pumping = false }
         let now = Date()
         let cur = current.map(entry)
+        cur?.played = now
+        let recent = recentlyPlayed(cur)
         // Songs ahead stay within the size people allowed (the next one always may come).
-        var budget = limitBytes * 9 / 10 - (cur?.size ?? 0)
+        var budget = limitBytes * 9 / 10 - (cur?.size ?? 0) - recent.reduce(0) { $0 + $1.have.bytes }
         var coming: [Entry] = []
         for s in ahead {
             let e = entry(s)
@@ -308,7 +340,7 @@ final class StreamCache: NSObject, @unchecked Sendable {
             if !coming.isEmpty && budget < 0 { break }
             coming.append(e)
         }
-        makeRoom([cur].compactMap { $0 } + coming)
+        makeRoom([cur].compactMap { $0 } + coming, recent)
         checkSpace(now)
 
         let live = reads.filter { $0.entry.failure == nil }
@@ -338,8 +370,9 @@ final class StreamCache: NSObject, @unchecked Sendable {
                 start(entries[g.key]!, at: g.offset, ahead: !playing.contains(g.key))
             }
         }
+        let artLeft = allowed && fetchArt([cur].compactMap { $0 } + coming, idle: goals.first?.urgent != true, now)
         let later = allowed && ([cur].compactMap { $0 } + coming + live.map(\.entry)).contains { $0.notBefore > now }
-        if !ticking && (!fetches.isEmpty || !todo.isEmpty || dirty || later) {
+        if !ticking && (artLeft || !fetches.isEmpty || !todo.isEmpty || dirty || later) {
             ticking = true
             let wait = retryAt > now ? min(1, max(0.05, retryAt.timeIntervalSince(now))) : 1
             queue.asyncAfter(deadline: .now() + wait) { [weak self] in self?.tick() }
@@ -386,12 +419,28 @@ final class StreamCache: NSObject, @unchecked Sendable {
         #endif
     }
 
-    /// Deletes the songs played longest ago until everything fits.
-    private func makeRoom(_ needed: [Entry]) {
+    /// The songs that finished or were skipped last. They keep up to a quarter of the space, so going
+    /// back or playing one again doesn't need the network.
+    private func recentlyPlayed(_ cur: Entry?) -> [Entry] {
+        let next = Set(ahead.map(\.key))
+        var room = limitBytes / 4
+        return entries.values.filter { $0.played != nil && $0 !== cur && !next.contains($0.source.key) && $0.have.bytes > 0 }
+            .sorted { $0.played! > $1.played! }
+            .prefix(StreamCache.recent)
+            .prefix { room -= $0.have.bytes; return room >= 0 }
+    }
+
+    /// Deletes the songs played longest ago until everything fits, the last few played after all others.
+    private func makeRoom(_ needed: [Entry], _ recent: [Entry]) {
         let keep = Set(needed.map(\.source.key))
+        let late = Set(recent.map(\.source.key))
+        func order(_ a: Entry, _ b: Entry) -> Bool {
+            let (x, y) = (late.contains(a.source.key), late.contains(b.source.key))
+            return x == y ? a.used < b.used : y
+        }
         var over = entries.values.reduce(0) { $0 + $1.have.bytes } - limitBytes
         if over > 0 {
-            for e in entries.values.filter({ !keep.contains($0.source.key) && $0.have.bytes > 0 && !isOpen($0) }).sorted(by: { $0.used < $1.used }) {
+            for e in entries.values.filter({ !keep.contains($0.source.key) && $0.have.bytes > 0 && !isOpen($0) }).sorted(by: order) {
                 over -= e.have.bytes
                 drop(e)
                 if over <= 0 { break }
@@ -406,7 +455,54 @@ final class StreamCache: NSObject, @unchecked Sendable {
         e.gone = true
         entries[e.source.key] = nil
         try? FileManager.default.removeItem(at: e.file)
+        if let art = e.art { forgetArt(art) }
         dirty = true
+    }
+
+    // MARK: Covers
+
+    /// How many played songs to hold on to.
+    private static let recent = 10
+
+    /// Deletes a cover once no song here uses it.
+    private func forgetArt(_ art: String) {
+        guard !entries.values.contains(where: { $0.art == art }) else { return }
+        artAgain[art] = nil
+        if artHere.remove(art) != nil { try? FileManager.default.removeItem(at: artDir.appendingPathComponent(StreamCache.artName(art))) }
+    }
+
+    /// Gets the next missing cover for songs that have begun to arrive, one at a time and never while
+    /// the song playing needs the connection. True while there are covers left to get.
+    private func fetchArt(_ songs: [Entry], idle: Bool, _ now: Date) -> Bool {
+        let missing = songs.filter { $0.have.bytes > 0 }.compactMap(\.art).filter { !artHere.contains($0) && artAgain[$0] != .distantFuture }
+        guard idle, !artBusy, now >= retryAt, let art = missing.first(where: { artAgain[$0] ?? .distantPast <= now }) else { return !missing.isEmpty }
+        guard var r = artRequest(art) else { artAgain[art] = .distantFuture; return missing.count > 1 }
+        r.timeoutInterval = 20
+        artBusy = true
+        // The answer comes in on `queue`, like everything else from the session.
+        session.dataTask(with: r) { [weak self] data, response, _ in
+            self?.gotArt(art, data, response as? HTTPURLResponse)
+        }.resume()
+        return true
+    }
+
+    private func gotArt(_ art: String, _ data: Data?, _ response: HTTPURLResponse?) {
+        artBusy = false
+        let code = response?.statusCode ?? 0
+        let image = code == 200 && response?.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("image/") == true
+        if image, let data, !data.isEmpty {
+            if entries.values.contains(where: { $0.art == art }),
+               (try? data.write(to: artDir.appendingPathComponent(StreamCache.artName(art)), options: .atomic)) != nil {
+                artHere.insert(art)
+            } else {
+                artAgain[art] = Date().addingTimeInterval(5)
+            }
+        } else {
+            // The server has no such cover: don't ask again. Otherwise it's the connection.
+            let never = code != 0 && code < 500 && code != 429 && code != 408
+            artAgain[art] = never ? .distantFuture : Date().addingTimeInterval(5)
+        }
+        pump()
     }
 
     // MARK: Fetching
@@ -631,10 +727,17 @@ final class StreamCache: NSObject, @unchecked Sendable {
         var ranges: ByteRanges
         var total: Int64?
         var used: Date
+        var played: Date?
     }
 
     fileprivate static func fileName(_ key: String) -> String {
-        String(key.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "." ? $0 : "_" }) + ".part"
+        safe(key) + ".part"
+    }
+
+    private static func artName(_ art: String) -> String { safe(art) + ".img" }
+
+    private static func safe(_ name: String) -> String {
+        String(name.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "." ? $0 : "_" })
     }
 
     private var indexFile: URL { dir.appendingPathComponent("index.json") }
@@ -647,20 +750,30 @@ final class StreamCache: NSObject, @unchecked Sendable {
             e.have = s.ranges
             e.total = s.total
             e.used = s.used
+            e.played = s.played
             e.answered = true
             let size = ((try? fm.attributesOfItem(atPath: e.file.path))?[.size] as? NSNumber)?.int64Value ?? -1
             if s.ranges.bytes > 0, size >= s.ranges.end { entries[s.source.key] = e }
         }
-        let known = Set(entries.values.map(\.file.lastPathComponent) + [indexFile.lastPathComponent])
+        let known = Set(entries.values.map(\.file.lastPathComponent) + [indexFile.lastPathComponent, artDir.lastPathComponent])
         for name in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where !known.contains(name) {
             try? fm.removeItem(at: dir.appendingPathComponent(name))
+        }
+        var arts: [String: String] = [:]
+        for e in entries.values { if let a = e.art { arts[StreamCache.artName(a)] = a } }
+        for name in (try? fm.contentsOfDirectory(atPath: artDir.path)) ?? [] {
+            if let a = arts[name] { artHere.insert(a) } else { try? fm.removeItem(at: artDir.appendingPathComponent(name)) }
         }
     }
 
     private func save() {
         dirty = false
         savedAt = Date()
-        let all = entries.values.filter { $0.have.bytes > 0 }.map { Saved(source: $0.source, ranges: $0.have, total: $0.total, used: $0.used) }
+        let all = entries.values.filter { $0.have.bytes > 0 }.map { e in
+            var source = e.source
+            source.art = e.art
+            return Saved(source: source, ranges: e.have, total: e.total, used: e.used, played: e.played)
+        }
         if let d = try? JSONEncoder().encode(all) { try? d.write(to: indexFile, options: .atomic) }
     }
 }
