@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.6.0 — 2026-12-22
 
 Music that starts quickly and keeps playing where the signal doesn't.
 
