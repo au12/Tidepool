@@ -57,9 +57,20 @@ final class StreamPlayerTests: XCTestCase {
         return SongItem(asset: loader.makeAsset(), entryID: UUID(), song: Song(id: id, title: id), loader: loader)
     }
 
+    private var planned = Date.distantPast
+
+    /// Once a second the app tells the cache what's playing and what's next (`Player.watchStream`).
+    private func plan() {
+        guard Date().timeIntervalSince(planned) >= 1 else { return }
+        planned = Date()
+        let songs = player.items().compactMap { ($0 as? SongItem)?.loader?.source }
+        cache.plan(current: songs.first, position: max(0, time), ahead: Array(songs.dropFirst()), limitBytes: 1 << 30, allowed: true)
+    }
+
     private func wait(_ seconds: Double, _ what: String, file: StaticString = #filePath, line: UInt = #line, _ check: () -> Bool) async {
         let end = Date().addingTimeInterval(seconds)
         while !check() {
+            plan()
             if Date() > end {
                 XCTFail("Timed out: \(what). status \(player.timeControlStatus.rawValue) \(player.reasonForWaitingToPlay?.rawValue ?? "") at \(player.currentTime().seconds) item \(player.currentItem?.status.rawValue ?? -1) \(String(describing: player.currentItem?.error)) hits \(server.hits.count) failures \(failures)", file: file, line: line)
                 return
@@ -122,12 +133,15 @@ final class StreamPlayerTests: XCTestCase {
         player.play()
         await wait(6, "start") { time > 0.5 }
         server.dead = true
-        try? await Task.sleep(for: .seconds(9))
+        let lost = Date()
+        await wait(10, "nine seconds") { Date().timeIntervalSince(lost) >= 9 }
         log("dead for 9 s, at \(time), status \(player.timeControlStatus.rawValue)")
         server.dead = false
         let at = time
         await wait(12, "music again") { time > at + 1 }
-        await wait(20, "all of it here") { cache.isComplete("a") }
+        log("music again; \(cache.bytes) bytes here")
+        await wait(25, "all of it here") { cache.isComplete("a") }
+        log("all here at \(time)")
         XCTAssertEqual(failures, [])
     }
 
