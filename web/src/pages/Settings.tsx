@@ -5,7 +5,8 @@ import { Bell, Fingerprint, KeyRound, LogOut, Monitor, Plus, Smartphone, Trash2 
 import type { Me, UserPrefs } from '@tidepool/shared';
 import { PageTitle } from '../components/Shell';
 import { Button, Chip, Sheet, Switch, TextField } from '../components/ui';
-import { setWarnOnReplace, warnOnReplace } from '../state/player';
+import { setWarnOnReplace, songsAheadChanged, warnOnReplace } from '../state/player';
+import { AHEAD_CHOICES, setSongsAhead, songsAhead } from '../lib/songsAhead';
 import { ApiError, del, errorMessage, post } from '../lib/api';
 import { useAuthConfig, useMe, useSecurity, useUpdatePrefs } from '../lib/hooks';
 import { useNdPlaylists } from '../lib/subsonic';
@@ -461,6 +462,7 @@ export function Settings({ me }: { me: Me }) {
           onChange={(v) => set({ streamQualityCellular: v })}
           options={STREAM_CHOICES}
         />
+        <SongsAhead />
         <Choice
           label="Volume leveling (ReplayGain)"
           description="Evens out loud and quiet songs using the levels in your files. iPhones keep volume on the hardware buttons, so this works on computers and Android."
@@ -526,6 +528,24 @@ export function Settings({ me }: { me: Me }) {
       </Group>
       <p className="mt-10 text-center text-xs text-ink-3">Tidepool runs on your server, for your music.</p>
     </div>
+  );
+}
+
+/** Kept on this device only: a phone on mobile data and a computer at home want different answers. */
+function SongsAhead() {
+  const [n, setN] = useState(String(songsAhead()));
+  return (
+    <Choice
+      label="Songs to keep ready ahead"
+      description="While a song plays, the next ones in your queue are saved on this device, so the music goes on where there’s no signal and skipping starts right away. More songs use more data."
+      value={n}
+      onChange={(v) => {
+        setSongsAhead(Number(v));
+        setN(v);
+        songsAheadChanged();
+      }}
+      options={AHEAD_CHOICES.map((c) => ({ value: String(c), label: c === 0 ? 'Off' : String(c) }))}
+    />
   );
 }
 

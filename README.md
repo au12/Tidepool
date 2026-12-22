@@ -49,6 +49,7 @@ It's built for the people in your house who just want to find music, not manage 
 - **Internet radio**: find stations by name or genre and play them next to your music.
 - **Family**: shared family playlists that show who added each song, **Blend** (a mix of your favorites and someone else's), and an opt-in "playing now" for the household.
 - Gapless playback: the next song loads in the background and starts the moment the current one ends, so live albums and DJ mixes flow without a break.
+- Songs ready ahead: the next songs in your queue are saved while one plays, so skipping starts right away and a dead zone doesn't stop the music. You choose how many.
 - Separate streaming quality for Wi-Fi and mobile data, and ReplayGain volume leveling.
 - Four themes: Samurai (cobalt), Midnight (true black), Steel (light) and Tidepool classic, or match your device.
 - Keyboard shortcuts on desktop: space to play or pause, arrow keys to seek, Shift with arrows for previous and next, M to mute.
@@ -153,6 +154,7 @@ Native apps for iPhone and Android live in `apps/ios` (SwiftUI) and `apps/androi
 - Play on your speakers, receivers and Chromecasts, and on AirPlay from Android too. The apps find them on any Wi-Fi with nothing to set up ([casting](docs/casting.md)).
 - Streaming quality for Wi-Fi and for mobile data, and a separate download quality: Original, FLAC, MP3 (320/256/192/128), AAC (256/192/128), plus Opus on Android.
 - Offline downloads for songs, albums and playlists, Wi-Fi only by default, with a storage limit, auto-download Favorites and an offline mode.
+- Songs start within moments and keep playing through bad signal: the rest of the song and the next ones in your queue (you choose how many on Wi-Fi and on mobile data) are saved while you listen, and a dropped connection carries on where it stopped.
 - Synced lyrics, volume leveling (ReplayGain), sleep timer, play counts sent to Navidrome (queued while offline), and the queue picks up where you left off.
 - Laid out like Tidepool in a phone browser: the same Home, Search (with Paste link), Library and Discover pages, and press and hold a song to pick several. [More](docs/phone-apps.md)
 - The web's four themes (or match the phone), shared with the web so one choice applies everywhere.
@@ -161,7 +163,7 @@ Native apps for iPhone and Android live in `apps/ios` (SwiftUI) and `apps/androi
 - Android Auto with Home, Library, Playlists and Discover, Shuffle on every artist, album and playlist, and Favorite, Shuffle and Add to car playlist on Now Playing; plus a home-screen widget. [More](docs/phone-apps.md)
 - Tidepool Connect, Autoplay and mixes, family playlists and Blend, internet radio, and long tracks that resume.
 - An equalizer with a 10-band custom curve or a correction profile for your headphones from AutoEq (thousands of models).
-- Downloaded playlists keep themselves up to date, the next few songs are saved ahead on Wi-Fi so a dead zone doesn't stop the music, and favorites made offline are sent later.
+- Downloaded playlists keep themselves up to date, and favorites made offline are sent later.
 - Uses Tidepool's home address on your Wi-Fi and the public one away (Admin → Settings → Home address).
 - An A–Z bar on Songs, Albums, Artists and Favorites to jump straight to a letter.
 - Siri, Shortcuts and widgets on iPhone; Google Assistant ("Hey Google, play the album Harvest on Tidepool") and app shortcuts on Android. [More](docs/voice-and-shortcuts.md)

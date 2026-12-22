@@ -15,6 +15,11 @@ const HOLD_MS = 30_000;
 /** Downloads give up sooner than the apps' own 30 s read timeout and try again later. */
 const DOWNLOAD_WAIT_MS = 25_000;
 const PLAY_WAIT_MS = 45_000;
+/**
+ * Navidrome keeps converting after a client leaves. The apps fetch the opening of a few songs coming
+ * up and hang up, so a download's slot stays taken for as long as its conversion probably runs.
+ */
+const LINGER_MS = 6_000;
 
 /** True when this Subsonic call makes Navidrome convert the file rather than send it as it is. */
 export function isTranscode(method: string, query: URLSearchParams): boolean {
@@ -25,7 +30,7 @@ export function isTranscode(method: string, query: URLSearchParams): boolean {
   return Number(query.get('maxBitRate') ?? 0) > 0;
 }
 
-/** The apps mark downloads so playback can go ahead of them. */
+/** The apps mark downloads, and songs fetched ahead of the queue, so playback can go before them. */
 export function isDownload(req: FastifyRequest): boolean {
   return String(req.headers['x-tidepool-purpose'] ?? '').toLowerCase() === 'download';
 }
@@ -34,7 +39,7 @@ export class TranscodeGate {
   readonly all: Gate;
   readonly downloads: Gate;
 
-  constructor(limit = TRANSCODE_LIMIT, downloadLimit = DOWNLOAD_LIMIT, private holdMs = HOLD_MS) {
+  constructor(limit = TRANSCODE_LIMIT, downloadLimit = DOWNLOAD_LIMIT, private holdMs = HOLD_MS, private lingerMs = LINGER_MS) {
     this.all = new Gate(limit);
     this.downloads = new Gate(downloadLimit);
   }
@@ -57,6 +62,7 @@ export class TranscodeGate {
       releaseDownload?.();
       throw busy(reply);
     }
+    const got = Date.now();
     const release = () => {
       clearTimeout(timer);
       releaseAll();
@@ -64,7 +70,12 @@ export class TranscodeGate {
     };
     const timer = setTimeout(release, this.holdMs);
     timer.unref?.();
-    reply.raw.once('close', release);
+    reply.raw.once('close', () => {
+      const left = opts.download && !reply.raw.writableFinished ? this.lingerMs - (Date.now() - got) : 0;
+      if (left <= 0) return release();
+      clearTimeout(timer);
+      setTimeout(release, left).unref?.();
+    });
   }
 }
 

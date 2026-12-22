@@ -64,10 +64,26 @@ describe('TranscodeGate', () => {
     // Playback still gets in.
     await gate.enter(fakeReply().reply, { download: false, waitMs: 20 });
     expect(gate.all.running).toBe(3);
+    Object.assign(r1.raw, { writableFinished: true });
     r1.raw.emit('close');
     expect(gate.downloads.running).toBe(1);
     await gate.enter(fakeReply().reply, { download: true, waitMs: 50 });
     expect(gate.downloads.running).toBe(2);
+  });
+
+  it('counts a conversion a client walked away from until it is probably done, but never makes playback wait for it', async () => {
+    const gate = new TranscodeGate(3, 1, 60_000, 80);
+    const r1 = fakeReply();
+    await gate.enter(r1.reply, { download: true });
+    r1.raw.emit('close');
+    expect(gate.downloads.running).toBe(1);
+    await expect(gate.enter(fakeReply().reply, { download: true, waitMs: 20 })).rejects.toMatchObject({ status: 503 });
+    await gate.enter(fakeReply().reply, { download: true, waitMs: 500 });
+    const play = fakeReply();
+    await gate.enter(play.reply, { download: false });
+    expect(gate.all.running).toBe(2);
+    play.raw.emit('close');
+    expect(gate.all.running).toBe(1);
   });
 
   it('lets go after the hold time even if the player is still reading', async () => {

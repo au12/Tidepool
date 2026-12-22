@@ -2,7 +2,19 @@
 
 ## Unreleased
 
+Music that starts quickly and keeps playing where the signal doesn't.
+
+### Added
+- **Songs ready ahead** (iPhone, Android, Mac). A song starts as soon as its first seconds arrive, and while it plays the rest of it and the next songs in your queue are saved in the background. Skipping one or several songs starts the next right away, and a dead zone no longer stops the music. In Settings you choose how many songs, separately for Wi-Fi (10 unless you change it) and mobile data (5), and how much space they may use (2 GB). The oldest songs make room by themselves.
+- The web player keeps the next songs in your queue ready too: 3 unless you change it in Settings, per device.
+
+### Fixed
+- **Dropouts on bad signal.** When a connection drops partway through a song, the apps carry on from the exact spot where it stopped, as many times as it takes, instead of giving up on the song. The web player reloads the song and carries on too.
+- The Android app no longer loses the songs in your queue when you leave home or switch between Wi-Fi and mobile data. Each song now looks up the right address and quality when it's needed, not when it was queued.
+- With no signal at all, the player moves on to the next song that's ready instead of running through the queue with "Skipping" messages.
+
 ### Changed
+- Songs fetched ahead wait their turn behind music that's playing, so Navidrome never converts more than a few at a time.
 - **Android Auto shows playlists as a plain list**, names and song counts without covers, instead of a grid of pictures. Android Auto's A–Z button still jumps to a letter.
 
 ## v3.5.1 — 2026-12-17
