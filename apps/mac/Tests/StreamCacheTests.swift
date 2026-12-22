@@ -209,6 +209,18 @@ final class StreamCacheTests: XCTestCase {
         same(r, "a")
     }
 
+    func testConversionSmallerThanExpectedIsStillWhole() {
+        server.bytesPerSecond = 5_000_000
+        var s = song("a", seconds: 20, converted: true)
+        s.estimatedBytes *= 2
+        plan(s)
+        let r = read(s)
+        wait(20) { r.finished }
+        same(r, "a")
+        XCTAssertTrue(cache.isComplete("a"))
+        XCTAssertEqual(server.hits.count, 2)
+    }
+
     func testSeekingJumpsThereAndFillsTheGapLater() {
         server.bytesPerSecond = 4_000_000
         let s = song("a", seconds: 400)

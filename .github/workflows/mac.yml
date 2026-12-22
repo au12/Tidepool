@@ -67,6 +67,9 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
+      - name: Experiment
+        run: swiftc -O Experiments/main.swift -o /tmp/exp && /tmp/exp "$PWD/Experiments" 2>/dev/null
+
       - name: Test
         run: |
           set -o pipefail

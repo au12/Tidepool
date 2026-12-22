@@ -343,9 +343,12 @@ class StreamCache(
 
         fun stalled() = now() - lastByte > when {
             answered -> STALL_MS
-            // Navidrome may be waiting for a free converter.
-            entry.source.converted -> if (ahead) 40_000L else 25_000L
-            else -> 12_000L
+            else -> {
+                // Navidrome may be waiting for a free converter.
+                val patience = if (!entry.source.converted) 12_000L else if (ahead) 40_000L else 25_000L
+                // Just lost the signal: a request sent before it came back never gets an answer, so ask again soon.
+                if (misses > 0) minOf(patience, 2_000L + 3_000L * misses) else patience
+            }
         }
 
         /** This connection gets to `want` by itself soon, or there's no better way to get there. */

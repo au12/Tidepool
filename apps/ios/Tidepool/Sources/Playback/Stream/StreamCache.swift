@@ -270,6 +270,8 @@ final class StreamCache: NSObject, @unchecked Sendable {
         var failures = 0
         var gone = false
         var answered = false
+        /// Where a conversion ended sooner than expected, until a second look confirms it.
+        var shortEnd: Int64?
         var onKnown: [(Int64?) -> Void] = []
 
         init(_ source: StreamSource, dir: URL) {
@@ -347,7 +349,7 @@ final class StreamCache: NSObject, @unchecked Sendable {
     /// Once a second while something is going on: spots dead connections and retries when it's time.
     private func tick() {
         ticking = false
-        if fetches.values.contains(where: \.stalled) {
+        if fetches.values.contains(where: { $0.stalled(misses) }) {
             missed("No data for a while")
             renewSession()
         }
@@ -433,10 +435,12 @@ final class StreamCache: NSObject, @unchecked Sendable {
 
         func flowing(within seconds: TimeInterval) -> Bool { answered && Date().timeIntervalSince(lastByte) < seconds }
 
-        var stalled: Bool {
+        func stalled(_ misses: Int) -> Bool {
             // Once a song is flowing, six seconds without a byte means the connection is dead.
             // Before that, Navidrome may be waiting for a free converter.
-            let patience: TimeInterval = answered ? 6 : entry.source.converted ? (ahead ? 40 : 25) : 12
+            var patience: TimeInterval = answered ? 6 : entry.source.converted ? (ahead ? 40 : 25) : 12
+            // Just lost the signal: a request sent before it came back never gets an answer, so ask again soon.
+            if !answered && misses > 0 { patience = min(patience, TimeInterval(2 + 3 * misses)) }
             return Date().timeIntervalSince(lastByte) > patience
         }
 
@@ -582,6 +586,11 @@ final class StreamCache: NSObject, @unchecked Sendable {
                 problem = Busy(message: "The server sent an empty song", wait: 3)
             } else if let total = e.total {
                 if f.at < total { problem = URLError(.networkConnectionLost) }
+            } else if f.at < e.source.estimatedBytes * 95 / 100 - e.source.bytesPerSecond, e.shortEnd != f.at {
+                // The system calls a conversion that was cut off a finished one. Ask for the rest: the
+                // server either has more, or says (416, or the same end again) that this is all of it.
+                e.shortEnd = f.at
+                problem = URLError(.networkConnectionLost)
             } else {
                 e.total = f.at
                 save()
