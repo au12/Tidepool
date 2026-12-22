@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.6.1 — 2026-12-22
 
 ### Added
 - **Artwork is saved with songs ready ahead**, on every app and the web, so covers show where there's no signal. When a song is cleared to make room, its cover goes too, unless another saved song has the same one.
