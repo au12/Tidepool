@@ -3,6 +3,12 @@ name: Mac app
 # Only for releases (called by build.yml) and runs started by hand, never on pull requests or pushes.
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Apple silicon machines are sometimes all taken; Intel ones build and test the same app
+        type: choice
+        options: [macos-26, macos-26-intel]
+        default: macos-26
   # Called by build.yml when a new version is released.
   workflow_call:
     inputs:
@@ -15,7 +21,7 @@ on:
 
 concurrency:
   # github.workflow is the caller's name when called, so a release build doesn't cancel a run started by hand.
-  group: mac-${{ github.workflow }}-${{ github.ref }}
+  group: mac-${{ github.workflow }}-${{ github.ref }}-${{ inputs.runner }}
   cancel-in-progress: true
 
 permissions:
@@ -26,7 +32,7 @@ jobs:
     name: Test and build the Mac app
     # The macos-26 image has Xcode 26. Built with the macOS 26 SDK, the app keeps the traditional
     # macOS look (UIDesignRequiresCompatibility in project.yml); the macOS 27 SDK ignores that key.
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 50
     outputs:
       notarized: ${{ steps.build.outputs.notarized }}
