@@ -11,8 +11,7 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     var state: State = .queued
     var addedAt = Date()
     var error: String?
-    /// Fetched ahead of time because it's coming up in the queue, not saved by the person.
-    /// Cached songs play offline but don't show as downloads, and the oldest make way for new ones.
+    /// Fetched ahead for the queue by a version before 3.6. `StreamCache` does that now, so these go.
     var cached: Bool?
 }
 
@@ -79,6 +78,8 @@ final class Downloads {
     private init() {
         load()
         DownloadSession.shared.attach()
+        let old = records.values.filter { $0.cached == true }.map(\.id)
+        if !old.isEmpty { remove(old) }
         reconcile()
     }
 
@@ -92,9 +93,9 @@ final class Downloads {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    var doneRecords: [DownloadRecord] { records.values.filter { $0.state == .done && $0.cached != true }.sorted { $0.addedAt > $1.addedAt } }
+    var doneRecords: [DownloadRecord] { records.values.filter { $0.state == .done }.sorted { $0.addedAt > $1.addedAt } }
     var allSongs: [Song] { doneRecords.map(\.song) }
-    var activeCount: Int { records.values.filter { ($0.state == .queued || $0.state == .downloading) && $0.cached != true }.count }
+    var activeCount: Int { records.values.filter { ($0.state == .queued || $0.state == .downloading) }.count }
     var totalBytes: Int64 { records.values.reduce(0) { $0 + $1.bytes } }
 
     /// Albums that have at least one downloaded song, including ones downloaded song by song.
@@ -118,7 +119,7 @@ final class Downloads {
         var total = 0.0
         var any = false
         for s in songs {
-            guard let r = records[s.id], r.cached != true else { continue }
+            guard let r = records[s.id] else { continue }
             any = true
             total += r.state == .done ? 1 : (progress[s.id] ?? 0)
         }
@@ -138,11 +139,7 @@ final class Downloads {
         if let collection { collections[collection.id] = collection }
         var added = 0
         for s in songs where !s.isPreview && !s.isRadio {
-            if let r = records[s.id], r.state != .failed {
-                // Already fetched ahead for the queue: keep it for good now.
-                if r.cached == true { records[s.id]?.cached = nil; records[s.id]?.addedAt = Date() }
-                continue
-            }
+            if let r = records[s.id], r.state != .failed { continue }
             records[s.id] = DownloadRecord(song: s, quality: settings.downloadQuality)
             attempts[s.id] = nil
             notBefore[s.id] = nil
@@ -220,35 +217,6 @@ final class Downloads {
 
     // MARK: Offline that keeps itself current
 
-    /// How many songs fetched ahead for the queue to keep.
-    static let cacheLimit = 40
-
-    /// Fetches the next few songs in the queue on Wi-Fi, so a tunnel or a dead zone doesn't stop the music.
-    func precache(_ songs: [Song]) {
-        guard AppSettings.shared.precacheQueue, !NetworkMonitor.shared.offline, !NetworkMonitor.shared.isExpensive else { return }
-        let quality = AppSettings.shared.streamingQuality
-        var added = false
-        for s in songs where !s.isPreview && !s.isRadio && records[s.id] == nil {
-            var r = DownloadRecord(song: s, quality: quality)
-            r.cached = true
-            records[s.id] = r
-            added = true
-        }
-        guard added else { return }
-        defer { pump() }
-        // Make room: the oldest cached songs that aren't coming up go first.
-        let upcoming = Set(songs.map(\.id))
-        let cachedOnes = records.values.filter { $0.cached == true && !upcoming.contains($0.id) }.sorted { $0.addedAt < $1.addedAt }
-        let extra = records.values.filter { $0.cached == true }.count - Downloads.cacheLimit
-        if extra > 0 { remove(cachedOnes.prefix(extra).map(\.id)) } else { save() }
-    }
-
-    func clearCached() {
-        remove(records.values.filter { $0.cached == true }.map(\.id))
-    }
-
-    var cachedBytes: Int64 { records.values.filter { $0.cached == true }.reduce(0) { $0 + $1.bytes } }
-
     @ObservationIgnored private var lastPlaylistSync = Date.distantPast
 
     /// Downloaded playlists follow their playlist: new songs download, removed ones go
@@ -269,7 +237,7 @@ final class Downloads {
             updated.name = p.name
             updated.coverArt = p.coverArt ?? c.coverArt
             collections[c.id] = updated
-            let missing = songs.filter { records[$0.id] == nil || records[$0.id]?.state == .failed || records[$0.id]?.cached == true }
+            let missing = songs.filter { records[$0.id] == nil || records[$0.id]?.state == .failed }
             if !missing.isEmpty { download(missing) }
             if !gone.isEmpty {
                 let stillNeeded = Set(collections.values.flatMap(\.songIDs)).union(settings.autoDownloadFavorites ? Favorites.shared.songs.map(\.id) : [])
@@ -307,8 +275,7 @@ final class Downloads {
         }
     }
 
-    /// Hands waiting songs to the session, a few at a time. Songs coming up in the queue go first,
-    /// then the oldest requests.
+    /// Hands waiting songs to the session, a few at a time, oldest requests first.
     private func pump() {
         guard reconciled else { return }
         let now = Date()
@@ -317,7 +284,7 @@ final class Downloads {
         guard running < Downloads.maxRunning else { return }
         let waiting = records.values
             .filter { $0.state == .queued && !inFlight.contains($0.id) && (notBefore[$0.id] ?? .distantPast) <= now }
-            .sorted { ($0.cached == true ? 0 : 1, $0.addedAt) < ($1.cached == true ? 0 : 1, $1.addedAt) }
+            .sorted { $0.addedAt < $1.addedAt }
         for r in waiting {
             guard running < Downloads.maxRunning else { break }
             let converts = r.quality.transcodes(r.song)

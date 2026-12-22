@@ -23,6 +23,7 @@ final class NetworkMonitor {
                 }
                 // Joined or left Wi-Fi: the home address may have started or stopped answering.
                 if path.status == .satisfied && (!wasConnected || wasExpensive != NetworkMonitor.shared.isExpensive) {
+                    Player.shared.networkChanged()
                     Task { await AppSession.shared.chooseAddress() }
                 }
             }

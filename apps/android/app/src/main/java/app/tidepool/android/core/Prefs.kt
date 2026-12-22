@@ -97,6 +97,11 @@ class Prefs(context: Context) {
     val downloadOverCellular = MutableStateFlow(p.getBoolean("dl.cellular", false))
     val autoDownloadFavorites = MutableStateFlow(p.getBoolean("dl.favorites", false))
     val storageLimitGb = MutableStateFlow(p.getInt("dl.limitGB", 0))
+    /** Songs after the one playing to keep ready on this phone, on Wi-Fi and on mobile data. */
+    val aheadWifi = MutableStateFlow(p.getInt("stream.ahead.wifi", 10))
+    val aheadCellular = MutableStateFlow(p.getInt("stream.ahead.cell", 5))
+    /** Space for streamed songs. The ones played longest ago make way first. */
+    val streamCacheMb = MutableStateFlow(p.getInt("stream.cacheMB", 2048))
     val offlineOnly = MutableStateFlow(p.getBoolean("offlineOnly", false))
     val scrobble = MutableStateFlow(p.getBoolean("scrobble", true))
     /** Ask before a new album or playlist replaces a queue the person edited. */
@@ -113,6 +118,7 @@ class Prefs(context: Context) {
     fun set(flow: MutableStateFlow<AudioQuality>, key: String, v: AudioQuality) { flow.value = v; p.edit().putString(key, v.name).apply() }
     fun setReplayGain(v: ReplayGainMode) { replayGain.value = v; p.edit().putString("rg", v.name).apply() }
     fun setBool(flow: MutableStateFlow<Boolean>, key: String, v: Boolean) { flow.value = v; p.edit().putBoolean(key, v).apply() }
+    fun setInt(flow: MutableStateFlow<Int>, key: String, v: Int) { flow.value = v; p.edit().putInt(key, v).apply() }
     fun setStorageLimit(v: Int) { storageLimitGb.value = v; p.edit().putInt("dl.limitGB", v).apply() }
 
     fun getString(key: String): String? = p.getString(key, null)

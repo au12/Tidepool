@@ -57,6 +57,10 @@ jobs:
           echo "VERSION_NAME=$v" >> "$GITHUB_ENV"
           echo "VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
 
+      # The stream cache against a slow, dropping and dead connection.
+      - name: Test
+        run: gradle --no-daemon testReleaseUnitTest
+
       - name: Build
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

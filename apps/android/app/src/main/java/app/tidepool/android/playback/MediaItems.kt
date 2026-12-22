@@ -43,13 +43,11 @@ val MediaItem.isAutoplay: Boolean get() = mediaMetadata.extras?.getBoolean(AUTOP
 val MediaItem.song: Song?
     get() = mediaMetadata.extras?.getString(SONG_KEY)?.let { runCatching { json.decodeFromString(Song.serializer(), it) }.getOrNull() }
 
-/** Adds the playable URI: the downloaded file when there is one, otherwise a stream at the current quality. */
+/** Adds the playable URI. Library songs get one that `SongStreams` looks up when the player opens it (download? address? quality?). */
 fun MediaItem.resolved(): MediaItem {
     val s = song ?: return this
     val app = TidepoolApp.instance
-    val uri: Uri = app.downloads.localFile(s.id)?.toUri()
-        ?: s.externalUrl?.let { app.api.absolute(it).toUri() }
-        ?: app.api.subsonicUrl("stream", app.streamingQuality.streamParams(s)).toString().toUri()
+    val uri: Uri = s.externalUrl?.let { app.api.absolute(it).toUri() } ?: app.streams.uri(s)
     return buildUpon().setUri(uri).build()
 }
 

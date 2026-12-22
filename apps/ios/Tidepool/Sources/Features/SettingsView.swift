@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var confirmSignOut = false
     @State private var warnReplace = Player.warnsBeforeReplacing
     @State private var cacheCleared = false
+    @State private var streamed: Int64 = 0
 
     var body: some View {
         @Bindable var settings = settings
@@ -66,9 +67,40 @@ struct SettingsView: View {
             }
 
             Section {
+                Picker(selection: $settings.aheadWifi) {
+                    ForEach(AppSettings.aheadChoices, id: \.self) { Text(AppSettings.aheadLabel($0)).tag($0) }
+                } label: { Label("On Wi-Fi", systemImage: "wifi") }
+                Picker(selection: $settings.aheadCellular) {
+                    ForEach(AppSettings.aheadChoices, id: \.self) { Text(AppSettings.aheadLabel($0)).tag($0) }
+                } label: { Label("On cellular", systemImage: "antenna.radiowaves.left.and.right") }
+                Picker(selection: $settings.streamCacheMB) {
+                    ForEach(AppSettings.cacheChoices, id: \.self) { Text(AppSettings.cacheLabel($0)).tag($0) }
+                } label: { Label("Space for streamed songs", systemImage: "internaldrive") }
+                Button {
+                    SongStreams.shared.cache.clear()
+                    streamed = SongStreams.shared.cache.bytes
+                } label: {
+                    HStack {
+                        Label("Clear streamed songs", systemImage: "trash")
+                        Spacer()
+                        Text(formatBytes(streamed)).foregroundStyle(Theme.ink3)
+                    }
+                }
+                .task {
+                    while !Task.isCancelled {
+                        streamed = SongStreams.shared.cache.bytes
+                        try? await Task.sleep(for: .seconds(2))
+                    }
+                }
+            } header: {
+                Text("Songs ready ahead")
+            } footer: {
+                Text("While a song plays, the next ones in your queue are saved on this iPhone, so the music goes on where there's no signal and skipping starts right away. Songs still start as soon as the first moment of them is here. More songs use more data: about 10 MB each at MP3 320 kbps, 30 MB or more at Original.")
+            }
+
+            Section {
                 QualityPicker(title: "Download quality", systemImage: "arrow.down.circle", selection: $settings.downloadQuality)
                 Toggle(isOn: $settings.downloadOverCellular) { Label("Download over cellular", systemImage: "antenna.radiowaves.left.and.right") }
-                Toggle(isOn: $settings.precacheQueue) { Label("Save upcoming songs ahead", systemImage: "forward.end.alt") }
                 Toggle(isOn: $settings.autoDownloadFavorites) { Label("Auto-download Favorites", systemImage: "heart") }
                     .onChange(of: settings.autoDownloadFavorites) { _, on in if on { Downloads.shared.syncFavorites(Favorites.shared.songs) } }
                 Picker(selection: $settings.storageLimitGB) {
@@ -85,7 +117,7 @@ struct SettingsView: View {
             } header: {
                 Text("Downloads")
             } footer: {
-                Text("Saving ahead fetches the next few songs in your queue on Wi-Fi, so music keeps playing through dead zones. Downloaded playlists stay in step with the playlist. Changing quality applies to new downloads. FLAC conversion needs a FLAC transcoding entry in Navidrome; Original never needs one.")
+                Text("Downloaded playlists stay in step with the playlist. Changing quality applies to new downloads. FLAC conversion needs a FLAC transcoding entry in Navidrome; Original never needs one.")
             }
 
             Section {

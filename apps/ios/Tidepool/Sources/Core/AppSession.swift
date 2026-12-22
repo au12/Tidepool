@@ -46,11 +46,11 @@ final class AppSession {
         if let away = me?.addresses?.away.flatMap(AppSession.normalize), away != server { candidates.append(away) }
         for c in candidates {
             if await AppSession.answers(c) {
-                if activeURL != c { activeURL = c }
+                if activeURL != c { activeURL = c; SongStreams.shared.networkChanged() }
                 return
             }
         }
-        activeURL = server
+        if activeURL != server { activeURL = server; SongStreams.shared.networkChanged() }
     }
 
     nonisolated private static func answers(_ base: URL) async -> Bool {
@@ -152,6 +152,7 @@ final class AppSession {
             self.me = r.me
             UserDefaults.standard.set(server.absoluteString, forKey: "serverURL")
             Keychain.set(token, for: "token")
+            SongStreams.shared.networkChanged()
             if let me = r.me, let d = try? JSONEncoder().encode(me) { UserDefaults.standard.set(d, forKey: "me") }
             return .done
         case "mfa":
@@ -171,6 +172,7 @@ final class AppSession {
         self.token = token
         UserDefaults.standard.set(server.absoluteString, forKey: "serverURL")
         Keychain.set(token, for: "token")
+        SongStreams.shared.networkChanged()
     }
     #endif
 
@@ -182,6 +184,7 @@ final class AppSession {
         Keychain.set(nil, for: "token")
         UserDefaults.standard.removeObject(forKey: "me")
         Player.shared.stop(clearQueue: true)
+        SongStreams.shared.cache.clear()
     }
 
     /// Called when the server says the token is no longer valid.

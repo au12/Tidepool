@@ -6,6 +6,7 @@ import { load, save } from '../lib/storage';
 import { nd, ndWrite, similarSongs, songsToTracks, streamUrl, type NdSong } from '../lib/subsonic';
 import { forgetBookmark, resumePoint, saveBookmark, isLongTrack } from '../lib/bookmarks';
 import { toast } from './toast';
+import { connectSongsAhead, localCopy, songsAhead, wantAhead } from '../lib/songsAhead';
 
 /**
  * Two audio elements: the one playing, and a spare that loads the next song near the end of
@@ -108,6 +109,13 @@ function srcFor(t: Track): string {
   const songId = navidromeSongId(t);
   if (songId) return streamUrl(songId, onCellular() ? playback.cellular : playback.quality);
   return `/api/preview/play/${encodeURIComponent(t.id)}`;
+}
+
+/** What the audio element gets: the copy on this device when the song was fetched ahead, else the stream. */
+function sourceFor(t: Track): string {
+  const src = srcFor(t);
+  // An AirPlay receiver may fetch the address itself, and it can't reach a copy in this browser.
+  return (!airplayOn && localCopy(src)) || src;
 }
 
 /* ------------------------------------------------------------------ scrobbling */
@@ -217,7 +225,10 @@ function makeElement(): HTMLAudioElement {
     if (a !== audio) return;
     airplayOn = !!(a as HTMLAudioElement & { webkitCurrentPlaybackTargetIsWireless?: boolean }).webkitCurrentPlaybackTargetIsWireless;
     usePlayer.setState({ airplayOn });
-    if (airplayOn) clearSpare();
+    if (airplayOn) {
+      clearSpare();
+      if (a.src.startsWith('blob:')) reloadCurrent(!a.paused);
+    }
   });
   // Every handler only listens to the element that is playing right now; the spare stays quiet.
   const on = (type: string, fn: () => void) => a.addEventListener(type, () => a === audio && fn());
@@ -251,6 +262,7 @@ function makeElement(): HTMLAudioElement {
   });
   on('playing', () => {
     if (isSilent()) return;
+    clearStall();
     usePlayer.setState({ isPlaying: true, isLoading: false });
     const t = usePlayer.getState().current;
     if (t && !nowPlayingSent) {
@@ -261,13 +273,19 @@ function makeElement(): HTMLAudioElement {
   on('pause', () => {
     if (isSilent()) return;
     cancelHandoff();
+    clearStall();
     const cur = usePlayer.getState().current;
     if (cur && isLongTrack(cur)) saveBookmark(cur, a.currentTime, a.duration, true);
     usePlayer.setState({ isPlaying: false });
     persistSoon(0);
   });
   on('seeking', cancelHandoff);
-  on('waiting', () => !isSilent() && usePlayer.setState({ isLoading: true }));
+  on('waiting', () => {
+    if (isSilent()) return;
+    usePlayer.setState({ isLoading: true });
+    watchStall();
+  });
+  on('progress', () => stallTimer && watchStall());
   on('canplay', () => usePlayer.setState({ isLoading: false }));
   on('ended', () => {
     if (isSilent()) return;
@@ -296,11 +314,109 @@ function makeElement(): HTMLAudioElement {
     }
     const s = usePlayer.getState();
     if (s.current && a.getAttribute('src') && !isSilent()) {
+      if (recover(a.error?.code)) return;
       note('playback', 'A song wouldn’t play', { song: s.current.id, title: s.current.title, code: a.error?.code ?? null, message: a.error?.message ?? null, src: (a.getAttribute('src') ?? '').split('?')[0] });
       usePlayer.setState({ isPlaying: false, isLoading: false, error: 'This song won’t play right now.' });
     }
   });
   return a;
+}
+
+/* ------------------------------------------------------------------ bad connections */
+
+const STALL_MS = 10_000;
+/** Tries in a row that didn't get the song at least a few seconds further. */
+let recoveries = 0;
+let recoveredAt = 0;
+let recoverTimer: ReturnType<typeof setTimeout> | null = null;
+let stallTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearStall(): void {
+  if (stallTimer) clearTimeout(stallTimer);
+  stallTimer = null;
+}
+
+/** Playback ran dry. When nothing at all arrives for a while the connection is dead, not slow. */
+function watchStall(): void {
+  clearStall();
+  stallTimer = setTimeout(() => {
+    stallTimer = null;
+    if (audio && !audio.paused && audio.readyState < 3) recover(MediaError.MEDIA_ERR_NETWORK);
+  }, STALL_MS);
+}
+
+/** Load the song again (from this device, if it's here by now) and carry on where it was. */
+function reloadCurrent(play: boolean): void {
+  const a = audio;
+  const s = usePlayer.getState();
+  if (!a || !s.current || remote) return;
+  const at = s.position;
+  const src = sourceFor(s.current);
+  a.addEventListener('loadedmetadata', () => at > 0.5 && a.getAttribute('src') === src && (a.currentTime = at), { once: true });
+  a.src = src;
+  if (play) {
+    void a.play().catch(() => {});
+    watchStall();
+  }
+}
+
+/** The connection dropped mid-song: try again for a while before giving up. True while trying. */
+function recover(code: number | undefined): boolean {
+  const s = usePlayer.getState();
+  if (!s.current || !navidromeSongId(s.current) || remote) return false;
+  if (Math.abs(s.position - recoveredAt) > 5) recoveries = 0;
+  recoveredAt = s.position;
+  // "Not supported" is also what a failed first request looks like; two more tries tell them apart.
+  if (code !== MediaError.MEDIA_ERR_NETWORK && navigator.onLine && recoveries >= 2) return false;
+  if (recoveries >= 3) {
+    // No use waiting in silence when the next song is already on this device.
+    const up = upcoming();
+    if (up && navidromeSongId(up.track) && localCopy(srcFor(up.track))) {
+      toast.info('No signal. Playing the next song that’s ready.');
+      s.next(true);
+      return true;
+    }
+    if (recoveries >= 8) return false;
+  }
+  const key = queueKey(s.current);
+  usePlayer.setState({ isLoading: true });
+  const again = () => {
+    if (recoverTimer) clearTimeout(recoverTimer);
+    recoverTimer = null;
+    window.removeEventListener('online', again);
+    const cur = usePlayer.getState().current;
+    if (audio && cur && queueKey(cur) === key && (audio.error || audio.readyState < 3)) reloadCurrent(true);
+  };
+  if (recoverTimer) clearTimeout(recoverTimer);
+  recoverTimer = setTimeout(again, Math.min(10_000, 500 * 2 ** recoveries++));
+  window.addEventListener('online', again);
+  return true;
+}
+
+/** Whether the song playing can spare the connection: it always comes first. */
+function connectionFree(): 'yes' | 'keep' | 'no' {
+  const a = audio;
+  if (!a || a.paused || a.src.startsWith('blob:')) return 'yes';
+  let ahead = 0;
+  for (let i = 0; i < a.buffered.length; i++) {
+    if (a.buffered.start(i) > a.currentTime + 0.5 || a.buffered.end(i) < a.currentTime) continue;
+    if (Number.isFinite(a.duration) && a.buffered.end(i) >= a.duration - 1) return 'yes';
+    ahead = a.buffered.end(i) - a.currentTime;
+  }
+  // Browsers stop at their own limit, which for large files can be well under half a minute.
+  if (ahead >= 30 || (ahead >= 8 && a.networkState === a.NETWORK_IDLE)) return 'yes';
+  return ahead >= 8 ? 'keep' : 'no';
+}
+
+/** Tells the fetcher which songs come next. */
+function planAhead(): void {
+  const s = usePlayer.getState();
+  const n = songsAhead();
+  if (!s.current || remote || !n) return wantAhead([]);
+  const cur = navidromeSongId(s.current) ? srcFor(s.current) : null;
+  const rest = s.queue.slice(s.index + 1);
+  if (s.repeat === 'all') rest.push(...s.queue.slice(0, s.index));
+  wantAhead(rest.slice(0, n).filter((t) => navidromeSongId(t)).map(srcFor), cur);
 }
 
 /* ------------------------------------------------------------------ gapless */
@@ -385,7 +501,7 @@ function gapless(position: number, duration: number): void {
     if (!spare.paused && !spare.ended && !isSpareSilent()) return;
     cancelHandoff();
     spareKey = key;
-    spare.src = srcFor(up.track);
+    spare.src = sourceFor(up.track);
     spare.load();
   }
   // timeupdate only fires a few times a second, so the last stretch is timed more finely.
@@ -437,7 +553,7 @@ function handoff(afterEnd: boolean): boolean {
     next.removeEventListener('playing', started);
     audio = old;
     spare = next;
-    old.src = srcFor(up.track);
+    old.src = sourceFor(up.track);
     void old.play().catch(() => usePlayer.setState({ isPlaying: false, isLoading: false }));
   });
   return true;
@@ -635,7 +751,8 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     }
     cancelHandoff();
     unlockSpare();
-    a.src = srcFor(t);
+    recoveries = 0;
+    a.src = sourceFor(t);
     if (startAt) {
       const onMeta = () => {
         try {
@@ -715,7 +832,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     const a = el();
     // After a reload the element is empty: load the remembered song at the remembered spot.
     if (!a.getAttribute('src') || isSilent()) {
-      a.src = srcFor(s.current);
+      a.src = sourceFor(s.current);
       const at = s.position;
       if (at > 1) {
         const onMeta = () => {
@@ -988,7 +1105,7 @@ export function endCast(stopThere: boolean): void {
   const s = usePlayer.getState();
   const a = el();
   if (s.current) {
-    a.src = srcFor(s.current);
+    a.src = sourceFor(s.current);
     const at = s.position;
     const onMeta = () => {
       try {
@@ -1089,6 +1206,17 @@ export async function restoreQueueFromServer(): Promise<void> {
     /* nothing saved, or Navidrome is down */
   }
 }
+
+connectSongsAhead(
+  () => [audio?.src ?? null, spare?.src ?? null],
+  connectionFree,
+);
+usePlayer.subscribe((s, before) => {
+  if (!s.isPlaying && !before.isPlaying) return;
+  if (s.isPlaying !== before.isPlaying || s.queue !== before.queue || s.index !== before.index || s.repeat !== before.repeat || s.castTarget !== before.castTarget) planAhead();
+});
+/** The setting changed. */
+export const songsAheadChanged = planAhead;
 
 setStateProvider(() => {
   const s = usePlayer.getState();

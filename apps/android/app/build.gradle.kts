@@ -92,4 +92,6 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
     implementation("sh.calvin.reorderable:reorderable:3.1.0")
+
+    testImplementation("junit:junit:4.13.2")
 }

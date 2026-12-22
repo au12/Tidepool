@@ -12,7 +12,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -102,7 +104,11 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         val http = OkHttpDataSource.Factory(app.authedClient)
-        val data = DefaultDataSource.Factory(this, http)
+        val data = SongDataSource.Factory(app.streams, DefaultDataSource.Factory(this, http))
+        // Songs being converted have no known size; without this they couldn't be seeked in.
+        val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true).setConstantBitrateSeekingAlwaysEnabled(true)
+        // Start on half a second of sound (the rest keeps arriving), but after running dry wait for a few.
+        val load = DefaultLoadControl.Builder().setBufferDurationsMs(50_000, 50_000, 500, 3_000).build()
         // The equalizer runs inside the audio sink, after decoding, for streams and downloads alike.
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
@@ -113,7 +119,8 @@ class PlaybackService : MediaLibraryService() {
                     .build()
         }
         player = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(data))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(data, extractors).setLoadErrorHandlingPolicy(SongErrorPolicy()))
+            .setLoadControl(load)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -138,6 +145,10 @@ class PlaybackService : MediaLibraryService() {
         instance = this
         updateWidget()
         scope.launch { tick() }
+        scope.launch { streamLoop() }
+        scope.launch { app.prefs.active.collect { app.streams.cache.networkChanged() } }
+        scope.launch { app.network.connected.collect { if (it) app.streams.cache.networkChanged() } }
+        scope.launch { app.network.cellular.collect { app.streams.cache.networkChanged() } }
         scope.launch { connectLoop() }
         app.connect.reportNow = { scope.launch { reportConnect() } }
         setUpCast()
@@ -154,6 +165,7 @@ class PlaybackService : MediaLibraryService() {
         if (instance === this) instance = null
         (session.player as? SpeakerPlayer)?.release()
         (session.player as? PhoneSpeakerPlayer)?.let { it.end(); it.release() }
+        app.streams.plan(null, 0, emptyList())
         AirPlayOutput.stop()
         castPlayer?.setSessionAvailabilityListener(null)
         castPlayer?.release()
@@ -168,6 +180,8 @@ class PlaybackService : MediaLibraryService() {
 
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            stalledMs = 0
+            planAhead()
             applyReplayGain()
             mediaItem?.song?.let { app.scrobbler.started(it) }
             // The song before finished on its own: next time it starts from the top.
@@ -223,12 +237,70 @@ class PlaybackService : MediaLibraryService() {
                     shuffleOnLoad = false
                     session.player.shuffleModeEnabled = true
                 }
+                planAhead()
                 maybeAutoplay()
             }
         }
 
-        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = refreshButtons()
-        override fun onRepeatModeChanged(repeatMode: Int) = refreshButtons()
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { planAhead(); refreshButtons() }
+        override fun onRepeatModeChanged(repeatMode: Int) { planAhead(); refreshButtons() }
+    }
+
+    // MARK: Songs ahead
+
+    /** Set once something has played, so just opening the app doesn't fetch songs. */
+    private var planning = false
+    private var stalledMs = 0L
+
+    /** Queue positions after the current one, in play order. */
+    private fun upcoming(max: Int): List<Int> {
+        val tl = player.currentTimeline
+        if (tl.isEmpty) return emptyList()
+        // Skipping moves on even when one song repeats.
+        val mode = if (player.repeatMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else player.repeatMode
+        val out = mutableListOf<Int>()
+        var i = player.currentMediaItemIndex
+        while (out.size < max) {
+            i = tl.getNextWindowIndex(i, mode, player.shuffleModeEnabled)
+            if (i == C.INDEX_UNSET || i == player.currentMediaItemIndex) break
+            out += i
+        }
+        return out
+    }
+
+    /** Tells the stream cache what's playing here and what to have ready after it. */
+    private fun planAhead() {
+        if (player.playWhenReady) planning = true
+        if (!planning) return
+        if (session.player !== player) { app.streams.plan(null, 0, emptyList()); return }
+        val next = upcoming(maxOf(2, app.streams.aheadCount)).mapNotNull { player.getMediaItemAt(it).song }
+        app.streams.plan(player.currentMediaItem?.song, player.currentPosition, next)
+    }
+
+    private suspend fun streamLoop() {
+        while (scope.isActive) {
+            delay(1000)
+            planAhead()
+            rescue()
+        }
+    }
+
+    /**
+     * No signal and nothing left of this song: rather than sit in silence, go on to the next song
+     * that's all here. Not when the server is merely slow, and only when there is such a song.
+     */
+    private fun rescue() {
+        val cur = player.currentMediaItem?.song
+        val stuck = session.player === player && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING &&
+            cur != null && cur.externalUrl == null && app.streams.cache.quietMs > 5_000
+        if (!stuck) { stalledMs = 0; return }
+        stalledMs += 1000
+        if (stalledMs < if (app.network.connected.value) 8_000 else 3_000) return
+        stalledMs = 0
+        val index = upcoming(50).firstOrNull { i -> player.getMediaItemAt(i).song?.let(app.streams::isReady) == true } ?: return
+        Diagnostics.note("stream", "No signal, went on to a saved song", mapOf("song" to cur!!.id, "connected" to app.network.connected.value.toString()))
+        Toasts.show("No signal. Playing the next song that's ready.")
+        player.seekTo(index, 0)
     }
 
     /** When the queue runs out, keep going with songs like the last one (a Tidepool preference). */
