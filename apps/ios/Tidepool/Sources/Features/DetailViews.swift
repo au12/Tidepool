@@ -286,7 +286,7 @@ struct PlaylistView: View {
                 }
                 LazyVStack(spacing: 0) {
                     ForEach(Array(songs.enumerated()), id: \.offset) { i, s in
-                        SongRow(song: s, selecting: selection.on, selected: selection.picked.contains(i), onHold: { selection.hold(i) }) {
+                        SongRow(song: s, selecting: selection.on, selected: selection.picked.contains(i), onHold: { selection.hold(i) }, removeHere: removal(of: i)) {
                             if selection.on { selection.toggle(i) } else { player.play(songs, startAt: i, context: playlist?.name) }
                         }
                     }
@@ -311,6 +311,7 @@ struct PlaylistView: View {
         .selectionBar($selection, all: songs)
         .refreshable { await load() }
         .task { await load() }
+        .onChange(of: SongPlaylists.shared.changes) { _, _ in Task { await load() } }
         .sheet(isPresented: $editing) {
             if let playlist { PlaylistEditSheet(playlist: playlist) { Task { await load() } } }
         }
@@ -327,6 +328,22 @@ struct PlaylistView: View {
             }
         } message: {
             Text("The songs stay in your library.")
+        }
+    }
+
+    /// What Remove from This Playlist does for a row, if you can take songs out of the playlist.
+    private func removal(of row: Int) -> (() -> Void)? {
+        guard let playlist, SongPlaylists.shared.canRemove(from: playlist) else { return nil }
+        return { remove(row) }
+    }
+
+    /// Takes one song out of this playlist (the page loads again by itself).
+    private func remove(_ row: Int) {
+        guard let playlist else { return }
+        let shown = songs
+        Task {
+            Toast.show(await SongPlaylists.shared.remove(rows: [row], of: shown, from: playlist))
+            Haptics.success()
         }
     }
 

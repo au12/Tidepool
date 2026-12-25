@@ -78,6 +78,10 @@ final class Nav {
     var newPlaylistSongs: [Song]?
     /// Set to open Add to Playlist for these songs.
     var addToPlaylistSongs: [Song]?
+    /// Set to open Show in Playlist for this song.
+    var showInPlaylistSong: Song?
+    /// Set to open Remove from Playlist for these songs.
+    var removeFromPlaylistSongs: [Song]?
     /// Set to open Get Info (⌘I) for these songs.
     var getInfoSongs: [Song]?
     /// Set to open Find and Replace for these songs' tags.

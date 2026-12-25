@@ -81,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if AppSession.shared.isSignedIn {
             Scrobbler.shared.flush()
             Favorites.shared.flushPending()
+            SongPlaylists.shared.refreshIfStale(after: 60)
         }
     }
 

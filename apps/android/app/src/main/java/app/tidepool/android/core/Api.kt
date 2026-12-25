@@ -91,7 +91,10 @@ class Api(val base: String, val token: String?) {
         }
         resp.use {
             val text = it.body?.string() ?: ""
-            if (it.isSuccessful) return@withContext text
+            if (it.isSuccessful) {
+                if (SongPlaylists.isChange(req.method, req.url.encodedPath)) SongPlaylists.changed()
+                return@withContext text
+            }
             val msg = runCatching { json.decodeFromString(ErrorBody.serializer(), text).message }.getOrNull()
             if (it.code >= 500 || it.code == 429) Diagnostics.note("request", "${req.method} ${req.url.encodedPath} → ${it.code}", mapOf("message" to (msg ?: "")))
             if (it.code == 401) throw ApiException.Unauthorized(msg ?: "Please sign in again.")

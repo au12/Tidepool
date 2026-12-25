@@ -1,5 +1,14 @@
 # Changelog
 
+## v3.6.2 — 2026-12-25
+
+### Added
+- **Show in playlist**, in every song's menu on the web, iPhone, Android and Mac. It lists the playlists the song is on, yours and the family's; tap one to open it. From the same list you can add the song to another playlist or remove it from one.
+- **Remove from playlist**, in the menu of any song that's on a playlist you can change, wherever you see the song. Uncheck the playlists it should leave, one or several, then confirm. While you're looking at a playlist, **Remove from this playlist** takes the song off that one right away.
+
+### Changed
+- A song you remove from a playlist that mirrors one on Tidal or Spotify stays out: the next sync no longer brings it back. Adding it again undoes that.
+
 ## v3.6.1 — 2026-12-22
 
 ### Added

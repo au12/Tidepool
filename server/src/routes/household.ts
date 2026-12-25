@@ -47,7 +47,7 @@ export function registerHouseholdRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.delete<{ Params: { id: string; songId: string } }>('/api/household/playlists/:id/songs/:songId', async (req) => {
     requireUser(req);
-    await h.remove(req.params.id, req.params.songId);
+    await h.removeSongs(req.params.id, [req.params.songId]);
     return { ok: true };
   });
 

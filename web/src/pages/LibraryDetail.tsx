@@ -10,7 +10,8 @@ import { DetailHero } from '../components/DetailHero';
 import { AlbumSourceSwitch, useTidalAlbumFor } from '../components/AlbumSource';
 import { moved } from '../components/Reorder';
 import { AlbumCard, ArtistCard, CardGrid, PlayShuffle } from '../components/LibraryCards';
-import { removeExtra, PlaylistPicker, SongList, Stars } from '../components/Songs';
+import { removeExtra, SongList, Stars } from '../components/Songs';
+import { PlaylistPicker, useRemoveFromPlaylists } from '../components/SongPlaylists';
 import { Button, Chip, Empty, ErrorNote, IconButton, Section, Sheet, Spinner, Switch, TextField } from '../components/ui';
 import {
   albumArtist,
@@ -356,6 +357,7 @@ export function NdPlaylistPage() {
   const q = useNdPlaylist(id);
   const me = useMe().data;
   const actions = usePlaylistActions();
+  const removeFrom = useRemoveFromPlaylists();
   const navigate = useNavigate();
   const [edit, setEdit] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -405,6 +407,12 @@ export function NdPlaylistPage() {
       toast.error(errorMessage(err));
     });
   };
+  const removeHere = (songId: string, i: number) =>
+    void run(async () => {
+      // In here more than once: take out just the copy that was picked.
+      if (all.filter((t) => t.nd!.songId === songId).length > 1) await actions.removeAt(pl.id, [order ? order[i]! : i]);
+      else await removeFrom([songId], [pl.id]);
+    }, `Removed from ${pl.name}`);
   const openEdit = () => {
     setName(pl.name);
     setComment(pl.comment ?? '');
@@ -483,7 +491,7 @@ export function NdPlaylistPage() {
           showAlbum
           onReorder={editable && tracks.length > 1 ? move : undefined}
           rowKey={(t, i) => (t as typeof t & { rk?: string }).rk ?? `${t.id}-${i}`}
-          extra={editable ? (_t, i) => removeExtra(() => void run(() => actions.removeAt(pl.id, [order ? order[i]! : i]), 'Removed')) : undefined}
+          extra={editable ? (t, i) => removeExtra(() => removeHere(t.nd!.songId, i)) : undefined}
           empty={
             smart ? (
               <Empty title="No songs match right now">Navidrome refills it as your library and listening change{mine ? ', or you can change the rules' : ''}.</Empty>

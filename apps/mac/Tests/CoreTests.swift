@@ -58,4 +58,36 @@ final class CoreTests: XCTestCase {
         nav.selection = .artists
         XCTAssertEqual(nav.path, [], "Changing the sidebar place starts fresh")
     }
+
+    // MARK: Show in Playlist, Remove from Playlist
+
+    func testWhichPlaylistsASongIsOn() throws {
+        let json = """
+        [{"id":"a","name":"Road trip","kind":"own","owner":null,"coverArt":null,"songCount":2,"removable":true,"songIds":["s1","s2"]},
+         {"id":"b","name":"Hers","kind":"shared","owner":"allison","coverArt":"c1","songCount":1,"removable":false,"songIds":["s1"]},
+         {"id":"c","name":"Dinner","kind":"family","owner":null,"coverArt":null,"songCount":1,"removable":true,"songIds":["s3"]}]
+        """
+        let lists = try JSONDecoder().decode([SongPlaylist].self, from: Data(json.utf8))
+        XCTAssertEqual(SongPlaylists.containing(["s1"], in: lists, removable: false).map(\.id), ["a", "b"])
+        XCTAssertEqual(SongPlaylists.containing(["s1"], in: lists, removable: true).map(\.id), ["a"])
+        XCTAssertEqual(SongPlaylists.containing(["s2", "s3"], in: lists, removable: true).map(\.id), ["a", "c"])
+        XCTAssertTrue(SongPlaylists.containing(["s9"], in: lists, removable: false).isEmpty)
+        XCTAssertEqual(lists[1].about, "By allison · 1 song")
+    }
+
+    func testRowsMapToPlacesInThePlaylist() {
+        // Offline the page shows fewer songs than the playlist has; copies keep their order.
+        let all = ["a", "b", "a", "c"]
+        XCTAssertEqual(SongPlaylists.places(of: [1], shown: ["a", "a", "c"], all: all), [2])
+        XCTAssertEqual(SongPlaylists.places(of: [0, 2], shown: ["a", "a", "c"], all: all), [0, 3])
+        XCTAssertEqual(SongPlaylists.places(of: [7], shown: ["a"], all: all), [])
+    }
+
+    func testPlaylistChangesAreNoticed() {
+        XCTAssertTrue(SongPlaylists.isChange(method: "GET", path: "/api/subsonic/updatePlaylist"))
+        XCTAssertTrue(SongPlaylists.isChange(method: "POST", path: "/tide/api/playlists/remove-songs"))
+        XCTAssertTrue(SongPlaylists.isChange(method: "DELETE", path: "/api/household/playlists/f1/songs/s1"))
+        XCTAssertFalse(SongPlaylists.isChange(method: "GET", path: "/api/subsonic/getPlaylists"))
+        XCTAssertFalse(SongPlaylists.isChange(method: "GET", path: "/api/playlists/songs"))
+    }
 }

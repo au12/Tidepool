@@ -5,6 +5,8 @@ struct Loader<Value, Content: View>: View {
     let load: () async throws -> Value
     var isEmpty: (Value) -> Bool = { _ in false }
     var emptyText = "Nothing here yet."
+    /// Loads again (keeping what it shows meanwhile) when this changes.
+    var version = 0
     @ViewBuilder let content: (Value) -> Content
 
     @State private var value: Value?
@@ -33,7 +35,7 @@ struct Loader<Value, Content: View>: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task(id: "\(attempt)-\(library.version)") {
+        .task(id: "\(attempt)-\(library.version)-\(version)") {
             error = nil
             do { value = try await load() } catch is CancellationError {} catch { self.error = error.localizedDescription }
         }

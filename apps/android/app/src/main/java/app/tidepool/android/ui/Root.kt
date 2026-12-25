@@ -44,6 +44,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.activity.compose.BackHandler
 import app.tidepool.android.TidepoolApp
+import app.tidepool.android.BuildConfig
+import app.tidepool.android.ScreenshotMode
+import app.tidepool.android.core.SongPlaylists
+import app.tidepool.android.ui.components.PlaylistDialogs
 import app.tidepool.android.core.Toasts
 import app.tidepool.android.playback.PlayerConnection
 import app.tidepool.android.ui.screens.AlbumGridScreen
@@ -198,6 +202,11 @@ private fun MainScaffold() {
         }
 
         ReplaceQueueDialog()
+        LaunchedEffect(Unit) { SongPlaylists.refreshIfStale() }
+        if (BuildConfig.DEBUG) {
+            val shot by ScreenshotMode.song.collectAsState()
+            shot?.let { (song, step) -> PlaylistDialogs(song, step) { s -> ScreenshotMode.song.value = s?.let { song to it } } }
+        }
 
         // The phone's volume buttons while casting: the speaker's volume, at the top of the screen.
         CastVolumePill(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).zIndex(2f))

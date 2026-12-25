@@ -114,6 +114,32 @@ export class MirrorService {
     if (!r) throw notFound();
     if (r.user_id !== user.id) throw forbidden();
     this.ctx.db.run('DELETE FROM mirrors WHERE id = ?', id);
+    this.ctx.kv.delete(`mirror:skip:${id}`);
+  }
+
+  /* Songs someone took out of a mirrored playlist. The next sync rewrites the playlist, so without
+     this list it would put them back. */
+  private skipped(mirrorId: string): string[] {
+    return this.ctx.kv.get<string[]>(`mirror:skip:${mirrorId}`) ?? [];
+  }
+
+  private forNavidromePlaylist(playlistId: string): string | null {
+    return this.ctx.db.get<{ id: string }>('SELECT id FROM mirrors WHERE navidrome_playlist_id = ?', playlistId)?.id ?? null;
+  }
+
+  songsRemoved(navidromePlaylistId: string, songIds: string[]): void {
+    const id = this.forNavidromePlaylist(navidromePlaylistId);
+    if (id) this.ctx.kv.set(`mirror:skip:${id}`, [...new Set([...this.skipped(id), ...songIds])]);
+  }
+
+  /** Added back by hand: the mirror may keep them again. */
+  songsAdded(navidromePlaylistId: string, songIds: string[]): void {
+    const id = this.forNavidromePlaylist(navidromePlaylistId);
+    if (!id) return;
+    const back = new Set(songIds);
+    const before = this.skipped(id);
+    const left = before.filter((s) => !back.has(s));
+    if (left.length !== before.length) this.ctx.kv.set(`mirror:skip:${id}`, left);
   }
 
   /** Push the current matches into the Navidrome playlist. Creates it on first sync. */
@@ -144,7 +170,9 @@ export class MirrorService {
       }
     }
     const songIds = tracks.map((t) => this.ctx.library.findSong(t)).filter((x): x is string => !!x);
-    const unique = [...new Set(songIds)];
+    const skip = new Set(this.skipped(id));
+    const unique = [...new Set(songIds)].filter((s) => !skip.has(s));
+    const wanted = tracks.length - songIds.filter((s) => skip.has(s)).length;
     if (unique.length === 0) {
       this.ctx.db.run("UPDATE mirrors SET status = 'waiting', available_count = 0 WHERE id = ?", id);
       return;
@@ -163,7 +191,7 @@ export class MirrorService {
         "UPDATE mirrors SET navidrome_playlist_id = ?, available_count = ?, status = ?, error = NULL, last_synced_at = ? WHERE id = ?",
         ndId,
         unique.length,
-        unique.length >= tracks.length ? 'synced' : 'waiting',
+        unique.length >= wanted ? 'synced' : 'waiting',
         nowIso(),
         id,
       );

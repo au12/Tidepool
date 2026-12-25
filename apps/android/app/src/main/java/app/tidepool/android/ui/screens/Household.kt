@@ -187,6 +187,10 @@ fun FamilyPlaylistScreen(id: String) {
     val shown = if (who == null) rows else rows.filter { it.by?.id == who }
     val songs = shown.map { it.song }
     val scope = rememberCoroutineScope()
+    ReloadOnPlaylistChange(data.reload)
+    fun remove(song: Song) {
+        scope.launch { runCatching { Family.remove(song.id, id) }.onFailure { Toasts.show(it.message ?: "Couldn't remove it.") } }
+    }
 
     PoolBackground(tint = Pool.glass, strength = 0.12f) {
         Column {
@@ -212,11 +216,9 @@ fun FamilyPlaylistScreen(id: String) {
                 itemsIndexed(shown) { i, r ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            SongRow(r.song, subtitle = r.by?.let { "Added by ${it.name}" } ?: r.song.artistLine) { PlayerConnection.play(songs, i, context = data.value?.name) }
+                            SongRow(r.song, subtitle = r.by?.let { "Added by ${it.name}" } ?: r.song.artistLine, removeHere = { remove(r.song) }) { PlayerConnection.play(songs, i, context = data.value?.name) }
                         }
-                        IconButton(onClick = {
-                            scope.launch { runCatching { Family.remove(r.song.id, id) }.onSuccess { tick++ }.onFailure { Toasts.show(it.message ?: "Couldn't remove it.") } }
-                        }) { Icon(Icons.Rounded.Delete, "Remove", tint = Pool.ink3) }
+                        IconButton(onClick = { remove(r.song) }) { Icon(Icons.Rounded.Delete, "Remove", tint = Pool.ink3) }
                     }
                 }
                 if (data.value == null) item { StateBox(loading = data.loading, error = data.error, retry = data.reload) }

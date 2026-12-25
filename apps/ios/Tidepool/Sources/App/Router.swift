@@ -55,8 +55,19 @@ final class Router {
         }
     }
 
+    private var top: Route? {
+        switch tab {
+        case .home: return home.last
+        case .search: return search.last
+        case .library: return library.last
+        case .discover: return discover.last
+        }
+    }
+
     func go(_ route: Route) {
         showPlayer = false
+        // Already on that page (Show in Playlist picked the one on screen).
+        guard top != route else { return }
         switch tab {
         case .home: home.append(route)
         case .search: search.append(route)

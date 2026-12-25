@@ -17,6 +17,7 @@ export const fetchBlend = (withIds: string[]) => get<BlendMix>(`/api/household/b
 export function useFamilyActions() {
   const qc = useQueryClient();
   const refresh = (id?: string) => {
+    void qc.invalidateQueries({ queryKey: ['song-playlists'] });
     void qc.invalidateQueries({ queryKey: ['family', 'playlists'] });
     if (id) void qc.invalidateQueries({ queryKey: ['family', 'playlist', id] });
   };

@@ -280,7 +280,7 @@ export function FamilyPlaylistPage({ me }: { me: Me }) {
           const x = shown[i];
           return x?.by ? `Added by ${x.by.name}${x.at ? ` · ${relative(x.at)}` : ''}` : null;
         }}
-        extra={(t) => [{ label: 'Remove from this playlist', icon: <Trash2 className="h-5 w-5" />, danger: true, onClick: () => actions.remove.mutate({ id: p.id, songId: t.nd!.songId }) }]}
+        extra={(t) => [{ label: 'Remove from this playlist', icon: <Trash2 className="h-5 w-5" />, danger: true, removesHere: true, onClick: () => actions.remove.mutate({ id: p.id, songId: t.nd!.songId }) }]}
         onReorder={
           who
             ? undefined

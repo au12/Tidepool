@@ -70,6 +70,11 @@ enum TidalQueue {
         song.id == "tidal-\(track.id)" || (libraryID(track).map { $0 == song.id } ?? false)
     }
 
+    /// Your library's copy of a Tidal song, enough of it for playlist actions.
+    static func libraryCopy(_ t: TPTrack) -> Song? {
+        libraryID(t).map { Song(id: $0, title: t.fullTitle) }
+    }
+
     private static func canPlay(_ t: TPTrack) -> Bool { t.streamable || libraryID(t) != nil }
 
     private static func libraryID(_ t: TPTrack) -> String? {

@@ -6,7 +6,8 @@ import { Artwork } from './Artwork';
 import { GetButton } from './GetButton';
 import { Equalizer } from './PlayButton';
 import { IconButton, Sheet } from './ui';
-import { useIsCurrent, usePlayer } from '../state/player';
+import { PlaylistMenuItems, PlaylistSheets, type PlaylistView } from './SongPlaylists';
+import { navidromeSongId, useIsCurrent, usePlayer } from '../state/player';
 import { duration } from '../lib/format';
 import { useFeedback } from '../lib/hooks';
 import { toast } from '../state/toast';
@@ -68,34 +69,41 @@ export function TrackRow({ track, queue, context, index, showArt = true, subtitl
 export function TrackMenu({ track, open, onClose }: { track: Track; open: boolean; onClose: () => void }) {
   const navigate = useNavigate();
   const fb = useFeedback();
+  const [view, setView] = useState<PlaylistView>(null);
+  // A copy in your library can be on playlists.
+  const songId = navidromeSongId(track);
   const go = (to: string) => {
     onClose();
     navigate(to);
   };
   return (
-    <Sheet open={open} onClose={onClose} title={track.title}>
-      <div className="mb-4 flex items-center gap-3">
-        <Artwork image={track.album?.cover} size={128} className="h-16 w-16" />
-        <div className="min-w-0">
-          <p className="line-clamp-1 font-semibold">{track.artists.map((a) => a.name).join(', ')}</p>
-          {track.album && <p className="line-clamp-1 text-sm text-ink-2">{track.album.title}</p>}
+    <>
+      <Sheet open={open && !view} onClose={onClose} title={track.title}>
+        <div className="mb-4 flex items-center gap-3">
+          <Artwork image={track.album?.cover} size={128} className="h-16 w-16" />
+          <div className="min-w-0">
+            <p className="line-clamp-1 font-semibold">{track.artists.map((a) => a.name).join(', ')}</p>
+            {track.album && <p className="line-clamp-1 text-sm text-ink-2">{track.album.title}</p>}
+          </div>
         </div>
-      </div>
-      <div className="grid gap-1">
-        <MenuItem icon={<Heart className="h-5 w-5 text-coral" />} label="Love it" onClick={() => fb.mutate({ trackId: track.id, verdict: 'love', source: 'menu' }, { onSuccess: () => { toast.love('Saved to your loves'); onClose(); } })} />
-        <MenuItem icon={<Radio className="h-5 w-5" />} label="Discover more like this" onClick={() => go(`/discover?source=radio:track:${track.id}`)} />
-        {track.album && <MenuItem icon={<Disc3 className="h-5 w-5" />} label="Go to album" onClick={() => go(`/album/${track.album!.id}`)} />}
-        {track.artists[0] && <MenuItem icon={<UserRound className="h-5 w-5" />} label={`Go to ${track.artists[0].name}`} onClick={() => go(`/artist/${track.artists[0]!.id}`)} />}
-      </div>
-      {track.album && (
-        <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
-          <GetButton kind="track" id={track.id} lib={track.lib} req={track.req} label="Get this song" />
-          <Link to={`/album/${track.album.id}`} onClick={onClose} className="inline-flex h-12 items-center rounded-full px-4 font-semibold text-ink-2 hover:text-ink">
-            See the album
-          </Link>
+        <div className="grid gap-1">
+          <MenuItem icon={<Heart className="h-5 w-5 text-coral" />} label="Love it" onClick={() => fb.mutate({ trackId: track.id, verdict: 'love', source: 'menu' }, { onSuccess: () => { toast.love('Saved to your loves'); onClose(); } })} />
+          <MenuItem icon={<Radio className="h-5 w-5" />} label="Discover more like this" onClick={() => go(`/discover?source=radio:track:${track.id}`)} />
+          {songId && <PlaylistMenuItems songId={songId} onPick={setView} />}
+          {track.album && <MenuItem icon={<Disc3 className="h-5 w-5" />} label="Go to album" onClick={() => go(`/album/${track.album!.id}`)} />}
+          {track.artists[0] && <MenuItem icon={<UserRound className="h-5 w-5" />} label={`Go to ${track.artists[0].name}`} onClick={() => go(`/artist/${track.artists[0]!.id}`)} />}
         </div>
-      )}
-    </Sheet>
+        {track.album && (
+          <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
+            <GetButton kind="track" id={track.id} lib={track.lib} req={track.req} label="Get this song" />
+            <Link to={`/album/${track.album.id}`} onClick={onClose} className="inline-flex h-12 items-center rounded-full px-4 font-semibold text-ink-2 hover:text-ink">
+              See the album
+            </Link>
+          </div>
+        )}
+      </Sheet>
+      {songId && <PlaylistSheets songId={songId} title={track.title} view={open ? view : null} setView={setView} onClose={() => { setView(null); onClose(); }} />}
+    </>
   );
 }
 

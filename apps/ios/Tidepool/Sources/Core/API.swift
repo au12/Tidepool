@@ -93,7 +93,12 @@ struct API: Sendable {
             }
         }
         guard let http = resp as? HTTPURLResponse else { throw APIError.server("No response from the server.") }
-        if (200..<300).contains(http.statusCode) { return data }
+        if (200..<300).contains(http.statusCode) {
+            if SongPlaylists.isChange(method: req.httpMethod ?? "GET", path: req.url?.path ?? "") {
+                Task { @MainActor in SongPlaylists.shared.changed() }
+            }
+            return data
+        }
         let msg = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.message
         if http.statusCode >= 500 || http.statusCode == 429 {
             Diagnostics.shared.note("request", "\(req.httpMethod ?? "GET") \(req.url?.path ?? "") → \(http.statusCode)", ["message": msg ?? ""])

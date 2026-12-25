@@ -38,7 +38,7 @@ It's built for the people in your house who just want to find music, not manage 
 - A full Navidrome player: browse albums (sort by newest, most played, rating, year and more), artists, songs, genres, favorites and playlists, filtered to one library or all you can see.
 - A real queue: play next, add to queue, drag to reorder, shuffle, repeat, and it picks up where you left off on any device (saved to Navidrome).
 - Synced lyrics you can tap to jump, a sleep timer, star ratings, favorites, artist radio, artist bios and similar artists.
-- Make, edit and delete playlists, and reorder them by dragging. Plays count in Navidrome and on Last.fm or ListenBrainz if Navidrome sends them on.
+- Make, edit and delete playlists, and reorder them by dragging. Show in playlist, in every song's menu, lists the playlists it's on, and Remove from playlist takes it off one or several. Plays count in Navidrome and on Last.fm or ListenBrainz if Navidrome sends them on.
 - Smart playlists that fill themselves from rules (genre, year, plays, ratings, last played, other playlists...), with any/all groups, sorting, limits and a live preview. [More](docs/smart-playlists.md)
 - Play on your speakers, receivers (Denon and other UPnP/DLNA gear), Chromecasts and AirPlay, from the web and the apps. [More](docs/casting.md)
 - **Tidepool Connect**: see what your other devices are playing, control them, and move the music between your phone, the web and the Mac in one tap.

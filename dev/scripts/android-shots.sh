@@ -10,6 +10,10 @@ adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS || true
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell cmd uimode night yes || true
+# The emulator's launcher sometimes hangs on a busy runner: no "isn't responding" box over the app.
+adb shell settings put global hide_error_dialogs 1
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null || true
+adb shell am force-stop com.google.android.apps.nexuslauncher || true
 for route in "$@"; do
   adb shell am force-stop $pkg
   adb shell am start -W -n $pkg/.MainActivity --es tp_server http://10.0.2.2:8433 --es tp_token "$token" --es tp_route "$route" > /dev/null

@@ -13,6 +13,8 @@ struct SongRow: View {
     var selected = false
     /// Press and hold: starts selecting (lists that can select). Without it, holding shows the song's actions.
     var onHold: (() -> Void)?
+    /// In a playlist you can change: takes this song out of it (Remove from This Playlist).
+    var removeHere: (() -> Void)?
     var onTap: () -> Void
 
     @Environment(Player.self) private var player
@@ -58,7 +60,7 @@ struct SongRow: View {
                 Spacer(minLength: 6)
                 if let d = song.duration { Text(formatDuration(Double(d))).font(.footnote.monospacedDigit()).foregroundStyle(Theme.ink3) }
                 if !selecting {
-                    SongMenu(song: song) {
+                    SongMenu(song: song, removeHere: removeHere) {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Theme.ink2)
@@ -72,7 +74,7 @@ struct SongRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowStyle())
-        .modifier(RowHold(song: song, onHold: holdAction))
+        .modifier(RowHold(song: song, onHold: holdAction, removeHere: removeHere))
     }
 
     private var holdAction: (() -> Void)? {
@@ -95,6 +97,7 @@ struct SongRow: View {
 private struct RowHold: ViewModifier {
     let song: Song
     let onHold: (() -> Void)?
+    let removeHere: (() -> Void)?
 
     func body(content: Content) -> some View {
         if let onHold {
@@ -105,7 +108,7 @@ private struct RowHold: ViewModifier {
                 }
             )
         } else {
-            content.contextMenu { SongMenuItems(song: song) } preview: {
+            content.contextMenu { SongMenuItems(song: song, removeHere: removeHere) } preview: {
                 VStack(alignment: .leading, spacing: 8) {
                     ArtworkView(source: artSource(song), size: 240, radius: 14)
                     Text(song.title).font(.headline)
@@ -125,14 +128,16 @@ struct RowStyle: ButtonStyle {
 
 struct SongMenu<Label: View>: View {
     let song: Song
+    var removeHere: (() -> Void)?
     @ViewBuilder var label: () -> Label
     var body: some View {
-        Menu { SongMenuItems(song: song) } label: { label() }
+        Menu { SongMenuItems(song: song, removeHere: removeHere) } label: { label() }
     }
 }
 
 struct SongMenuItems: View {
     let song: Song
+    var removeHere: (() -> Void)?
     @Environment(Player.self) private var player
     @Environment(Favorites.self) private var favorites
     @Environment(Downloads.self) private var downloads
@@ -153,7 +158,7 @@ struct SongMenuItems: View {
             } else {
                 Button { downloads.download([song]) } label: { Label("Download", systemImage: "arrow.down.circle") }
             }
-            Button { PlaylistActions.pick([song]) } label: { Label("Add to Playlist…", systemImage: "music.note.list") }
+            SongPlaylistItems(song: song, removeHere: removeHere)
             RatingMenu(song: song)
             Menu { FamilyPickerItems(songs: [song]) } label: { Label("Add to Family Playlist", systemImage: "person.2") }
             Divider()
@@ -263,9 +268,15 @@ enum PlaylistActions {
     /// Opens the Add to Playlist sheet over whatever is showing (Now Playing included).
     static func pick(_ songs: [Song]) {
         let songs = songs.filter { !$0.isPreview && !$0.isRadio }
-        guard !songs.isEmpty, let top = UIApplication.shared.topViewController else { return }
-        var host: UIViewController?
-        let view = PlaylistPickerSheet(songs: songs, dismiss: { host?.dismiss(animated: true) })
+        guard !songs.isEmpty else { return }
+        present { PlaylistPickerSheet(songs: songs, dismiss: $0) }
+    }
+
+    /// Shows a half-height sheet on top of everything; the view gets a closure that closes it.
+    static func present<Content: View>(_ content: (@escaping () -> Void) -> Content) {
+        guard let top = UIApplication.shared.topViewController else { return }
+        weak var host: UIViewController?
+        let view = content { host?.dismiss(animated: true) }
             .environment(AppSession.shared)
             .tint(Theme.glass)
             .preferredColorScheme(Theme.isLight ? .light : .dark)

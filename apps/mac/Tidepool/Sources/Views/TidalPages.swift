@@ -123,7 +123,13 @@ private struct TidalTrackRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { play() }
-        .contextMenu { Button("Play") { play() } }
+        .contextMenu {
+            Button("Play") { play() }
+            if let copy = TidalQueue.libraryCopy(track) {
+                Divider()
+                SongPlaylistItems(songs: [copy])
+            }
+        }
     }
 
     private func play() {

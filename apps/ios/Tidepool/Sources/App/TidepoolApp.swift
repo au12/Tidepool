@@ -39,6 +39,7 @@ struct TidepoolApp: App {
                 Scrobbler.shared.flush()
                 Downloads.shared.resumePending()
                 Favorites.shared.flushPending()
+                SongPlaylists.shared.refreshIfStale(after: 60)
                 ConnectClient.shared.start()
                 Task {
                     await CastHub.shared.rejoinIfPlaying()

@@ -1,4 +1,4 @@
-import type { AlbumLink, PlaylistMembership } from '@tidepool/shared';
+import type { AlbumLink, PlaylistMembership, PlaylistRemoval, SongPlaylist } from '@tidepool/shared';
 import type { Ctx } from '../context.js';
 import { AppError } from '../lib/errors.js';
 import { normArtist, normText } from '../lib/normalize.js';
@@ -8,7 +8,11 @@ import type { UserRow } from '../security/sessions.js';
 interface Cached {
   key: string;
   ids: string[];
+  at: number;
 }
+
+/** Navidrome refills a smart playlist when someone opens it, so its songs are read again after this long. */
+const SMART_TTL = 5 * 60_000;
 
 const LINK_TTL = 30 * 24 * 3600_000;
 
@@ -19,6 +23,17 @@ function needCreds(): AppError {
 /** A playlist this person can add songs to: their own, not a smart playlist. */
 export function editable(p: NdPlaylist, username: string): boolean {
   return (!p.owner || p.owner.toLowerCase() === username.toLowerCase()) && !p.readonly && !p.validUntil;
+}
+
+const isSmart = (p: NdPlaylist): boolean => !!p.validUntil;
+
+/** Runs `fn` for every item, four at a time. */
+async function eachOf<T>(items: T[], fn: (item: T) => Promise<void>): Promise<void> {
+  const queue = [...items];
+  const worker = async () => {
+    for (let x = queue.shift(); x !== undefined; x = queue.shift()) await fn(x);
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
 }
 
 /**
@@ -55,10 +70,10 @@ export class PlaylistSongs {
     this.cache.set(user.id, mine);
     const key = `${p.changed ?? ''}|${p.songCount ?? 0}`;
     const hit = mine.get(p.id);
-    if (hit && hit.key === key && p.changed) return hit.ids;
+    if (hit && hit.key === key && p.changed && (!isSmart(p) || Date.now() - hit.at < SMART_TTL)) return hit.ids;
     const full = await this.ctx.navidrome.playlist(creds, p.id);
     const ids = (full?.entry ?? []).map((e) => e.id);
-    mine.set(p.id, { key, ids });
+    mine.set(p.id, { key, ids, at: Date.now() });
     return ids;
   }
 
@@ -74,18 +89,82 @@ export class PlaylistSongs {
       const all = (await this.ctx.navidrome.playlists(creds)).filter((p) => editable(p, creds.username) && !p.name.startsWith('⏳'));
       const want = new Set(songIds);
       const out: PlaylistMembership[] = [];
-      const queue = [...all];
-      const worker = async () => {
-        for (let p = queue.shift(); p; p = queue.shift()) {
-          const ids = want.size ? await this.contents(user, creds, p) : [];
-          const has = [...new Set(ids.filter((id) => want.has(id)))];
-          out.push({ id: p.id, name: p.name, songCount: p.songCount ?? ids.length, coverArt: p.coverArt ?? null, changed: p.changed ?? null, contains: has });
-        }
-      };
-      await Promise.all([worker(), worker(), worker(), worker()]);
+      await eachOf(all, async (p) => {
+        const ids = want.size ? await this.contents(user, creds, p) : [];
+        const has = [...new Set(ids.filter((id) => want.has(id)))];
+        out.push({ id: p.id, name: p.name, songCount: p.songCount ?? ids.length, coverArt: p.coverArt ?? null, changed: p.changed ?? null, contains: has });
+      });
       // Playlists that already hold the songs first, then the most recently changed.
       return out.sort((a, b) => b.contains.length - a.contains.length || (b.changed ?? '').localeCompare(a.changed ?? '') || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
     });
+  }
+
+  /** Every playlist this person can see with the songs in it, by name: Show in playlist and Remove from playlist. */
+  async all(user: UserRow): Promise<SongPlaylist[]> {
+    const creds = this.creds(user);
+    return this.guard(user, async () => {
+      const lists = (await this.ctx.navidrome.playlists(creds)).filter((p) => !p.name.startsWith('⏳'));
+      const family = this.ctx.household.playlistIds();
+      const out: SongPlaylist[] = [];
+      await eachOf(lists, async (p) => {
+        const songIds = [...new Set(await this.contents(user, creds, p))];
+        const mine = !p.owner || p.owner.toLowerCase() === creds.username.toLowerCase();
+        const kind = family.has(p.id) ? 'family' : !mine ? 'shared' : isSmart(p) ? 'smart' : 'own';
+        out.push({
+          id: p.id,
+          name: p.name,
+          kind,
+          owner: kind === 'shared' ? (p.owner ?? null) : null,
+          coverArt: p.coverArt ?? null,
+          songCount: p.songCount ?? songIds.length,
+          removable: kind === 'family' || editable(p, creds.username),
+          songIds,
+        });
+      });
+      return out.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    });
+  }
+
+  /**
+   * Takes songs out of playlists: your own, or family ones. Goes by song, not position, so it's
+   * right even when the playlist changed since the client loaded it. One playlist failing doesn't
+   * stop the others.
+   */
+  async remove(user: UserRow, songIds: string[], playlistIds: string[]): Promise<PlaylistRemoval> {
+    const creds = this.creds(user);
+    const gone = new Set(songIds);
+    const family = this.ctx.household.playlistIds();
+    const out: PlaylistRemoval = { removed: [], failed: [] };
+    let firstError: unknown = null;
+    await this.guard(user, async () => {
+      for (const id of new Set(playlistIds)) {
+        let name = '';
+        try {
+          const pl = await this.ctx.navidrome.playlist(creds, id);
+          if (!pl) throw new AppError(404, 'not_found', 'That playlist is gone.');
+          name = pl.name;
+          let count: number;
+          if (family.has(id)) count = await this.ctx.household.removeSongs(id, songIds);
+          else {
+            if (!editable(pl, creds.username)) throw new AppError(403, 'forbidden', 'Only the owner can change this playlist.');
+            const idx = (pl.entry ?? []).map((e, i) => (gone.has(e.id) ? String(i) : null)).filter((i): i is string => i !== null);
+            if (idx.length) await this.ctx.navidrome.call(creds, 'updatePlaylist', { playlistId: id, songIndexToRemove: idx });
+            this.ctx.mirrors.songsRemoved(id, songIds);
+            count = idx.length;
+          }
+          out.removed.push({ id, name, count });
+        } catch (err) {
+          if (err instanceof NavidromeAuthError) throw err;
+          this.ctx.log.debug({ err, playlist: id }, 'removing songs from a playlist failed');
+          firstError ??= err;
+          out.failed.push({ id, name });
+        } finally {
+          this.forget(user.id, id);
+        }
+      }
+    });
+    if (!out.removed.length && firstError) throw firstError;
+    return out;
   }
 
   /**
@@ -129,6 +208,7 @@ export class PlaylistSongs {
    * it leaves the car playlist. Called after a successful add; never throws.
    */
   async afterAdd(user: UserRow, creds: NdCreds, playlistId: string | undefined, added: string[]): Promise<void> {
+    if (playlistId && added.length) this.ctx.mirrors.songsAdded(playlistId, added);
     const car = this.ctx.users.prefs(user).carPlaylistId;
     if (!car || !playlistId || playlistId === car || !added.length) return;
     try {

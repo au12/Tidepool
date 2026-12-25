@@ -496,7 +496,10 @@ export function useRate() {
 
 export function usePlaylistActions() {
   const qc = useQueryClient();
-  const done = () => void qc.invalidateQueries({ queryKey: ['nd', 'playlist'] }).then(() => qc.invalidateQueries({ queryKey: ['nd', 'playlists'] }));
+  const done = () => {
+    void qc.invalidateQueries({ queryKey: ['nd', 'playlist'] }).then(() => qc.invalidateQueries({ queryKey: ['nd', 'playlists'] }));
+    void qc.invalidateQueries({ queryKey: ['song-playlists'] });
+  };
   return {
     create: async (name: string, songIds: string[] = []) => {
       const r = await ndWrite<{ playlist?: NdPlaylist }>('createPlaylist', { name, songId: songIds });

@@ -103,6 +103,11 @@ export class HouseholdService {
     return this.dto(this.row(id), songIds.length);
   }
 
+  /** Ids of the family playlists (they are Navidrome playlists too). */
+  playlistIds(): Set<string> {
+    return new Set(this.ctx.db.all<{ id: string }>('SELECT id FROM family_playlists').map((r) => r.id));
+  }
+
   private row(id: string): PlaylistRow {
     const r = this.ctx.db.get<PlaylistRow>('SELECT * FROM family_playlists WHERE id = ?', id);
     if (!r) throw notFound('That family playlist is gone.');
@@ -145,13 +150,18 @@ export class HouseholdService {
     return { added: fresh.length };
   }
 
-  async remove(id: string, songId: string): Promise<void> {
+  /** Anyone in the family can take songs out. Returns how many went. */
+  async removeSongs(id: string, songIds: string[]): Promise<number> {
     this.row(id);
+    const gone = new Set(songIds);
     const creds = this.service();
     const pl = await this.ctx.navidrome.playlist(creds, id);
-    const idx = (pl?.entry ?? []).map((e, i) => (e.id === songId ? String(i) : null)).filter((i): i is string => i !== null);
+    const idx = (pl?.entry ?? []).map((e, i) => (gone.has(e.id) ? String(i) : null)).filter((i): i is string => i !== null);
     if (idx.length) await this.ctx.navidrome.call(creds, 'updatePlaylist', { playlistId: id, songIndexToRemove: idx });
-    this.ctx.db.run('DELETE FROM family_playlist_items WHERE playlist_id = ? AND song_id = ?', id, songId);
+    this.ctx.db.tx(() => {
+      for (const s of gone) this.ctx.db.run('DELETE FROM family_playlist_items WHERE playlist_id = ? AND song_id = ?', id, s);
+    });
+    return idx.length;
   }
 
   /** New order as song ids (drag to reorder); rewrites the playlist in that order. */
