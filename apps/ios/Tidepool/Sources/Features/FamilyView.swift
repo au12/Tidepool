@@ -256,7 +256,7 @@ struct FamilyPlaylistView: View {
             }
             Section {
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
-                    SongRow(song: r.song, subtitle: r.addedBy.map { "Added by \($0.name)" }) {
+                    SongRow(song: r.song, subtitle: r.addedBy.map { "Added by \($0.name)" }, removeHere: { remove(r.song.id) }) {
                         player.play(rows.map(\.song), startAt: i, context: detail?.name)
                     }
                     .listRowInsets(EdgeInsets())
@@ -281,6 +281,7 @@ struct FamilyPlaylistView: View {
         }
         .refreshable { await load() }
         .task { await load() }
+        .onChange(of: SongPlaylists.shared.changes) { _, _ in Task { await load() } }
     }
 
     private func play(shuffle: Bool) {
@@ -291,7 +292,7 @@ struct FamilyPlaylistView: View {
 
     private func remove(_ songId: String) {
         Task {
-            do { try await Family.remove(songId, from: playlistID); await load() } catch { Toast.show(error.localizedDescription) }
+            do { try await Family.remove(songId, from: playlistID) } catch { Toast.show(error.localizedDescription) }
         }
     }
 

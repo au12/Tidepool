@@ -2,6 +2,7 @@ package app.tidepool.android
 
 import android.view.KeyEvent
 import app.tidepool.android.cast.Casting
+import app.tidepool.android.core.SongPlaylists
 import android.Manifest
 import android.app.SearchManager
 import android.content.Intent
@@ -100,6 +101,7 @@ class MainActivity : ComponentActivity() {
                 app.addresses.refreshMe()
                 app.addresses.choose()
                 app.bookmarks.refresh()
+                SongPlaylists.refreshIfStale(60_000)
                 app.downloads.syncPlaylists()
             }
         }

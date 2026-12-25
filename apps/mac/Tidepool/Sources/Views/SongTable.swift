@@ -16,6 +16,9 @@ struct SongTable: View {
     /// Columns to show on this list unless the person has hidden them (an album's Artist when it has guests).
     var alsoShow: Set<SongColumn> = []
 
+    /// In a playlist you can change: takes the songs at these places in `songs` out of it.
+    var removeHere: (([Int]) -> Void)?
+
     @Environment(Player.self) private var player
     @State private var selection = Set<Int>()
     @State private var sortOrder: [KeyPathComparator<SongRow>]
@@ -23,8 +26,9 @@ struct SongTable: View {
     /// Ratings set here, shown at once (the songs are values from the page that loaded them).
     @State private var ratings: [String: Int] = [:]
 
-    init(songs: [Song], context: String? = nil, kind: SongTableKind = .songs, fitsRows: Bool = false, alsoShow: Set<SongColumn> = []) {
+    init(songs: [Song], context: String? = nil, kind: SongTableKind = .songs, fitsRows: Bool = false, alsoShow: Set<SongColumn> = [], removeHere: (([Int]) -> Void)? = nil) {
         self.songs = songs
+        self.removeHere = removeHere
         self.context = context
         self.kind = kind
         self.fitsRows = fitsRows
@@ -48,7 +52,7 @@ struct SongTable: View {
         .contextMenu(forSelectionType: Int.self) { ids in
             let picked = picked(ids, in: rows)
             if !picked.isEmpty {
-                SongMenuItems(songs: picked) { play(ids, in: rows) }
+                SongMenuItems(songs: picked, play: { play(ids, in: rows) }, removeHere: removal(of: ids))
             }
         } primaryAction: { ids in
             play(ids, in: rows)
@@ -228,6 +232,10 @@ struct SongTable: View {
     private var numberShown: Bool { SongColumnStore.isShown(.number, columns, defaults: defaults) }
 
     /// The selected songs in the order shown.
+    private func removal(of ids: Set<Int>) -> (() -> Void)? {
+        removeHere.map { remove in { remove(ids.sorted()) } }
+    }
+
     private func picked(_ ids: Set<Int>, in rows: [SongRow]) -> [Song] {
         rows.filter { ids.contains($0.id) }.map(\.song)
     }

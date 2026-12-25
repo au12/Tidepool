@@ -46,6 +46,16 @@ export function registerLibraryRoutes(app: FastifyInstance, ctx: Ctx): void {
     return ctx.playlistSongs.membership(auth.user, ids);
   });
 
+  /* every playlist with its songs: Show in playlist and Remove from playlist */
+  app.get('/api/playlists/songs', async (req) => ctx.playlistSongs.all(requireUser(req).user));
+
+  app.post('/api/playlists/remove-songs', async (req) => {
+    const auth = requireUser(req);
+    const id = z.string().min(1).max(200);
+    const body = parse(z.object({ songIds: z.array(id).min(1).max(1000), playlistIds: z.array(id).min(1).max(200) }).strict(), req.body);
+    return ctx.playlistSongs.remove(auth.user, body.songIds, body.playlistIds);
+  });
+
   app.post<{ Params: { id: string } }>('/api/playlists/:id/dedupe', async (req) => {
     const auth = requireUser(req);
     return { removed: await ctx.playlistSongs.removeDuplicates(auth.user, req.params.id.slice(0, 200)) };

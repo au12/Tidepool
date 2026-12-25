@@ -184,6 +184,7 @@ final class AppSession {
         Keychain.set(nil, for: "token")
         UserDefaults.standard.removeObject(forKey: "me")
         Player.shared.stop(clearQueue: true)
+        SongPlaylists.shared.clear()
         SongStreams.shared.cache.clear()
     }
 
@@ -191,6 +192,7 @@ final class AppSession {
     func handleUnauthorized() {
         guard token != nil else { return }
         token = nil
+        SongPlaylists.shared.clear()
         Keychain.set(nil, for: "token")
     }
 }

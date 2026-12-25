@@ -87,6 +87,8 @@ fun SongRow(
     selecting: Boolean = false,
     selected: Boolean = false,
     onLongPress: (() -> Unit)? = null,
+    /** In a playlist you can change: takes this song out of it (Remove from this playlist). */
+    removeHere: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val current by PlayerConnection.current.collectAsState()
@@ -170,7 +172,7 @@ fun SongRow(
         if (!selecting) {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = Pool.ink2) }
-                SongMenu(song, menu) { menu = false }
+                SongMenu(song, menu, removeHere) { menu = false }
             }
         } else Spacer(Modifier.width(12.dp))
     }
@@ -178,11 +180,11 @@ fun SongRow(
 }
 
 @Composable
-fun SongMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit) {
+fun SongMenu(song: Song, expanded: Boolean, removeHere: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val app = TidepoolApp.instance
     val favs by app.favorites.ids.collectAsState()
     val records by app.downloads.records.collectAsState()
-    var pickPlaylist by remember { mutableStateOf(false) }
+    var playlistStep by remember { mutableStateOf<PlaylistStep?>(null) }
     var pickFamily by remember { mutableStateOf(false) }
     var rate by remember { mutableStateOf(false) }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = Pool.surface2) {
@@ -197,7 +199,7 @@ fun SongMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit) {
             }
             if (records[song.id] != null) MenuItem("Remove download", Icons.Rounded.Delete) { app.downloads.remove(listOf(song.id)); onDismiss() }
             else MenuItem("Download", Icons.Rounded.Download) { app.downloads.download(listOf(song)); onDismiss() }
-            MenuItem("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { pickPlaylist = true; onDismiss() }
+            PlaylistMenuItems(song, removeHere) { playlistStep = it; onDismiss() }
             val stars = Ratings.rating(song)
             MenuItem(if (stars > 0) "Rating: " + "★".repeat(stars) else "Rate", Icons.Rounded.Star) { rate = true; onDismiss() }
             MenuItem("Add to family playlist", Icons.Rounded.Groups) { pickFamily = true; onDismiss() }
@@ -211,7 +213,7 @@ fun SongMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit) {
             }
         }
     }
-    if (pickPlaylist) PlaylistPicker(listOf(song)) { pickPlaylist = false }
+    playlistStep?.let { PlaylistDialogs(song, it, onStep = { s -> playlistStep = s }) }
     if (pickFamily) FamilyPicker(listOf(song)) { pickFamily = false }
     if (rate) RatingDialog(song) { rate = false }
 }

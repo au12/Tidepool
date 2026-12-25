@@ -55,7 +55,8 @@ enum ScreenshotMode {
 
     /// `home`, `search:<text>`, `albums`, `artists`, `songs`, `favorites`, `playlists`, `player`, `inspector`, `mini`,
     /// `album:<id>`, `artist:<id>`, `playlist:<id>`; `info:<album id>` (Get Info for its first song),
-    /// `infomany:<album id>` (for all its songs), `replace:<album id>` (Find and Replace).
+    /// `infomany:<album id>` (for all its songs), `replace:<album id>` (Find and Replace),
+    /// `showin:<song id>` (Show in Playlist), `removefrom:<song id>` (Remove from Playlist).
     static func open(_ route: String) {
         let nav = Nav.shared
         let parts = route.split(separator: ":", maxSplits: 1).map(String.init)
@@ -77,6 +78,12 @@ enum ScreenshotMode {
             Task {
                 try? await Task.sleep(for: .seconds(2))
                 MiniPlayerController.shared.show()
+            }
+        case "showin", "removefrom":
+            nav.selection = .songs
+            Task {
+                guard let song = try? await AppSession.shared.api.subsonic(SongBody.self, "getSong", ["id": arg]).song else { return }
+                if parts[0] == "showin" { nav.showInPlaylistSong = song } else { nav.removeFromPlaylistSongs = [song] }
             }
         case "duplicates": nav.selection = .duplicates
         case "inspector": nav.selection = .songs; nav.showQueue = true; nav.inspectorTab = .info; Player.shared.shuffleAll()

@@ -513,6 +513,30 @@ export interface PlaylistMembership {
   contains: string[];
 }
 
+/**
+ * A playlist you can see and every song in it. The clients keep this list so a song's menu knows
+ * at once which playlists the song is on.
+ */
+export interface SongPlaylist {
+  id: string;
+  name: string;
+  /** own: yours. family: a family playlist. smart: Navidrome fills it from rules. shared: someone else's. */
+  kind: 'own' | 'family' | 'smart' | 'shared';
+  /** Whose it is, for shared ones. */
+  owner: string | null;
+  coverArt: string | null;
+  songCount: number;
+  /** Whether you can take songs out of it. */
+  removable: boolean;
+  songIds: string[];
+}
+
+export interface PlaylistRemoval {
+  removed: { id: string; name: string; count: number }[];
+  /** Playlists that couldn't be changed. */
+  failed: { id: string; name: string }[];
+}
+
 /** The Tidal release that matches a library album (for the "In my library / Full album" switch). */
 export interface AlbumLink {
   tidalId: string | null;

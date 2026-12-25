@@ -82,6 +82,7 @@ class Prefs(context: Context) {
         p.edit().remove("token").remove("me").apply()
         _token.value = null
         _me.value = null
+        SongPlaylists.clear()
     }
 
     val api: Api get() = Api(_active.value ?: _server.value ?: "http://localhost", _token.value)

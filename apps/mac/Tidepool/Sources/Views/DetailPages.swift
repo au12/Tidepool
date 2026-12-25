@@ -139,9 +139,10 @@ struct PlaylistDetailView: View {
     @State private var reload = 0
 
     var body: some View {
-        Loader(load: { try await Library.playlist(id) }) { p in
+        Loader(load: { try await Library.playlist(id) }, version: SongPlaylists.shared.changes) { p in
             let songs = p.entry ?? []
             let editable = p.editable(by: session.me?.username)
+            let removable = SongPlaylists.shared.canRemove(from: p)
             let dupes = songs.count - Set(songs.map(\.id)).count
             VStack(alignment: .leading, spacing: 0) {
                 DetailHeader(
@@ -177,11 +178,15 @@ struct PlaylistDetailView: View {
                     }
                     .font(.callout).padding(.horizontal, 24).padding(.bottom, 10)
                 }
-                SongTable(songs: songs, context: "Playlist · \(p.name)", kind: .playlist)
+                SongTable(songs: songs, context: "Playlist · \(p.name)", kind: .playlist, removeHere: removable ? { remove($0, from: p) } : nil)
             }
             .navigationTitle(p.name)
         }
         .id(reload)
+    }
+
+    private func remove(_ rows: [Int], from p: Playlist) {
+        Task { Toast.show(await SongPlaylists.shared.remove(rows: rows, of: p.entry ?? [], from: p)) }
     }
 
     private func removeDuplicates() async {

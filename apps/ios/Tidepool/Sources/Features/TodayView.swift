@@ -275,6 +275,7 @@ struct TPTrackMenu: View {
         if track.lib?.state != "full" {
             Button { Task { _ = await DiscoverActions.get(kind: "track", id: track.id) } } label: { Label("Get This Song", systemImage: "arrow.down") }
         }
+        if let copy = TidalQueue.libraryCopy(track) { SongPlaylistItems(song: copy) }
         if let a = track.album { Button { Router.shared.go(.discoverAlbum(a.id)) } label: { Label("Go to Album", systemImage: "square.stack") } }
         if let artist = track.artists.first { Button { Router.shared.go(.tidalArtist(artist.id)) } label: { Label("Go to Artist", systemImage: "music.mic") } }
     }

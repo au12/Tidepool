@@ -25,6 +25,7 @@ struct MainTabs: View {
                 .tag(Tab.discover)
         }
         .modifier(BottomAccessory())
+        .task { SongPlaylists.shared.refreshIfStale() }
         .sheet(isPresented: $router.showPlayer) {
             NowPlayingView()
                 .presentationDragIndicator(.hidden)

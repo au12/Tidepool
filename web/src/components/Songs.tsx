@@ -1,132 +1,21 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Check, Disc3, Download, Heart, ListEnd, ListMusic, ListPlus, MoreHorizontal, Play, Plus, Radio, Star, Trash2, UserRound, Users, X } from 'lucide-react';
-import type { PlaylistMembership, Track } from '@tidepool/shared';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Track } from '@tidepool/shared';
 import { Artwork } from './Artwork';
 import { Equalizer } from './PlayButton';
-import { Button, ErrorNote, IconButton, Sheet, Spinner, TextField } from './ui';
+import { Button, IconButton, Sheet, Spinner, TextField } from './ui';
 import { TrackMenu } from './TrackRow';
+import { PlaylistMenuItems, PlaylistPicker, PlaylistSheets, useSongPlaylists, type PlaylistView } from './SongPlaylists';
 import { Grip, useReorder, type ReorderState } from './Reorder';
 import { navidromeSongId, useIsCurrent, usePlayer } from '../state/player';
 import { duration } from '../lib/format';
-import { albumHref, artistHref, downloadUrl, similarSongs, usePlaylistActions, useRate, useStar } from '../lib/subsonic';
-import { errorMessage, get } from '../lib/api';
-import { plural } from '../lib/format';
+import { albumHref, artistHref, downloadUrl, similarSongs, useRate, useStar } from '../lib/subsonic';
+import { errorMessage } from '../lib/api';
 import { toast } from '../state/toast';
 import { useFamilyActions, useFamilyPlaylists } from '../lib/family';
 
-/* ------------------------------------------------------------------ add to a playlist */
-
-/** Pick one of your Navidrome playlists (or make a new one) for these songs. Playlists that
- *  already hold them say so, and a song is never added to a playlist twice. */
-export function PlaylistPicker({ songIds, open, onClose }: { songIds: string[]; open: boolean; onClose: () => void }) {
-  const qc = useQueryClient();
-  const key = songIds.join(',');
-  const q = useQuery({
-    queryKey: ['playlist-membership', key],
-    queryFn: () => get<PlaylistMembership[]>(`/api/playlists/membership?ids=${encodeURIComponent(key)}`),
-    enabled: open,
-    staleTime: 10_000,
-  });
-  const actions = usePlaylistActions();
-  const [name, setName] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
-  useEffect(() => {
-    if (open) setName('');
-  }, [open]);
-  const unique = [...new Set(songIds)];
-  const add = async (p: PlaylistMembership) => {
-    const have = new Set(p.contains);
-    const fresh = unique.filter((id) => !have.has(id));
-    if (!fresh.length) {
-      toast.info(unique.length === 1 ? `Already in ${p.name}` : `All of these are already in ${p.name}`);
-      return;
-    }
-    setBusy(p.id);
-    try {
-      await actions.add(p.id, fresh);
-      const skipped = unique.length - fresh.length;
-      toast.success(
-        unique.length === 1
-          ? `Added to ${p.name}`
-          : `Added ${plural(fresh.length, 'song')} to ${p.name}${skipped ? ` (${skipped} already there)` : ''}`,
-      );
-      void qc.invalidateQueries({ queryKey: ['playlist-membership'] });
-      onClose();
-    } catch (err) {
-      toast.error(errorMessage(err));
-    } finally {
-      setBusy(null);
-    }
-  };
-  const create = async () => {
-    const n = name.trim();
-    if (!n) return;
-    setBusy('new');
-    try {
-      await actions.create(n, unique);
-      toast.success(`Made ${n}`);
-      void qc.invalidateQueries({ queryKey: ['playlist-membership'] });
-      onClose();
-    } catch (err) {
-      toast.error(errorMessage(err));
-    } finally {
-      setBusy(null);
-    }
-  };
-  const lists = q.data ?? [];
-  const inSome = lists.filter((p) => p.contains.length > 0);
-  return (
-    <Sheet open={open} onClose={onClose} title="Add to a playlist">
-      <form
-        className="mb-3 flex items-end gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void create();
-        }}
-      >
-        <TextField label="New playlist" placeholder="Name it" value={name} onChange={(e) => setName(e.target.value)} className="flex-1" maxLength={120} />
-        <Button type="submit" variant="primary" loading={busy === 'new'} disabled={!name.trim()}>
-          <Plus className="h-4 w-4" />
-          Make
-        </Button>
-      </form>
-      {unique.length === 1 && inSome.length > 0 && (
-        <p className="mb-2 px-1 text-sm text-ink-2">
-          Already in {inSome.map((p) => p.name).join(', ')}.
-        </p>
-      )}
-      {q.isLoading && <Spinner className="mx-auto my-6" />}
-      {q.isError && <ErrorNote error={q.error} retry={() => void q.refetch()} />}
-      <div className="grid gap-1">
-        {lists.map((p) => {
-          const all = p.contains.length >= unique.length;
-          const some = p.contains.length > 0 && !all;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              disabled={!!busy || all}
-              aria-disabled={all}
-              onClick={() => void add(p)}
-              className={`flex items-center gap-3 rounded-2xl px-2 py-2 text-left disabled:cursor-default ${all ? 'opacity-60' : 'hover:bg-surface-2'}`}
-            >
-              <Artwork image={p.coverArt ? `nd:${p.coverArt}` : null} size={96} className="h-11 w-11 shrink-0" />
-              <span className="min-w-0 flex-1">
-                <span className="line-clamp-1 font-semibold">{p.name}</span>
-                <span className="line-clamp-1 text-sm text-ink-2">
-                  {all ? (unique.length === 1 ? 'Already in this playlist' : 'All already in this playlist') : some ? `${p.contains.length} of ${unique.length} already here` : plural(p.songCount, 'song')}
-                </span>
-              </span>
-              {busy === p.id ? <Spinner /> : all ? <Check className="h-5 w-5 text-glass" aria-label="Already added" /> : null}
-            </button>
-          );
-        })}
-      </div>
-    </Sheet>
-  );
-}
+/* ------------------------------------------------------------------ add to a family playlist */
 
 /** Pick a family playlist for these songs (or make one). */
 export function FamilyPicker({ songIds, open, onClose }: { songIds: string[]; open: boolean; onClose: () => void }) {
@@ -200,6 +89,8 @@ export interface SongMenuExtra {
   icon: ReactNode;
   onClick: () => void;
   danger?: boolean;
+  /** Takes the song out of the playlist on screen, so the menu's own Remove from playlist isn't needed. */
+  removesHere?: boolean;
 }
 
 function Item({ icon, label, onClick, danger }: { icon: ReactNode; label: string; onClick: () => void; danger?: boolean }) {
@@ -240,7 +131,7 @@ export function SongMenu({ track, open, onClose, extra = [] }: { track: Track; o
   const navigate = useNavigate();
   const star = useStar();
   const rate = useRate();
-  const [picker, setPicker] = useState(false);
+  const [view, setView] = useState<PlaylistView>(null);
   const [family, setFamily] = useState(false);
   const [rating, setRating] = useState(track.nd?.rating ?? 0);
   const [starred, setStarred] = useState(!!track.nd?.starred);
@@ -255,9 +146,13 @@ export function SongMenu({ track, open, onClose, extra = [] }: { track: Track; o
     navigate(to);
   };
   const p = usePlayer.getState;
+  const close = () => {
+    setView(null);
+    onClose();
+  };
   return (
     <>
-      <Sheet open={open && !picker && !family} onClose={onClose} title={track.title}>
+      <Sheet open={open && !view && !family} onClose={onClose} title={track.title}>
         <div className="mb-3 flex items-center gap-3">
           <Artwork image={track.album?.cover} size={128} className="h-16 w-16" />
           <div className="min-w-0 flex-1">
@@ -278,7 +173,7 @@ export function SongMenu({ track, open, onClose, extra = [] }: { track: Track; o
         <div className="grid gap-0.5">
           <Item icon={<ListPlus className="h-5 w-5" />} label="Play next" onClick={() => { p().playNext([track]); toast.success('Plays next'); onClose(); }} />
           <Item icon={<ListEnd className="h-5 w-5" />} label="Add to queue" onClick={() => { p().addToQueue([track]); toast.success('Added to the queue'); onClose(); }} />
-          <Item icon={<ListMusic className="h-5 w-5" />} label="Add to a playlist" onClick={() => setPicker(true)} />
+          <PlaylistMenuItems songId={songId} onPick={setView} hideRemove={extra.some((x) => x.removesHere)} />
           <Item icon={<Users className="h-5 w-5" />} label="Add to a family playlist" onClick={() => setFamily(true)} />
           <Item
             icon={<Heart className={`h-5 w-5 ${starred ? 'text-coral' : ''}`} fill={starred ? 'currentColor' : 'none'} />}
@@ -312,7 +207,7 @@ export function SongMenu({ track, open, onClose, extra = [] }: { track: Track; o
           ))}
         </div>
       </Sheet>
-      <PlaylistPicker songIds={[songId]} open={open && picker} onClose={() => { setPicker(false); onClose(); }} />
+      <PlaylistSheets songId={songId} title={track.title} view={open ? view : null} setView={setView} onClose={close} />
       <FamilyPicker songIds={[songId]} open={open && family} onClose={() => { setFamily(false); onClose(); }} />
     </>
   );
@@ -340,6 +235,7 @@ interface ListProps {
 }
 
 export function SongList({ tracks, context, numbered = false, showAlbum = false, discs = false, extra, empty, onReorder, rowKey, subtitle }: ListProps) {
+  useSongPlaylists(); // Ready before a menu opens, so Remove from playlist doesn't pop in late.
   const ref = useRef<HTMLDivElement>(null);
   const reorder = useReorder(ref, tracks.length, (from, to) => onReorder?.(from, to));
   const [sel, setSel] = useState<Set<number>>(new Set());
@@ -602,4 +498,4 @@ export function SongRow({
 }
 
 /** Menu entry for a song in a playlist you own. Order is changed by dragging the row's grip. */
-export const removeExtra = (remove: () => void): SongMenuExtra[] => [{ label: 'Remove from this playlist', icon: <Trash2 className="h-5 w-5" />, onClick: remove, danger: true }];
+export const removeExtra = (remove: () => void): SongMenuExtra[] => [{ label: 'Remove from this playlist', icon: <Trash2 className="h-5 w-5" />, onClick: remove, danger: true, removesHere: true }];

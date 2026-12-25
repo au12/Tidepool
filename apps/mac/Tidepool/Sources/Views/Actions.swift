@@ -67,6 +67,8 @@ struct SongMenuItems: View {
     let songs: [Song]
     /// Called for Play; defaults to playing just these songs.
     var play: (() -> Void)?
+    /// In a playlist you can change: takes these songs out of it.
+    var removeHere: (() -> Void)?
     private var nav: Nav { Nav.shared }
     @State private var playlists = PlaylistStore.shared
     @State private var favorites = Favorites.shared
@@ -84,8 +86,11 @@ struct SongMenuItems: View {
                 favorites.toggle(s.id, song: s)
             }
         }
-        Button("Add to Playlist…") { nav.addToPlaylistSongs = songs }
-            .disabled(songs.contains { $0.isPreview })
+        if songs.contains(where: { $0.isPreview || $0.isRadio }) {
+            Button("Add to Playlist…") {}.disabled(true)
+        } else {
+            SongPlaylistItems(songs: songs, removeHere: removeHere)
+        }
         Divider()
         Button(songs.count == 1 ? "Get Info" : "Get Info for \(songs.count) Songs") { nav.getInfoSongs = songs }
         if TagEditor.shared.canEdit && !songs.contains(where: { $0.isPreview || $0.isRadio }) {

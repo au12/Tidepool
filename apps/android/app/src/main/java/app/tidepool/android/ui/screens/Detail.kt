@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import app.tidepool.android.TidepoolApp
 import app.tidepool.android.core.Favorites
 import app.tidepool.android.core.Song
+import app.tidepool.android.core.SongPlaylists
 import app.tidepool.android.core.Toasts
 import app.tidepool.android.downloads.DownloadRecord
 import app.tidepool.android.downloads.DownloadedCollection
@@ -229,6 +231,15 @@ fun PlaylistScreen(playlistId: String) {
     val sel = rememberSelection()
     val me by app.prefs.me.collectAsState()
     val editable = p?.editableBy(me?.username) == true
+    val songLists by SongPlaylists.lists.collectAsState()
+    val removable = editable || songLists?.any { it.id == playlistId && it.removable } == true
+    val scope = rememberCoroutineScope()
+    // A playlist changed (a song removed from here or anywhere else in the app): load again.
+    ReloadOnPlaylistChange(data.reload)
+    fun remove(row: Int) {
+        val from = p ?: return
+        scope.launch { Toasts.show(SongPlaylists.remove(row, songs, from)) }
+    }
     // Coming back from Edit playlist shows the changes.
     var firstResume by remember { mutableStateOf(true) }
     LifecycleResumeEffect(Unit) {
@@ -264,7 +275,7 @@ fun PlaylistScreen(playlistId: String) {
                 p?.comment?.takeIf { it.isNotBlank() }?.let { c -> item { Text(c, color = Pool.ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) } }
                 if (p != null) item { PlaylistNotes(p, editable) { data.reload() } }
                 itemsIndexed(songs) { i, s ->
-                    SongRow(s, selecting = sel.on, selected = i in sel.picked, onLongPress = { sel.hold(i) }) {
+                    SongRow(s, selecting = sel.on, selected = i in sel.picked, onLongPress = { sel.hold(i) }, removeHere = if (removable) ({ remove(i) }) else null) {
                         if (sel.on) sel.toggle(i) else PlayerConnection.play(songs, i, context = p?.name)
                     }
                 }

@@ -27,7 +27,8 @@ import { isRadio, navidromeSongId, queueKey, usePlayer, type SidePanel } from '.
 import { QualityChip, SwipeToSkip, useRadioNow } from './PlayerExtras';
 import { Artwork } from './Artwork';
 import { GetButton } from './GetButton';
-import { PlaylistPicker, SongMenu } from './Songs';
+import { SongMenu } from './Songs';
+import { PlaylistPicker } from './SongPlaylists';
 import { IconButton, Sheet } from './ui';
 import { Grip, useReorder } from './Reorder';
 import { CastButton, CastSheet, NowCasting, useCastLine } from './CastPicker';
