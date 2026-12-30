@@ -99,8 +99,22 @@ targets:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGET_EXTENSION
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
+  TidepoolUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: TidepoolUITests
+    dependencies:
+      - target: Tidepool
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.au12.tidepool.uitests
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   Tidepool:
     build:
       targets:
         Tidepool: all
+        TidepoolUITests: [test]
+    test:
+      targets: [TidepoolUITests]

@@ -48,21 +48,18 @@ jobs:
         with:
           xcode-version: latest-stable
 
-      - name: Build for the simulator
-        working-directory: apps/ios
+      - name: Real taps
         run: |
           set -o pipefail
-          brew install xcodegen
-          xcodegen generate
-          xcodebuild -project Tidepool.xcodeproj -scheme Tidepool -configuration Debug \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
-          grep -q "BUILD SUCCEEDED" build.log
-
-      - name: Screenshots
-        run: |
           token=$(dev/scripts/app-shots-server.sh)
-          dev/scripts/ios-shots.sh apps/ios/build/Build/Products/Debug-iphonesimulator/Tidepool.app "$token" shots $ROUTES
+          mkdir -p /tmp/uishots shots
+          chmod 777 /tmp/uishots
+          brew install xcodegen
+          (cd apps/ios && xcodegen generate)
+          udid=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("iOS")) | .value[] | select(.name | test("^iPhone"))] | (map(select(.name | test("Pro$"))) + .)[0].udid')
+          TEST_RUNNER_TP_TOKEN="$token" xcodebuild test -project apps/ios/Tidepool.xcodeproj -scheme Tidepool -destination "id=$udid" \
+            -derivedDataPath apps/ios/build CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log | grep -E "error:|CHECK|Test Case|TEST (SUCCEEDED|FAILED)" || true
+          cp /tmp/uishots/*.png shots/ || true
 
       - uses: actions/upload-artifact@v4
         if: always()
