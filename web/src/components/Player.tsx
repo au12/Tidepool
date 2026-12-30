@@ -28,7 +28,7 @@ import { QualityChip, SwipeToSkip, useRadioNow } from './PlayerExtras';
 import { Artwork } from './Artwork';
 import { GetButton } from './GetButton';
 import { SongMenu } from './Songs';
-import { PlaylistPicker } from './SongPlaylists';
+import { PlaylistsSheet } from './SongPlaylists';
 import { IconButton, Sheet } from './ui';
 import { Grip, useReorder } from './Reorder';
 import { CastButton, CastSheet, NowCasting, useCastLine } from './CastPicker';
@@ -241,7 +241,7 @@ function QueueList({ onPick }: { onPick?: () => void }) {
           )}
         </span>
       </div>
-      <PlaylistPicker songIds={saveIds} open={saving} onClose={() => setSaving(false)} />
+      <PlaylistsSheet songIds={saveIds} open={saving} onClose={() => setSaving(false)} />
       {upcoming.length === 0 && <p className="px-1 py-4 text-sm text-ink-3">That’s the last song.</p>}
       <ol ref={listRef}>
         {upcoming.map((t, i) => {

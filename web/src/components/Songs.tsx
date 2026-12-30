@@ -1,86 +1,18 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router';
-import { Check, Disc3, Download, Heart, ListEnd, ListMusic, ListPlus, MoreHorizontal, Play, Plus, Radio, Star, Trash2, UserRound, Users, X } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { Check, Disc3, Download, Heart, ListEnd, ListMinus, ListMusic, ListPlus, MoreHorizontal, Play, Radio, Star, UserRound, X } from 'lucide-react';
 import type { Track } from '@tidepool/shared';
 import { Artwork } from './Artwork';
 import { Equalizer } from './PlayButton';
-import { Button, IconButton, Sheet, Spinner, TextField } from './ui';
+import { IconButton, Sheet } from './ui';
 import { TrackMenu } from './TrackRow';
-import { PlaylistMenuItems, PlaylistPicker, PlaylistSheets, useSongPlaylists, type PlaylistView } from './SongPlaylists';
+import { PlaylistMenuItems, PlaylistsSheet, useSongPlaylists } from './SongPlaylists';
 import { Grip, useReorder, type ReorderState } from './Reorder';
 import { navidromeSongId, useIsCurrent, usePlayer } from '../state/player';
 import { duration } from '../lib/format';
 import { albumHref, artistHref, downloadUrl, similarSongs, useRate, useStar } from '../lib/subsonic';
 import { errorMessage } from '../lib/api';
 import { toast } from '../state/toast';
-import { useFamilyActions, useFamilyPlaylists } from '../lib/family';
-
-/* ------------------------------------------------------------------ add to a family playlist */
-
-/** Pick a family playlist for these songs (or make one). */
-export function FamilyPicker({ songIds, open, onClose }: { songIds: string[]; open: boolean; onClose: () => void }) {
-  const q = useFamilyPlaylists();
-  const actions = useFamilyActions();
-  const [name, setName] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
-  useEffect(() => {
-    if (open) setName('');
-  }, [open]);
-  const add = async (id: string, label: string) => {
-    setBusy(id);
-    try {
-      const r = await actions.add.mutateAsync({ id, songIds });
-      toast.success(r.added ? `Added to ${label}` : `Already in ${label}`);
-      onClose();
-    } catch (err) {
-      toast.error(errorMessage(err));
-    } finally {
-      setBusy(null);
-    }
-  };
-  return (
-    <Sheet open={open} onClose={onClose} title="Add to a family playlist">
-      <form
-        className="mb-3 flex items-end gap-2"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!name.trim()) return;
-          setBusy('new');
-          try {
-            await actions.create.mutateAsync({ name: name.trim(), songIds });
-            toast.success(`Made ${name.trim()}`);
-            onClose();
-          } catch (err) {
-            toast.error(errorMessage(err));
-          } finally {
-            setBusy(null);
-          }
-        }}
-      >
-        <TextField label="New family playlist" placeholder="Name it" value={name} onChange={(e) => setName(e.target.value)} className="flex-1" maxLength={100} />
-        <Button type="submit" variant="primary" loading={busy === 'new'} disabled={!name.trim()}>
-          <Plus className="h-4 w-4" />
-          Make
-        </Button>
-      </form>
-      {q.isLoading && <Spinner className="mx-auto my-6" />}
-      <div className="grid gap-1">
-        {(q.data ?? []).map((p) => (
-          <button key={p.id} type="button" disabled={!!busy} onClick={() => void add(p.id, p.name)} className="flex items-center gap-3 rounded-2xl px-2 py-2 text-left hover:bg-surface-2 disabled:opacity-60">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-glass/15 text-glass">
-              <Users className="h-5 w-5" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="line-clamp-1 font-semibold">{p.name}</span>
-              <span className="line-clamp-1 text-sm text-ink-2">{p.songCount} songs</span>
-            </span>
-            {busy === p.id && <Spinner />}
-          </button>
-        ))}
-      </div>
-    </Sheet>
-  );
-}
 
 /* ------------------------------------------------------------------ the song menu */
 
@@ -89,8 +21,6 @@ export interface SongMenuExtra {
   icon: ReactNode;
   onClick: () => void;
   danger?: boolean;
-  /** Takes the song out of the playlist on screen, so the menu's own Remove from playlist isn't needed. */
-  removesHere?: boolean;
 }
 
 function Item({ icon, label, onClick, danger }: { icon: ReactNode; label: string; onClick: () => void; danger?: boolean }) {
@@ -127,12 +57,11 @@ export function Stars({ value, onChange, size = 'md' }: { value: number; onChang
 }
 
 /** Everything you can do with a library song. Tidal-only songs get the discovery menu instead. */
-export function SongMenu({ track, open, onClose, extra = [] }: { track: Track; open: boolean; onClose: () => void; extra?: SongMenuExtra[] }) {
+export function SongMenu({ track, open, onClose, extra = [], removeHere }: { track: Track; open: boolean; onClose: () => void; extra?: SongMenuExtra[]; removeHere?: () => void }) {
   const navigate = useNavigate();
   const star = useStar();
   const rate = useRate();
-  const [view, setView] = useState<PlaylistView>(null);
-  const [family, setFamily] = useState(false);
+  const [playlists, setPlaylists] = useState(false);
   const [rating, setRating] = useState(track.nd?.rating ?? 0);
   const [starred, setStarred] = useState(!!track.nd?.starred);
   useEffect(() => {
@@ -147,12 +76,12 @@ export function SongMenu({ track, open, onClose, extra = [] }: { track: Track; o
   };
   const p = usePlayer.getState;
   const close = () => {
-    setView(null);
+    setPlaylists(false);
     onClose();
   };
   return (
     <>
-      <Sheet open={open && !view && !family} onClose={onClose} title={track.title}>
+      <Sheet open={open && !playlists} onClose={onClose} title={track.title}>
         <div className="mb-3 flex items-center gap-3">
           <Artwork image={track.album?.cover} size={128} className="h-16 w-16" />
           <div className="min-w-0 flex-1">
@@ -173,8 +102,8 @@ export function SongMenu({ track, open, onClose, extra = [] }: { track: Track; o
         <div className="grid gap-0.5">
           <Item icon={<ListPlus className="h-5 w-5" />} label="Play next" onClick={() => { p().playNext([track]); toast.success('Plays next'); onClose(); }} />
           <Item icon={<ListEnd className="h-5 w-5" />} label="Add to queue" onClick={() => { p().addToQueue([track]); toast.success('Added to the queue'); onClose(); }} />
-          <PlaylistMenuItems songId={songId} onPick={setView} hideRemove={extra.some((x) => x.removesHere)} />
-          <Item icon={<Users className="h-5 w-5" />} label="Add to a family playlist" onClick={() => setFamily(true)} />
+          <PlaylistMenuItems songId={songId} onOpen={() => setPlaylists(true)} inPlaylist={!!removeHere} />
+          {removeHere && <Item icon={<ListMinus className="h-5 w-5" />} label="Remove from this playlist" danger onClick={() => { onClose(); removeHere(); }} />}
           <Item
             icon={<Heart className={`h-5 w-5 ${starred ? 'text-coral' : ''}`} fill={starred ? 'currentColor' : 'none'} />}
             label={starred ? 'Remove from Favorites' : 'Add to Favorites'}
@@ -207,13 +136,36 @@ export function SongMenu({ track, open, onClose, extra = [] }: { track: Track; o
           ))}
         </div>
       </Sheet>
-      <PlaylistSheets songId={songId} title={track.title} view={open ? view : null} setView={setView} onClose={close} />
-      <FamilyPicker songIds={[songId]} open={open && family} onClose={() => { setFamily(false); onClose(); }} />
+      <PlaylistsSheet songIds={[songId]} title={track.title} open={open && playlists} onClose={close} />
     </>
   );
 }
 
 /* ------------------------------------------------------------------ the song list */
+
+/** Scrolls to the row with this song once it's there, and says which row to light up. */
+function useFocusRow(list: React.RefObject<HTMLDivElement | null>, tracks: Track[], songId: string | null | undefined): number | null {
+  const [lit, setLit] = useState<number | null>(null);
+  // Once per visit: later changes to the list (a song removed) must not scroll the page again.
+  const visit = `${useLocation().key}|${songId}`;
+  const done = useRef<string | null>(null);
+  useEffect(() => {
+    if (!songId || done.current === visit) return;
+    const i = tracks.findIndex((t) => navidromeSongId(t) === songId);
+    if (i < 0) return;
+    done.current = visit;
+    setLit(i);
+    // After the page's own scroll to the top.
+    const frame = requestAnimationFrame(() => requestAnimationFrame(() => list.current?.querySelectorAll('[role="listitem"]')[i]?.scrollIntoView({ block: 'center' })));
+    const timer = setTimeout(() => setLit(null), 3000);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      setLit(null);
+    };
+  }, [visit, songId, tracks, list]);
+  return lit;
+}
 
 interface ListProps {
   tracks: Track[];
@@ -223,7 +175,11 @@ interface ListProps {
   showAlbum?: boolean;
   /** Group by disc when an album has more than one. */
   discs?: boolean;
-  /** Extra menu entries per row (e.g. remove from playlist). */
+  /** In a playlist you can change: takes the songs at these rows out of it. */
+  onRemove?: (rows: number[]) => void;
+  /** Library song id to scroll to and light up (a playlist opened from Show in playlist). */
+  focus?: string | null;
+  /** Extra menu entries per row. */
   extra?: (t: Track, i: number) => SongMenuExtra[];
   empty?: ReactNode;
   /** Drag to reorder: each row gets a grip, and letting go reports one move. */
@@ -234,9 +190,10 @@ interface ListProps {
   subtitle?: (t: Track, i: number) => string | null;
 }
 
-export function SongList({ tracks, context, numbered = false, showAlbum = false, discs = false, extra, empty, onReorder, rowKey, subtitle }: ListProps) {
-  useSongPlaylists(); // Ready before a menu opens, so Remove from playlist doesn't pop in late.
+export function SongList({ tracks, context, numbered = false, showAlbum = false, discs = false, extra, empty, onReorder, rowKey, subtitle, onRemove, focus }: ListProps) {
+  useSongPlaylists(); // Ready before a menu opens, so it says where the song is at once.
   const ref = useRef<HTMLDivElement>(null);
+  const lit = useFocusRow(ref, tracks, focus);
   const reorder = useReorder(ref, tracks.length, (from, to) => onReorder?.(from, to));
   const [sel, setSel] = useState<Set<number>>(new Set());
   const anchor = useRef<number | null>(null);
@@ -285,19 +242,21 @@ export function SongList({ tracks, context, numbered = false, showAlbum = false,
               selecting={selecting}
               selected={sel.has(i)}
               onSelect={(range) => select(i, range)}
+              lit={lit === i}
+              removeHere={onRemove ? () => onRemove([i]) : undefined}
             />
           </div>
         );
       })}
-      {selecting && <SelectionBar tracks={[...sel].sort((a, b) => a - b).map((i) => tracks[i]!)} total={tracks.length} context={context} onAll={() => setSel(new Set(tracks.map((_, i) => i)))} onDone={() => setSel(new Set())} />}
+      {selecting && <SelectionBar tracks={[...sel].sort((a, b) => a - b).map((i) => tracks[i]!)} total={tracks.length} context={context} onAll={() => setSel(new Set(tracks.map((_, i) => i)))} onDone={() => setSel(new Set())} onRemove={onRemove && (() => onRemove([...sel].sort((a, b) => a - b)))} />}
     </div>
   );
 }
 
 /** The bar that appears while songs are selected: do one thing with all of them. */
-function SelectionBar({ tracks, total, context, onAll, onDone }: { tracks: Track[]; total: number; context: string; onAll: () => void; onDone: () => void }) {
+function SelectionBar({ tracks, total, context, onAll, onDone, onRemove }: { tracks: Track[]; total: number; context: string; onAll: () => void; onDone: () => void; onRemove?: () => void }) {
   const star = useStar();
-  const [picker, setPicker] = useState<null | 'playlist' | 'family'>(null);
+  const [picker, setPicker] = useState(false);
   const ids = tracks.map(navidromeSongId).filter((x): x is string => !!x);
   const p = usePlayer.getState;
   const act = (fn: () => void, msg?: string) => {
@@ -330,18 +289,19 @@ function SelectionBar({ tracks, total, context, onAll, onDone }: { tracks: Track
         <button type="button" className={btn} onClick={() => act(() => p().addToQueue(tracks), 'Added to the queue')}>
           <ListEnd className="h-4 w-4" /> <span className="hidden sm:inline">Queue</span>
         </button>
-        <button type="button" className={btn} disabled={!ids.length} onClick={() => setPicker('playlist')}>
-          <ListMusic className="h-4 w-4" /> <span className="hidden sm:inline">Playlist</span>
+        <button type="button" className={btn} disabled={!ids.length} onClick={() => setPicker(true)} aria-label="Playlists">
+          <ListMusic className="h-4 w-4" /> <span className="hidden sm:inline">Playlists</span>
         </button>
-        <button type="button" className={btn} disabled={!ids.length} onClick={() => setPicker('family')} aria-label="Add to a family playlist">
-          <Users className="h-4 w-4" />
-        </button>
+        {onRemove && (
+          <button type="button" className={`${btn} text-coral`} onClick={() => act(onRemove)} aria-label="Remove from this playlist">
+            <ListMinus className="h-4 w-4" /> <span className="hidden sm:inline">Remove</span>
+          </button>
+        )}
         <button type="button" className={btn} disabled={!ids.length} onClick={() => act(() => ids.forEach((id) => star.mutate({ kind: 'song', id, on: true })), `Added ${ids.length} to Favorites`)} aria-label="Add to Favorites">
           <Heart className="h-4 w-4" />
         </button>
       </div>
-      <PlaylistPicker songIds={ids} open={picker === 'playlist'} onClose={() => { setPicker(null); onDone(); }} />
-      <FamilyPicker songIds={ids} open={picker === 'family'} onClose={() => { setPicker(null); onDone(); }} />
+      <PlaylistsSheet songIds={ids} title={tracks[0]?.title} open={picker} onClose={() => { setPicker(false); onDone(); }} />
     </>
   );
 }
@@ -360,7 +320,12 @@ export function SongRow({
   selecting = false,
   selected = false,
   onSelect,
+  lit = false,
+  removeHere,
 }: {
+  /** Lit up for a moment: the song a playlist was opened at. */
+  lit?: boolean;
+  removeHere?: () => void;
   subtitle?: string;
   selecting?: boolean;
   selected?: boolean;
@@ -427,7 +392,7 @@ export function SongRow({
       onContextMenu={onContext}
       onDoubleClick={selecting ? undefined : start}
       aria-selected={selecting ? selected : undefined}
-      className={`group flex ${subtitle ? 'h-16' : 'h-14'} items-center gap-3 rounded-xl px-2 transition select-none ${lifted ? 'bg-surface-2 shadow-lg ring-1 ring-glass/40' : selected ? 'bg-glass/15' : current ? 'bg-surface/80' : 'hover:bg-surface/50'}`}
+      className={`group flex ${subtitle ? 'h-16' : 'h-14'} items-center gap-3 rounded-xl px-2 transition select-none ${lit ? 'animate-found' : ''} ${lifted ? 'bg-surface-2 shadow-lg ring-1 ring-glass/40' : selected ? 'bg-glass/15' : current ? 'bg-surface/80' : 'hover:bg-surface/50'}`}
     >
       {grip && <Grip props={grip.handleProps(index, `Reorder ${track.title}`)} className="-mr-2 -ml-1" />}
       <button
@@ -492,10 +457,7 @@ export function SongRow({
       <IconButton label="More" onClick={() => setMenu(true)} className="-mr-1 h-9 w-9">
         <MoreHorizontal className="h-5 w-5" />
       </IconButton>
-      <SongMenu track={track} open={menu} onClose={() => setMenu(false)} extra={extra} />
+      <SongMenu track={track} open={menu} onClose={() => setMenu(false)} extra={extra} removeHere={removeHere} />
     </div>
   );
 }
-
-/** Menu entry for a song in a playlist you own. Order is changed by dragging the row's grip. */
-export const removeExtra = (remove: () => void): SongMenuExtra[] => [{ label: 'Remove from this playlist', icon: <Trash2 className="h-5 w-5" />, onClick: remove, danger: true, removesHere: true }];

@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Blend, ListMusic, Play, Plus, Shuffle, Trash2, Users } from 'lucide-react';
 import type { FamilyMember, Me, SubsonicSong, Track } from '@tidepool/shared';
 import { PageTitle } from '../components/Shell';
 import { Artwork } from '../components/Artwork';
+import { usePlaylistChanges } from '../components/SongPlaylists';
 import { SongList } from '../components/Songs';
 import { Button, Empty, ErrorNote, Section, Sheet, Spinner, Switch, TextField } from '../components/ui';
 import { errorMessage } from '../lib/api';
@@ -220,11 +221,16 @@ export function FamilyPlaylistPage({ me }: { me: Me }) {
   const actions = useFamilyActions();
   const navigate = useNavigate();
   const [who, setWho] = useState<string | null>(null);
-  const tracks = useMemo(() => (q.data?.songs ?? []).map((s) => ({ t: toTrack(s), by: s.addedBy, at: s.addedAt })), [q.data]);
+  const tracks = useMemo(() => (q.data?.songs ?? []).map((s, index) => ({ t: toTrack(s), by: s.addedBy, at: s.addedAt, index })), [q.data]);
+  // Taken off already on screen, while the server does the same.
+  const [gone, setGone] = useState<Set<number>>(new Set());
+  useEffect(() => setGone(new Set()), [q.data]);
+  const { removeAt } = usePlaylistChanges();
+  const [params] = useSearchParams();
   if (q.isLoading) return <Spinner className="mx-auto mt-10" />;
   if (q.isError) return <ErrorNote error={q.error} retry={() => q.refetch()} />;
   const p = q.data!;
-  const shown = who ? tracks.filter((x) => x.by?.id === who) : tracks;
+  const shown = tracks.filter((x) => (!who || x.by?.id === who) && !gone.has(x.index));
   const canDelete = !p.createdBy || p.createdBy.id === me.id || me.isAdmin;
   return (
     <div className="pt-2 lg:pt-0">
@@ -280,9 +286,17 @@ export function FamilyPlaylistPage({ me }: { me: Me }) {
           const x = shown[i];
           return x?.by ? `Added by ${x.by.name}${x.at ? ` · ${relative(x.at)}` : ''}` : null;
         }}
-        extra={(t) => [{ label: 'Remove from this playlist', icon: <Trash2 className="h-5 w-5" />, danger: true, removesHere: true, onClick: () => actions.remove.mutate({ id: p.id, songId: t.nd!.songId }) }]}
+        onRemove={(rows) => {
+          const out = rows.map((row) => shown[row]!);
+          setGone(new Set(out.map((x) => x.index)));
+          void removeAt(p, out.map((x) => ({ index: x.index, songId: x.t.nd!.songId }))).catch((err) => {
+            setGone(new Set());
+            toast.error(errorMessage(err));
+          });
+        }}
+        focus={params.get('song')}
         onReorder={
-          who
+          who || gone.size
             ? undefined
             : (from, to) => {
                 const ids = tracks.map((x) => x.t.nd!.songId);
@@ -292,7 +306,7 @@ export function FamilyPlaylistPage({ me }: { me: Me }) {
               }
         }
         rowKey={(t, i) => `${t.id}-${i}`}
-        empty={<Empty title="Nothing here yet">Add songs from any song’s menu: “Add to a family playlist”.</Empty>}
+        empty={<Empty title="Nothing here yet">Add songs from any song’s menu: “Add to a playlist”.</Empty>}
       />
     </div>
   );

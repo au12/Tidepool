@@ -387,6 +387,16 @@ input[type='range'].slider::-moz-range-thumb {
   pointer-events: none;
 }
 
+/* The song a playlist was opened at. */
+@keyframes found {
+  0%,
+  70% {
+    background-color: color-mix(in oklab, var(--color-glass) 28%, transparent);
+  }
+}
+.animate-found {
+  animation: found 3s ease-out;
+}
 @keyframes shimmer {
   from {
     background-position: -200% 0;

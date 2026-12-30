@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Car, Database, Download, Globe, Heart, ListEnd, ListMusic, ListPlus, Lock, Merge, Pencil, Radio, SlidersHorizontal, Sparkles, Tag, Trash2, Wrench } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import type { Artist, SmartPlaylist } from '@tidepool/shared';
@@ -10,8 +10,8 @@ import { DetailHero } from '../components/DetailHero';
 import { AlbumSourceSwitch, useTidalAlbumFor } from '../components/AlbumSource';
 import { moved } from '../components/Reorder';
 import { AlbumCard, ArtistCard, CardGrid, PlayShuffle } from '../components/LibraryCards';
-import { removeExtra, SongList, Stars } from '../components/Songs';
-import { PlaylistPicker, useRemoveFromPlaylists } from '../components/SongPlaylists';
+import { SongList, Stars } from '../components/Songs';
+import { PlaylistsSheet, usePlaylistChanges } from '../components/SongPlaylists';
 import { Button, Chip, Empty, ErrorNote, IconButton, Section, Sheet, Spinner, Switch, TextField } from '../components/ui';
 import {
   albumArtist,
@@ -187,7 +187,7 @@ export function NdAlbumPage() {
         <SongList tracks={tracks} context={a.name} numbered discs />
       </div>
       {a.recordLabels?.[0] && <p className="mt-6 text-sm text-ink-3">{a.recordLabels.map((l) => l.name).join(', ')}</p>}
-      <PlaylistPicker songIds={tracks.map((t) => t.nd!.songId)} open={picker} onClose={() => setPicker(false)} />
+      <PlaylistsSheet title={tracks[0]?.title} songIds={tracks.map((t) => t.nd!.songId)} open={picker} onClose={() => setPicker(false)} />
       <Sheet open={fix === 'menu'} onClose={() => setFix(null)} title="Fix this album">
         <div className="grid gap-2">
           <FixOption icon={Merge} title="Merge with another album…" onClick={() => setFix('merge')}>
@@ -357,7 +357,8 @@ export function NdPlaylistPage() {
   const q = useNdPlaylist(id);
   const me = useMe().data;
   const actions = usePlaylistActions();
-  const removeFrom = useRemoveFromPlaylists();
+  const { removeAt } = usePlaylistChanges();
+  const [params] = useSearchParams();
   const navigate = useNavigate();
   const [edit, setEdit] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -366,7 +367,7 @@ export function NdPlaylistPage() {
   const [pub, setPub] = useState(false);
   const [busy, setBusy] = useState(false);
   const all = useMemo(() => songsToTracks(q.data?.entry).map((t, i) => ({ ...t, rk: `${t.id}#${i}` })), [q.data]);
-  // The order shown while a drag is being saved (positions in Navidrome's list).
+  // The songs shown while a drag or a removal is being saved (positions in Navidrome's list).
   const [order, setOrder] = useState<number[] | null>(null);
   useEffect(() => setOrder(null), [q.data]);
   const shown = useMemo(() => (order ? order.map((i) => all[i]!).filter(Boolean) : all), [order, all]);
@@ -407,12 +408,15 @@ export function NdPlaylistPage() {
       toast.error(errorMessage(err));
     });
   };
-  const removeHere = (songId: string, i: number) =>
-    void run(async () => {
-      // In here more than once: take out just the copy that was picked.
-      if (all.filter((t) => t.nd!.songId === songId).length > 1) await actions.removeAt(pl.id, [order ? order[i]! : i]);
-      else await removeFrom([songId], [pl.id]);
-    }, `Removed from ${pl.name}`);
+  const removeRows = (rows: number[]) => {
+    const now = order ?? all.map((_, i) => i);
+    const gone = new Set(rows);
+    setOrder(now.filter((_, row) => !gone.has(row)));
+    void removeAt(pl, rows.map((row) => ({ index: now[row]!, songId: all[now[row]!]!.nd!.songId }))).catch((err) => {
+      setOrder(null);
+      toast.error(errorMessage(err));
+    });
+  };
   const openEdit = () => {
     setName(pl.name);
     setComment(pl.comment ?? '');
@@ -491,7 +495,8 @@ export function NdPlaylistPage() {
           showAlbum
           onReorder={editable && tracks.length > 1 ? move : undefined}
           rowKey={(t, i) => (t as typeof t & { rk?: string }).rk ?? `${t.id}-${i}`}
-          extra={editable ? (t, i) => removeExtra(() => removeHere(t.nd!.songId, i)) : undefined}
+          onRemove={editable ? removeRows : undefined}
+          focus={params.get('song')}
           empty={
             smart ? (
               <Empty title="No songs match right now">Navidrome refills it as your library and listening change{mine ? ', or you can change the rules' : ''}.</Empty>

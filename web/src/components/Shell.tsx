@@ -113,7 +113,7 @@ function Toasts() {
                   {t.action.label}
                 </a>
               ) : (
-                <button type="button" onClick={t.action.onClick} className="shrink-0 rounded-full bg-glass px-3 py-1 text-sm font-bold text-glass-ink">
+                <button type="button" onClick={() => { dismiss(t.id); t.action?.onClick?.(); }} className="shrink-0 rounded-full bg-glass px-3 py-1 text-sm font-bold text-glass-ink">
                   {t.action.label}
                 </button>
               ))}
