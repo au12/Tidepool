@@ -17,7 +17,7 @@ adb shell am force-stop com.google.android.apps.nexuslauncher || true
 for route in "$@"; do
   adb shell am force-stop $pkg
   adb shell am start -W -n $pkg/.MainActivity --es tp_server http://10.0.2.2:8433 --es tp_token "$token" --es tp_route "$route" > /dev/null
-  sleep 25
+  sleep 55
   adb logcat -d | grep -E 'SHUFCHK|FATAL|AndroidRuntime' || true
   name=$(echo "$route" | tr ':/' '--')
   adb exec-out screencap -p > "$out/android-$name.png"

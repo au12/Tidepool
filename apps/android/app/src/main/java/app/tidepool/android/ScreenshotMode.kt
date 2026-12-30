@@ -41,25 +41,23 @@ object ScreenshotMode {
                         ?.let { it to if (parts[0] == "showin") PlaylistStep.SHOW else PlaylistStep.REMOVE }
                 }
                 "shufflecheck" -> {
-                    val songs = app.library.randomSongs(40)
+                    val songs = app.library.randomSongs(20)
                     val c = PlayerConnection
-                    suspend fun say(what: String, first: String?) {
-                        delay(1200)
-                        val cur = c.current.value?.id
-                        val next = c.upNext.value.map { it.song.id }
-                        val all = (listOf(cur) + next).toSet()
-                        android.util.Log.i("SHUFCHK", "$what shuffle=${c.shuffle.value} currentIsExpected=${first == null || cur == first} upNext=${next.size} unique=${all.size} inOrder=${(listOf(cur) + next) == songs.map { it.id }.takeLast(next.size + 1)}")
+                    suspend fun say(what: String) {
+                        delay(2500)
+                        val at = c.current.value?.let { x -> songs.indexOfFirst { it.id == x.id } }
+                        android.util.Log.i("SHUFCHK", "$what shuffle=${c.shuffle.value} playing=${c.isPlaying.value} current=$at next=${c.upNext.value.map { r -> songs.indexOfFirst { it.id == r.song.id } }}")
                     }
-                    c.play(songs, startAt = 5, force = true); say("play from 6th", songs[5].id)
-                    c.toggleShuffle(); say("classic on", songs[5].id)
-                    c.toggleShuffle(); say("off", songs[5].id)
-                    c.play(songs, startAt = 7, shuffle = true, force = true); say("classic, new list from 8th", songs[7].id)
-                    c.append(songs.take(3)); say("classic, 3 added", songs[7].id)
+                    c.play(songs, startAt = 5, force = true); delay(1500); c.toggle(); say("play from 5")
+                    c.toggleShuffle(); say("classic on")
+                    c.toggleShuffle(); say("off")
+                    c.play(songs, startAt = 7, shuffle = true, force = true); delay(1500); c.toggle(); say("new list from 7, shuffled")
+                    c.play(songs, startAt = 9, shuffle = true, force = true); delay(1500); c.toggle(); say("new list from 9, shuffle already on")
                     app.addresses.setPref(shuffleStyle = "modern")
-                    c.toggleShuffle(); c.toggleShuffle(); say("modern on", songs[7].id)
+                    c.toggleShuffle(); delay(500); c.toggleShuffle(); say("modern on")
                     app.addresses.setPref(shuffleStyle = "classic")
-                    c.toggleShuffle(); c.toggleShuffle(); say("classic again", songs[7].id)
-                    c.play(songs, shuffle = true, force = true); say("Shuffle button", null)
+                    c.toggleShuffle(); delay(500); c.toggleShuffle(); say("classic again")
+                    c.play(songs, shuffle = true, force = true); delay(1500); c.toggle(); say("Shuffle button")
                 }
                 "player" -> {
                     PlayerConnection.shuffleAll()
