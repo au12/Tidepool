@@ -30,6 +30,15 @@ function libFilter(libs: number[] | null, col = 'library_id'): { sql: string; pa
   return { sql: ` AND (${col} IS NULL OR ${col} IN (${libs.map(() => '?').join(',')}))`, params: libs };
 }
 
+/** Two copies of a song may differ in length by this many seconds. */
+const SAME_LENGTH = 4;
+
+interface Twin {
+  id: string;
+  duration: number | null;
+  library_id: number | null;
+}
+
 /**
  * Local mirror of the Navidrome library, used to badge Tidal results as
  * "in your library" and to find Navidrome song ids for playlist mirroring.
@@ -37,6 +46,8 @@ function libFilter(libs: number[] | null, col = 'library_id'): { sql: string; pa
 export class LibraryService {
   private syncing = false;
   private syncProgress = 0;
+  /** Songs the library has more than once (album, single, best-of...), grouped; rebuilt after the library changes. */
+  private twins: Map<string, Twin[]> | null = null;
 
   constructor(private ctx: Ctx) {}
 
@@ -117,6 +128,7 @@ export class LibraryService {
   }
 
   private upsertSongs(songs: NdSong[], seenAt: string, libraryId: number | null): void {
+    this.twins = null;
     const db = this.ctx.db;
     db.tx(() => {
       for (const s of songs) {
@@ -202,6 +214,7 @@ export class LibraryService {
       for (const u of this.ctx.db.all<{ id: string }>('SELECT id FROM users WHERE creds_valid = 1')) await this.refreshUserLibraries(u.id);
       // Only prune when the sync clearly succeeded (protects against a transient empty response)
       if (total > 0) this.ctx.db.run('DELETE FROM library_tracks WHERE seen_at < ?', started);
+      this.twins = null;
       this.rebuildArtists();
       this.ctx.kv.set('library:lastSync', nowIso());
       this.ctx.log.info({ tracks: total }, 'library sync complete');
@@ -281,6 +294,44 @@ export class LibraryService {
     );
   }
 
+  /**
+   * The other copies of these songs that this person can see: the same song on another album, a
+   * single or in a second library. Same rule as for Tidal matches: title, main artist and length.
+   */
+  otherCopies(songIds: Iterable<string>): Map<string, string[]> {
+    if (!this.twins) {
+      this.twins = new Map();
+      const groups = new Map<string, Twin[]>();
+      const rows = this.ctx.db.all<Twin & { n_artist: string; n_title: string }>(
+        `SELECT t.id, t.duration, t.library_id, t.n_artist, t.n_title FROM library_tracks t
+         JOIN (SELECT n_artist, n_title FROM library_tracks WHERE n_artist <> '' AND n_title <> '' GROUP BY n_artist, n_title HAVING COUNT(*) > 1) d
+           ON d.n_artist = t.n_artist AND d.n_title = t.n_title`,
+      );
+      for (const row of rows) {
+        const key = `${row.n_artist}\n${row.n_title}`;
+        const g = groups.get(key) ?? [];
+        groups.set(key, g);
+        g.push({ id: row.id, duration: row.duration, library_id: row.library_id });
+        this.twins.set(row.id, g);
+      }
+    }
+    const libs = this.scope();
+    const out = new Map<string, string[]>();
+    for (const id of songIds) {
+      const group = this.twins.get(id);
+      const me = group?.find((x) => x.id === id);
+      if (!group || !me) continue;
+      const others = group.filter(
+        (x) =>
+          x.id !== id &&
+          (!x.duration || !me.duration || Math.abs(x.duration - me.duration) <= SAME_LENGTH) &&
+          (!libs || x.library_id === null || libs.includes(x.library_id)),
+      );
+      if (others.length) out.set(id, others.map((x) => x.id));
+    }
+    return out;
+  }
+
   /** Navidrome song id for a Tidal track, or null. ISRC first, then title+artist+duration. */
   findSong(t: Pick<Track, 'title' | 'artists' | 'duration' | 'isrc' | 'version'>): string | null {
     const isrc = normIsrc(t.isrc);
@@ -301,7 +352,7 @@ export class LibraryService {
     if (cands.length === 0 && t.version) cands = this.trackCandidates({ title: t.title, artists: t.artists });
     if (cands.length === 0) return null;
     const dur = t.duration || 0;
-    const close = cands.find((c) => !dur || !c.duration || Math.abs(c.duration - dur) <= 4);
+    const close = cands.find((c) => !dur || !c.duration || Math.abs(c.duration - dur) <= SAME_LENGTH);
     return close?.id ?? null;
   }
 

@@ -826,7 +826,10 @@ export class LibraryToolsService {
         const pls = await this.ctx.navidrome.playlists(creds);
         for (const p of pls) {
           if (p.owner && p.owner.toLowerCase() !== u.username.toLowerCase()) continue;
-          const full = await this.ctx.navidrome.playlist(creds, p.id);
+          const full = await this.ctx.navidrome.playlist(creds, p.id).catch((err: unknown) => {
+            this.ctx.log.warn({ err, playlist: p.name }, 'could not read a playlist before moving songs');
+            return null;
+          });
           const ids = (full?.entry ?? []).map((e) => e.id);
           if (ids.some((id) => wanted.has(id))) c.playlists.push({ id: p.id, name: p.name, songIds: ids });
         }

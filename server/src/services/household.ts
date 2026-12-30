@@ -5,6 +5,13 @@ import type { NdCreds } from '../integrations/navidrome.js';
 import { badRequest, forbidden, notFound, unavailable } from '../lib/errors.js';
 import type { UserRow } from '../security/sessions.js';
 
+/** Who added a song to a family playlist. */
+export interface FamilyAdded {
+  song_id: string;
+  user_id: string | null;
+  added_at: string;
+}
+
 interface PlaylistRow {
   id: string;
   name: string;
@@ -136,9 +143,16 @@ export class HouseholdService {
     return { ...this.dto(row, songs.length), songs };
   }
 
+  /** The account that owns the family playlists, for changing one on someone's behalf. */
+  creds(id: string): NdCreds {
+    this.row(id);
+    return this.service();
+  }
+
   async add(user: UserRow, id: string, songIds: string[]): Promise<{ added: number }> {
     this.row(id);
     const pl = await this.ctx.navidrome.playlist(this.service(), id);
+    if (!pl) throw notFound('That family playlist is gone.');
     const have = new Set((pl?.entry ?? []).map((e) => e.id));
     const fresh = [...new Set(songIds)].filter((s) => !have.has(s));
     if (!fresh.length) return { added: 0 };
@@ -150,18 +164,22 @@ export class HouseholdService {
     return { added: fresh.length };
   }
 
-  /** Anyone in the family can take songs out. Returns how many went. */
-  async removeSongs(id: string, songIds: string[]): Promise<number> {
-    this.row(id);
-    const gone = new Set(songIds);
-    const creds = this.service();
-    const pl = await this.ctx.navidrome.playlist(creds, id);
-    const idx = (pl?.entry ?? []).map((e, i) => (gone.has(e.id) ? String(i) : null)).filter((i): i is string => i !== null);
-    if (idx.length) await this.ctx.navidrome.call(creds, 'updatePlaylist', { playlistId: id, songIndexToRemove: idx });
+  /** Forgets who added these songs, once they're off the playlist. Returns it, for undo. */
+  forgetAdded(id: string, songIds: string[]): FamilyAdded[] {
+    const out: FamilyAdded[] = [];
     this.ctx.db.tx(() => {
-      for (const s of gone) this.ctx.db.run('DELETE FROM family_playlist_items WHERE playlist_id = ? AND song_id = ?', id, s);
+      for (const s of new Set(songIds)) {
+        out.push(...this.ctx.db.all<FamilyAdded>('SELECT song_id, user_id, added_at FROM family_playlist_items WHERE playlist_id = ? AND song_id = ?', id, s));
+        this.ctx.db.run('DELETE FROM family_playlist_items WHERE playlist_id = ? AND song_id = ?', id, s);
+      }
     });
-    return idx.length;
+    return out;
+  }
+
+  restoreAdded(id: string, rows: FamilyAdded[]): void {
+    this.ctx.db.tx(() => {
+      for (const r of rows) this.ctx.db.run('INSERT INTO family_playlist_items (playlist_id, song_id, user_id, added_at) VALUES (?, ?, ?, ?)', id, r.song_id, r.user_id, r.added_at);
+    });
   }
 
   /** New order as song ids (drag to reorder); rewrites the playlist in that order. */
