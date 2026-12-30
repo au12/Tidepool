@@ -56,6 +56,24 @@ final class SongPlaylists {
     @ObservationIgnored private var loadedAt = Date.distantPast
     @ObservationIgnored private var latest = 0
 
+    /// Probe: change what the open menu shows, this long after it appeared.
+    @ObservationIgnored var step = 0
+    func probe(_ id: String) {
+        guard let how = ProcessInfo.processInfo.environment["TP_PROBE"] else { return }
+        let delays = [0, 40, 100, 200, 350, 600, 1000]
+        let ms = delays[step % delays.count]
+        step += 1
+        Task {
+            if ms > 0 { try? await Task.sleep(for: .milliseconds(ms)) }
+            guard var l = lists, !l.isEmpty else { trace("no lists"); return }
+            if how == "change" {
+                if l[0].songIds.contains(id) { l[0].songIds.remove(id) } else { l[0].songIds.insert(id) }
+            }
+            if how != "none" { lists = l }
+            trace("probe \(how) after \(ms) ms")
+        }
+    }
+
     /// The playlists with any of these songs on them.
     func containing(_ songIDs: [String], removable: Bool = false) -> [SongPlaylist] {
         SongPlaylists.containing(songIDs, in: lists ?? [], removable: removable)

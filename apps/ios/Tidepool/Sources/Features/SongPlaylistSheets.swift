@@ -18,7 +18,7 @@ struct SongPlaylistItems: View {
             if let hint = store.hint(for: song.id) { Text(hint) }
             Image(systemName: "music.note.list")
         }
-        .onAppear { trace("menu items appear \(song.title)"); store.refreshIfStale(after: 60) }
+        .onAppear { trace("menu items appear \(song.title)"); store.probe(song.id) }
         .onDisappear { trace("menu items disappear \(song.title)") }
         if let removeHere {
             Button(role: .destructive, action: removeHere) { Label("Remove from This Playlist", systemImage: "text.badge.minus") }
