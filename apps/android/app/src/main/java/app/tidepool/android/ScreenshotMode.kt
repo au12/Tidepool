@@ -46,7 +46,7 @@ object ScreenshotMode {
                     suspend fun say(what: String) {
                         delay(2500)
                         val at = c.current.value?.let { x -> songs.indexOfFirst { it.id == x.id } }
-                        android.util.Log.i("SHUFCHK", "$what shuffle=${c.shuffle.value} playing=${c.isPlaying.value} current=$at next=${c.upNext.value.map { r -> songs.indexOfFirst { it.id == r.song.id } }}")
+                        android.util.Log.i("SHUFCHK", "$what shuffle=${c.shuffle.value} playing=${c.isPlaying.value} current=$at order=${app.tidepool.android.playback.PlaybackService.instance?.fullOrder()?.map { id -> songs.indexOfFirst { it.id == id } }}")
                     }
                     c.play(songs, startAt = 5, force = true); delay(1500); c.toggle(); say("play from 5")
                     c.toggleShuffle(); say("classic on")

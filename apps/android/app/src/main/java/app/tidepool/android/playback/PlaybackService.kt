@@ -253,6 +253,7 @@ class PlaybackService : MediaLibraryService() {
 
     // MARK: Shuffle
 
+    fun fullOrder(): List<String> = playOrder(player).first.map { it.song?.id.orEmpty() }
     private var queueIds: Set<Any> = emptySet()
     private var classicOrder = false
 
