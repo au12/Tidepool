@@ -1,6 +1,6 @@
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { DEFAULT_PREFS, type Me, type UserPrefs } from '@tidepool/shared';
+import { DEFAULT_PREFS, SHUFFLE_STYLES, type Me, type UserPrefs } from '@tidepool/shared';
 import type { Ctx } from '../context.js';
 import { nowIso, parseJson } from '../db/index.js';
 import { seal, tryUnseal } from '../lib/crypto.js';
@@ -43,6 +43,7 @@ const prefsPatch = z
     followStarred: z.boolean(),
     shareListening: z.boolean(),
     autoplay: z.boolean(),
+    shuffleStyle: z.enum(SHUFFLE_STYLES),
     carPlaylistId: z.string().trim().max(200).nullable(),
     timezone: z
       .string()

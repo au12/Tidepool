@@ -6,6 +6,10 @@
  * so the UI never has to make a second round-trip to draw a badge.
  */
 
+import type { ShuffleStyle } from './shuffle';
+
+export * from './shuffle';
+
 /** A Tidal image UUID, or `u:<base64url>` for an absolute (allow-listed) URL. */
 export type ImageRef = string;
 
@@ -295,6 +299,8 @@ export interface UserPrefs {
   shareListening: boolean;
   /** When the queue runs out, keep going with similar songs. */
   autoplay: boolean;
+  /** How shuffle mixes songs: 'classic' is the original iPod's, 'modern' the device's own random order. */
+  shuffleStyle: ShuffleStyle;
   /**
    * The car playlist: Android Auto's Add to playlist button puts songs here. Adding one of its
    * songs to any other playlist takes it out of this one, so it works like an inbox.
@@ -322,6 +328,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   followStarred: true,
   shareListening: false,
   autoplay: true,
+  shuffleStyle: 'classic',
   carPlaylistId: null,
 };
 

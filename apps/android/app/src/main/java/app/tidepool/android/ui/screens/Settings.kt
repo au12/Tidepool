@@ -44,6 +44,8 @@ import app.tidepool.android.TidepoolApp
 import app.tidepool.android.core.Api
 import app.tidepool.android.core.AudioQuality
 import app.tidepool.android.core.ReplayGainMode
+import app.tidepool.android.core.Shuffle
+import app.tidepool.android.core.ShuffleStyle
 import app.tidepool.android.core.Toasts
 import app.tidepool.android.playback.PlayerConnection
 import app.tidepool.android.ui.Nav
@@ -69,6 +71,7 @@ fun SettingsScreen() {
     val app = TidepoolApp.instance
     val p = app.prefs
     val me by p.me.collectAsState()
+    val shuffleStyle = remember(me) { Shuffle.style }
     val server by p.server.collectAsState()
     val wifi by p.wifiQuality.collectAsState()
     val cell by p.cellularQuality.collectAsState()
@@ -99,6 +102,7 @@ fun SettingsScreen() {
     var picker by remember { mutableStateOf<Triple<String, MutableStateFlow<AudioQuality>, String>?>(null) }
     var limitPicker by remember { mutableStateOf(false) }
     var rgPicker by remember { mutableStateOf(false) }
+    var shufflePicker by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf(false) }
     var diagnostics by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
@@ -163,10 +167,11 @@ fun SettingsScreen() {
                 item { ValueRow("Volume leveling", rg.label) { rgPicker = true } }
                 item { ToggleRow("Share what I play", scrobble) { p.setBool(p.scrobble, "scrobble", it) } }
                 item { ToggleRow("Autoplay similar songs", me?.prefs?.autoplay ?: true) { app.addresses.setPref(autoplay = it) } }
+                item { ValueRow("Shuffle", shuffleStyle.label) { shufflePicker = true } }
                 item { ToggleRow("Ask before replacing my queue", warnReplace) { p.setBool(p.warnReplace, "player.warnReplace", it) } }
                 item { ValueRow("Equalizer", if (eq.enabled) eq.profile else "Off") { Nav.go("equalizer") } }
                 item { ValueRow("Car playlist", carPlaylistName ?: "Made when needed") { carPicker = true } }
-                item { Footer("Offline mode plays only downloads and uses no data. Volume leveling uses ReplayGain tags so songs play at a similar loudness. Sharing plays keeps Navidrome's play counts and sends them on to Last.fm or ListenBrainz if you've set that up. Autoplay keeps the music going with similar songs when your queue ends. Long tracks (10 minutes or more) remember where you stopped. Android Auto's Add to playlist button puts the song playing in your car playlist; add one of its songs to another playlist and it leaves the car playlist. Say “Hey Google, play … on Tidepool” to play a song, artist, album or playlist, or “shuffle …” to mix it up.") }
+                item { Footer("Offline mode plays only downloads and uses no data. Volume leveling uses ReplayGain tags so songs play at a similar loudness. Sharing plays keeps Navidrome's play counts and sends them on to Last.fm or ListenBrainz if you've set that up. Autoplay keeps the music going with similar songs when your queue ends. Classic shuffle mixes songs exactly the way the original iPod did. Long tracks (10 minutes or more) remember where you stopped. Android Auto's Add to playlist button puts the song playing in your car playlist; add one of its songs to another playlist and it leaves the car playlist. Say “Hey Google, play … on Tidepool” to play a song, artist, album or playlist, or “shuffle …” to mix it up.") }
 
                 item { Header("") }
                 item {
@@ -251,6 +256,20 @@ fun SettingsScreen() {
             }
         },
         confirmButton = { TextButton(onClick = { rgPicker = false }) { Text("Done") } },
+    )
+    if (shufflePicker) AlertDialog(
+        onDismissRequest = { shufflePicker = false }, containerColor = Pool.surface, title = { Text("Shuffle") },
+        text = {
+            Column {
+                ShuffleStyle.entries.forEach { m ->
+                    Row(Modifier.fillMaxWidth().clickable { app.addresses.setPref(shuffleStyle = m.id); shufflePicker = false }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(m.label, color = Pool.ink, modifier = Modifier.weight(1f))
+                        if (m == shuffleStyle) Icon(Icons.Rounded.Check, null, tint = Pool.glass)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { shufflePicker = false }) { Text("Done") } },
     )
     if (carPicker) CarPlaylistDialog { carPicker = false }
     if (diagnostics) SendDiagnosticsDialog { diagnostics = false }

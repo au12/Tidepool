@@ -24,6 +24,7 @@ import app.tidepool.android.core.ConnectState
 import app.tidepool.android.core.MusicActions
 import app.tidepool.android.core.similar
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
@@ -59,6 +60,8 @@ import com.google.android.gms.cast.framework.CastContext
 import java.util.concurrent.Executors
 import app.tidepool.android.TidepoolApp
 import app.tidepool.android.core.ReplayGainMode
+import app.tidepool.android.core.Shuffle
+import app.tidepool.android.core.ShuffleStyle
 import app.tidepool.android.core.Song
 import app.tidepool.android.core.Toasts
 import app.tidepool.android.core.json
@@ -237,13 +240,37 @@ class PlaybackService : MediaLibraryService() {
                     shuffleOnLoad = false
                     session.player.shuffleModeEnabled = true
                 }
+                if (newQueue && !timeline.isEmpty) {
+                    newQueue = false
+                    reshuffle()
+                }
                 planAhead()
                 maybeAutoplay()
             }
         }
 
-        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { planAhead(); refreshButtons() }
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { reshuffle(); planAhead(); refreshButtons() }
         override fun onRepeatModeChanged(repeatMode: Int) { planAhead(); refreshButtons() }
+    }
+
+    // MARK: Shuffle
+
+    /** Set when another list was put in the player, so its shuffled order gets made anew. */
+    private var newQueue = false
+    private var classicOrder = false
+
+    /** Gives ExoPlayer the iPod's order when shuffle goes on, or its own when the setting is Modern. */
+    private fun reshuffle() {
+        val n = player.mediaItemCount
+        if (!player.shuffleModeEnabled || n == 0) return
+        val seed = kotlin.random.Random.nextLong()
+        if (Shuffle.style == ShuffleStyle.CLASSIC) {
+            player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(Shuffle.order(n, player.currentMediaItemIndex), seed))
+            classicOrder = true
+        } else if (classicOrder) {
+            player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(n, seed))
+            classicOrder = false
+        }
     }
 
     // MARK: Songs ahead
@@ -833,6 +860,7 @@ class PlaybackService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaItemsWithStartPosition> = scope.future {
+            newQueue = true
             // "Hey Google, play … on Tidepool": the request carries the spoken words.
             if (mediaItems.size == 1 && mediaItems[0].requestMetadata.searchQuery != null) {
                 MediaItemsWithStartPosition(fromSearch(mediaItems[0]), 0, C.TIME_UNSET)
@@ -904,7 +932,7 @@ class PlaybackService : MediaLibraryService() {
         }
         app.prefs.putString("queue.context", if (r.mix) "Mix · ${r.title}" else r.title)
         autoplayedFrom.clear()
-        val songs = if (r.shuffle) r.songs.shuffled() else r.songs
+        val songs = if (r.shuffle) Shuffle.list(r.songs) else r.songs
         return songs.map { it.toMediaItem().resolved() }
     }
 
@@ -916,7 +944,7 @@ class PlaybackService : MediaLibraryService() {
             if (session.player !== player) playHere(resume = false)
             app.prefs.putString("queue.context", if (r.mix) "Mix · ${r.title}" else r.title)
             autoplayedFrom.clear()
-            val songs = if (r.shuffle) r.songs.shuffled() else r.songs
+            val songs = if (r.shuffle) Shuffle.list(r.songs) else r.songs
             player.shuffleModeEnabled = false
             player.setMediaItems(songs.map { it.toMediaItem().resolved() }, 0, 0)
             player.prepare()
