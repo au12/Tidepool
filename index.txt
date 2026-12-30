@@ -1,0 +1,11 @@
+taps-1-menu.png
+taps-10-undone.png
+taps-2-sheet.png
+taps-3-added.png
+taps-4-opened.png
+taps-5-menu.png
+taps-6-new.png
+taps-7-made.png
+taps-8-inside.png
+taps-9-removed.png
+taps-failed-11-player-menu.png
