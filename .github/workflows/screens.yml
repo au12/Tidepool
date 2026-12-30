@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       routes:
-        description: Pages to shoot (home search library discover settings player album:<id> artist:<id> playlist:<id>)
+        description: Pages to shoot (home search library discover settings player album:<id> artist:<id> playlist:<id>; taps really taps through the Playlists sheet)
         required: false
         default: home search library discover album:ndbskt1d artist:nda230m9 playlist:ndp-seed-1 settings player
       mac_routes:
@@ -22,6 +22,10 @@ on:
         description: Branch to put the screenshots on (each run replaces it)
         required: false
         default: app-screens
+      runner:
+        description: Machine for the iPhone and Mac apps (macos-26-intel when no Apple silicon one is free)
+        required: false
+        default: macos-26
 
 permissions:
   contents: write
@@ -34,8 +38,8 @@ jobs:
   ios:
     name: iPhone screenshots
     if: contains(inputs.platforms || 'ios android mac', 'ios')
-    runs-on: macos-26
-    timeout-minutes: 45
+    runs-on: ${{ inputs.runner || 'macos-26' }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -48,7 +52,16 @@ jobs:
         with:
           xcode-version: latest-stable
 
+      - name: Real taps
+        if: contains(env.ROUTES, 'taps')
+        run: |
+          set -o pipefail
+          brew install xcodegen
+          (cd apps/ios && xcodegen generate)
+          dev/scripts/ios-taps.sh "$(dev/scripts/app-shots-server.sh)" shots
+
       - name: Build for the simulator
+        if: env.ROUTES != 'taps'
         working-directory: apps/ios
         run: |
           set -o pipefail
@@ -60,6 +73,7 @@ jobs:
           grep -q "BUILD SUCCEEDED" build.log
 
       - name: Screenshots
+        if: env.ROUTES != 'taps'
         run: |
           token=$(dev/scripts/app-shots-server.sh)
           dev/scripts/ios-shots.sh apps/ios/build/Build/Products/Debug-iphonesimulator/Tidepool.app "$token" shots $ROUTES
@@ -128,7 +142,7 @@ jobs:
   mac:
     name: Mac screenshots
     if: contains(inputs.platforms || 'ios android mac', 'mac')
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5

@@ -26,14 +26,6 @@ export function useFamilyActions() {
       mutationFn: (b: { name: string; songIds?: string[] }) => post<FamilyPlaylist>('/api/household/playlists', b),
       onSuccess: () => refresh(),
     }),
-    add: useMutation({
-      mutationFn: (b: { id: string; songIds: string[] }) => post<{ added: number }>(`/api/household/playlists/${encodeURIComponent(b.id)}/songs`, { songIds: b.songIds }),
-      onSuccess: (_, b) => refresh(b.id),
-    }),
-    remove: useMutation({
-      mutationFn: (b: { id: string; songId: string }) => del(`/api/household/playlists/${encodeURIComponent(b.id)}/songs/${encodeURIComponent(b.songId)}`),
-      onSuccess: (_, b) => refresh(b.id),
-    }),
     reorder: useMutation({
       mutationFn: (b: { id: string; songIds: string[] }) => patch(`/api/household/playlists/${encodeURIComponent(b.id)}`, { songIds: b.songIds }),
       onSuccess: (_, b) => refresh(b.id),

@@ -15,6 +15,8 @@ struct SongRow: View {
     var onHold: (() -> Void)?
     /// In a playlist you can change: takes this song out of it (Remove from This Playlist).
     var removeHere: (() -> Void)?
+    /// The song this page was opened to show: marked for a moment.
+    var lit = false
     var onTap: () -> Void
 
     @Environment(Player.self) private var player
@@ -66,6 +68,7 @@ struct SongRow: View {
                             .foregroundStyle(Theme.ink2)
                             .frame(width: 32, height: 40)
                             .contentShape(Rectangle())
+                            .accessibilityLabel("More")
                     }
                 }
             }
@@ -74,6 +77,8 @@ struct SongRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowStyle())
+        .background(Theme.glass.opacity(lit ? 0.28 : 0))
+        .animation(.easeInOut(duration: 0.6), value: lit)
         .modifier(RowHold(song: song, onHold: holdAction, removeHere: removeHere))
     }
 
@@ -135,6 +140,25 @@ struct SongMenu<Label: View>: View {
     }
 }
 
+/// The menu of the song that's playing. While it's open it stays about the song it was opened for,
+/// even when the next one starts.
+struct PlayingSongMenu<Label: View>: View {
+    let song: Song
+    @ViewBuilder var label: () -> Label
+    @State private var held: Song?
+
+    var body: some View {
+        SongMenu(song: held ?? song, label: label)
+            .task(id: song.id) {
+                while UIApplication.shared.menuIsOpen {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    if Task.isCancelled { return }
+                }
+                held = song
+            }
+    }
+}
+
 struct SongMenuItems: View {
     let song: Song
     var removeHere: (() -> Void)?
@@ -142,7 +166,6 @@ struct SongMenuItems: View {
     @Environment(Favorites.self) private var favorites
     @Environment(Downloads.self) private var downloads
     @Environment(Router.self) private var router
-    @State private var addToPlaylist = false
 
     var body: some View {
         Button { player.playNext([song]) } label: { Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") }
@@ -160,7 +183,6 @@ struct SongMenuItems: View {
             }
             SongPlaylistItems(song: song, removeHere: removeHere)
             RatingMenu(song: song)
-            Menu { FamilyPickerItems(songs: [song]) } label: { Label("Add to Family Playlist", systemImage: "person.2") }
             Divider()
             if let a = song.albumId { Button { router.go(.album(a)) } label: { Label("Go to Album", systemImage: "square.stack") } }
             let artists = song.linkedArtists.filter { $0.id != nil }
@@ -177,104 +199,17 @@ struct SongMenuItems: View {
     }
 }
 
-/// Add to playlist: every playlist you can change, with the ones that already have the song(s)
-/// marked, so nothing lands anywhere twice.
-struct PlaylistPickerSheet: View {
-    let songs: [Song]
-    var dismiss: () -> Void = {}
-    @State private var rows: [PlaylistMembership]?
-    @State private var failed = false
-    @State private var busy: String?
-
-    private var ids: [String] { Array(Set(songs.map(\.id))) }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if songs.count == 1, let rows {
-                    let inside = rows.filter { $0.contains.contains(songs[0].id) }.map(\.name)
-                    if !inside.isEmpty {
-                        Text("Already in \(ListFormatter.localizedString(byJoining: inside)).")
-                            .font(.subheadline).foregroundStyle(Theme.ink2)
-                            .listRowBackground(Color.clear)
-                    }
-                }
-                Button {
-                    dismiss()
-                    PlaylistActions.createWith(songs)
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "plus").font(.title3.weight(.semibold)).foregroundStyle(Theme.glass)
-                            .frame(width: 44, height: 44).background(Theme.surface2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        Text("New Playlist").foregroundStyle(Theme.ink)
-                    }
-                }
-                if let rows {
-                    ForEach(rows) { r in row(r) }
-                } else if failed {
-                    Text("Couldn't load your playlists.").foregroundStyle(Theme.ink3)
-                } else {
-                    HStack { Spacer(); ProgressView(); Spacer() }.listRowBackground(Color.clear)
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(Theme.bg)
-            .navigationTitle(songs.count == 1 ? "Add to Playlist" : "Add \(songs.count) Songs")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: dismiss) } }
-        }
-        .task {
-            do { rows = try await Playlists.membership(ids) } catch { failed = true }
-        }
-    }
-
-    private func row(_ r: PlaylistMembership) -> some View {
-        let have = Set(r.contains)
-        let all = ids.allSatisfy { have.contains($0) }
-        return Button {
-            guard busy == nil else { return }
-            busy = r.id
-            Task {
-                let msg = await Playlists.add(songs, to: r.id, name: r.name, have: have)
-                Toast.show(msg)
-                Haptics.success()
-                dismiss()
-            }
-        } label: {
-            HStack(spacing: 12) {
-                ArtworkView(coverArt: r.coverArt, size: 44, radius: 8)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(r.name).foregroundStyle(all ? Theme.ink3 : Theme.ink).lineLimit(1)
-                    Text(subtitle(r, have: have, all: all)).font(.caption).foregroundStyle(Theme.ink3)
-                }
-                Spacer()
-                if busy == r.id { ProgressView() }
-                else if all { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.glass) }
-            }
-        }
-        .disabled(all)
-    }
-
-    private func subtitle(_ r: PlaylistMembership, have: Set<String>, all: Bool) -> String {
-        if all { return songs.count == 1 ? "Already here" : "All already here" }
-        let some = ids.filter { have.contains($0) }.count
-        if some > 0 { return "\(some) of \(ids.count) already here" }
-        return r.songCount == 1 ? "1 song" : "\(r.songCount) songs"
-    }
-}
-
 @MainActor
 enum PlaylistActions {
-    /// Opens the Add to Playlist sheet over whatever is showing (Now Playing included).
+    /// Opens the Playlists sheet over whatever is showing (Now Playing included).
     static func pick(_ songs: [Song]) {
         let songs = songs.filter { !$0.isPreview && !$0.isRadio }
         guard !songs.isEmpty else { return }
-        present { PlaylistPickerSheet(songs: songs, dismiss: $0) }
+        present { PlaylistsSheet(songs: songs, dismiss: $0) }
     }
 
     /// Shows a half-height sheet on top of everything; the view gets a closure that closes it.
     static func present<Content: View>(_ content: (@escaping () -> Void) -> Content) {
-        guard let top = UIApplication.shared.topViewController else { return }
         weak var host: UIViewController?
         let view = content { host?.dismiss(animated: true) }
             .environment(AppSession.shared)
@@ -286,35 +221,14 @@ enum PlaylistActions {
             sheet.detents = [.medium(), .large()]
             sheet.prefersGrabberVisible = true
         }
-        top.present(vc, animated: true)
-    }
-
-    static func add(_ songs: [Song], to p: Playlist) {
         Task {
-            Toast.show(await Playlists.add(songs, to: p.id, name: p.name))
-            Haptics.success()
-        }
-    }
-
-    /// "Save as playlist" for the whole queue, in order, in one call.
-    static func saveQueue(_ songs: [Song]) {
-        let alert = UIAlertController(title: "Save queue as playlist", message: "\(songs.count) songs", preferredStyle: .alert)
-        alert.addTextField { $0.placeholder = "Name"; $0.autocapitalizationType = .words; $0.text = Player.shared.contextTitle.map { "\($0) queue" } }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Save", style: .default) { _ in
-            let name = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
-            guard !name.isEmpty else { return }
-            Task { @MainActor in
-                do {
-                    try await Library.createPlaylist(name: name, songs: songs)
-                    Haptics.success()
-                    Toast.show("Saved \(name)")
-                } catch {
-                    Toast.show("Couldn't save the playlist.")
-                }
+            // Picked from a menu: until the menu has closed it's the top of the screen, and what's put on it goes with it.
+            for _ in 0..<40 {
+                if let top = UIApplication.shared.topViewController, !top.isBeingDismissed, !UIApplication.shared.menuIsOpen { break }
+                try? await Task.sleep(for: .milliseconds(50))
             }
-        })
-        UIApplication.shared.topViewController?.present(alert, animated: true)
+            UIApplication.shared.topViewController?.present(vc, animated: true)
+        }
     }
 
     static func createWith(_ songs: [Song]) {
@@ -339,6 +253,9 @@ enum PlaylistActions {
 }
 
 extension UIApplication {
+    /// Whether a menu is showing: it's then the top of the screen.
+    var menuIsOpen: Bool { topViewController.map { String(describing: type(of: $0)).contains("ContextMenu") } ?? false }
+
     var topViewController: UIViewController? {
         let scene = connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive } ?? connectedScenes.compactMap { $0 as? UIWindowScene }.first
         var vc = scene?.keyWindow?.rootViewController

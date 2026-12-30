@@ -510,10 +510,6 @@ export function usePlaylistActions() {
       await ndWrite('updatePlaylist', { playlistId, songIdToAdd: songIds });
       done();
     },
-    removeAt: async (playlistId: string, indexes: number[]) => {
-      await ndWrite('updatePlaylist', { playlistId, songIndexToRemove: indexes });
-      done();
-    },
     /** Replace the whole song list (used for reordering). */
     setSongs: async (playlistId: string, songIds: string[]) => {
       await ndWrite('createPlaylist', { playlistId, songId: songIds });

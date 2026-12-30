@@ -533,15 +533,25 @@ export interface SongPlaylist {
   owner: string | null;
   coverArt: string | null;
   songCount: number;
-  /** Whether you can take songs out of it. */
+  /** Whether you can add songs to it and take them out. */
   removable: boolean;
+  /** When it last changed, to list the ones in use first. */
+  changed: string | null;
+  /** Every library song that counts as being on it: its own songs, plus other copies of them (see `copies`). */
   songIds: string[];
+  /** Other copies of its songs (the same song on another album or single) → the copy that's on the playlist. */
+  copies: Record<string, string>;
+  /** Navidrome didn't answer for this playlist and nothing is known about its songs. */
+  problem?: boolean;
 }
 
-export interface PlaylistRemoval {
+export interface PlaylistChange {
+  added: { id: string; name: string; count: number }[];
   removed: { id: string; name: string; count: number }[];
-  /** Playlists that couldn't be changed. */
-  failed: { id: string; name: string }[];
+  /** Playlists that couldn't be changed, and why. */
+  failed: { id: string; name: string; message: string }[];
+  /** Send this to /api/playlists/undo to put what was removed back where it was (for 30 minutes). */
+  undo: string | null;
 }
 
 /** The Tidal release that matches a library album (for the "In my library / Full album" switch). */

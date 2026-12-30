@@ -6,7 +6,7 @@ import { Artwork } from './Artwork';
 import { GetButton } from './GetButton';
 import { Equalizer } from './PlayButton';
 import { IconButton, Sheet } from './ui';
-import { PlaylistMenuItems, PlaylistSheets, type PlaylistView } from './SongPlaylists';
+import { PlaylistMenuItems, PlaylistsSheet } from './SongPlaylists';
 import { navidromeSongId, useIsCurrent, usePlayer } from '../state/player';
 import { duration } from '../lib/format';
 import { useFeedback } from '../lib/hooks';
@@ -69,7 +69,7 @@ export function TrackRow({ track, queue, context, index, showArt = true, subtitl
 export function TrackMenu({ track, open, onClose }: { track: Track; open: boolean; onClose: () => void }) {
   const navigate = useNavigate();
   const fb = useFeedback();
-  const [view, setView] = useState<PlaylistView>(null);
+  const [playlists, setPlaylists] = useState(false);
   // A copy in your library can be on playlists.
   const songId = navidromeSongId(track);
   const go = (to: string) => {
@@ -78,7 +78,7 @@ export function TrackMenu({ track, open, onClose }: { track: Track; open: boolea
   };
   return (
     <>
-      <Sheet open={open && !view} onClose={onClose} title={track.title}>
+      <Sheet open={open && !playlists} onClose={onClose} title={track.title}>
         <div className="mb-4 flex items-center gap-3">
           <Artwork image={track.album?.cover} size={128} className="h-16 w-16" />
           <div className="min-w-0">
@@ -89,7 +89,7 @@ export function TrackMenu({ track, open, onClose }: { track: Track; open: boolea
         <div className="grid gap-1">
           <MenuItem icon={<Heart className="h-5 w-5 text-coral" />} label="Love it" onClick={() => fb.mutate({ trackId: track.id, verdict: 'love', source: 'menu' }, { onSuccess: () => { toast.love('Saved to your loves'); onClose(); } })} />
           <MenuItem icon={<Radio className="h-5 w-5" />} label="Discover more like this" onClick={() => go(`/discover?source=radio:track:${track.id}`)} />
-          {songId && <PlaylistMenuItems songId={songId} onPick={setView} />}
+          {songId && <PlaylistMenuItems songId={songId} onOpen={() => setPlaylists(true)} />}
           {track.album && <MenuItem icon={<Disc3 className="h-5 w-5" />} label="Go to album" onClick={() => go(`/album/${track.album!.id}`)} />}
           {track.artists[0] && <MenuItem icon={<UserRound className="h-5 w-5" />} label={`Go to ${track.artists[0].name}`} onClick={() => go(`/artist/${track.artists[0]!.id}`)} />}
         </div>
@@ -102,7 +102,7 @@ export function TrackMenu({ track, open, onClose }: { track: Track; open: boolea
           </div>
         )}
       </Sheet>
-      {songId && <PlaylistSheets songId={songId} title={track.title} view={open ? view : null} setView={setView} onClose={() => { setView(null); onClose(); }} />}
+      {songId && <PlaylistsSheet songIds={[songId]} title={track.title} open={open && playlists} onClose={() => { setPlaylists(false); onClose(); }} />}
     </>
   );
 }

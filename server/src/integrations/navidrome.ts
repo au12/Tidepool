@@ -79,6 +79,9 @@ export class NavidromeAuthError extends AppError {
 }
 
 const AUTH_CODES = new Set([40, 41, 42, 43, 44]);
+const SUBSONIC_NOT_FOUND = 70;
+/** Songs sent in one playlist call. Big enough that rewriting a playlist is nearly always a single call, so it can't stop halfway. */
+const PLAYLIST_BATCH = 2000;
 
 export class NavidromeClient {
   constructor(private baseUrl: () => string) {}
@@ -163,7 +166,7 @@ export class NavidromeClient {
     if (r.status !== 'ok') {
       const code = r.error?.code ?? 0;
       if (AUTH_CODES.has(code)) throw new NavidromeAuthError();
-      throw new UpstreamError('navidrome', 502, `Navidrome ${method}: ${r.error?.message ?? 'error'}`);
+      throw new UpstreamError('navidrome', 502, `Navidrome ${method}: ${r.error?.message ?? 'error'}`, code);
     }
     return r as unknown as T;
   }
@@ -255,27 +258,31 @@ export class NavidromeClient {
     return r.playlists?.playlist ?? [];
   }
 
+  /**
+   * A playlist with its songs, or null when it's gone (or is someone else's private one). Any other
+   * failure throws: a Navidrome that didn't answer must never look like a deleted or empty playlist.
+   */
   async playlist(creds: NdCreds, id: string): Promise<NdPlaylist | null> {
     try {
       const r = await this.call<{ playlist?: NdPlaylist }>(creds, 'getPlaylist', { id });
       return r.playlist ?? null;
     } catch (err) {
-      if (err instanceof NavidromeAuthError) throw err;
-      return null;
+      if (err instanceof UpstreamError && err.upstreamCode === SUBSONIC_NOT_FOUND) return null;
+      throw err;
     }
   }
 
   /** Create (or replace the contents of) a playlist owned by `creds.username`. */
   async savePlaylist(creds: NdCreds, opts: { playlistId?: string | null; name: string; songIds: string[] }): Promise<string> {
-    const first = opts.songIds.slice(0, 200);
+    const first = opts.songIds.slice(0, PLAYLIST_BATCH);
     const r = await this.call<{ playlist?: { id: string } }>(creds, 'createPlaylist', {
       ...(opts.playlistId ? { playlistId: opts.playlistId } : { name: opts.name }),
       songId: first,
     });
     const id = r.playlist?.id ?? opts.playlistId;
     if (!id) throw new UpstreamError('navidrome', 502, 'Navidrome did not return a playlist id.');
-    for (let i = 200; i < opts.songIds.length; i += 200) {
-      await this.call(creds, 'updatePlaylist', { playlistId: id, songIdToAdd: opts.songIds.slice(i, i + 200) });
+    for (let i = PLAYLIST_BATCH; i < opts.songIds.length; i += PLAYLIST_BATCH) {
+      await this.call(creds, 'updatePlaylist', { playlistId: id, songIdToAdd: opts.songIds.slice(i, i + PLAYLIST_BATCH) });
     }
     if (opts.playlistId) await this.call(creds, 'updatePlaylist', { playlistId: id, name: opts.name });
     return id;
@@ -283,8 +290,8 @@ export class NavidromeClient {
 
   /** Append songs to the end of an existing playlist (the caller must own it). */
   async appendToPlaylist(creds: NdCreds, playlistId: string, songIds: string[]): Promise<void> {
-    for (let i = 0; i < songIds.length; i += 200) {
-      await this.call(creds, 'updatePlaylist', { playlistId, songIdToAdd: songIds.slice(i, i + 200) });
+    for (let i = 0; i < songIds.length; i += PLAYLIST_BATCH) {
+      await this.call(creds, 'updatePlaylist', { playlistId, songIdToAdd: songIds.slice(i, i + PLAYLIST_BATCH) });
     }
   }
 

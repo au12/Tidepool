@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -62,7 +64,10 @@ import app.tidepool.android.ui.components.ArtRef
 import app.tidepool.android.ui.components.Artwork
 import app.tidepool.android.ui.components.BigPlayButton
 import app.tidepool.android.ui.components.CircleIcon
+import app.tidepool.android.core.SongPlaylists
+import app.tidepool.android.ui.components.SelectionBar
 import app.tidepool.android.ui.components.SongRow
+import app.tidepool.android.ui.components.rememberSelection
 import app.tidepool.android.ui.components.StateBox
 import app.tidepool.android.ui.theme.Pool
 import app.tidepool.android.ui.theme.PoolBackground
@@ -178,28 +183,42 @@ fun NamePrompt(title: String, initial: String = "", onDone: () -> Unit, onName: 
 }
 
 @Composable
-fun FamilyPlaylistScreen(id: String) {
+fun FamilyPlaylistScreen(id: String, song: String? = null) {
     var tick by remember { mutableStateOf(0) }
     val data = rememberLoad(id to tick) { Family.playlist(id) }
     val rows = data.value?.let { familySongs(it.songs, "addedBy") }.orEmpty()
     var who by remember { mutableStateOf<String?>(null) }
     val adders = rows.mapNotNull { it.by }.distinctBy { it.id }
-    val shown = if (who == null) rows else rows.filter { it.by?.id == who }
+    var gone by remember(data.value) { mutableStateOf(emptySet<Int>()) }
+    val places = rows.indices.filter { it !in gone && (who == null || rows[it].by?.id == who) }
+    val shown = places.map { rows[it] }
     val songs = shown.map { it.song }
     val scope = rememberCoroutineScope()
-    ReloadOnPlaylistChange(data.reload)
-    fun remove(song: Song) {
-        scope.launch { runCatching { Family.remove(song.id, id) }.onFailure { Toasts.show(it.message ?: "Couldn't remove it.") } }
+    var removing by remember { mutableStateOf(0) }
+    ReloadOnPlaylistChange { if (removing == 0) data.reload() }
+    val sel = rememberSelection()
+    fun remove(picked: List<Int>) {
+        val out = picked.mapNotNull { places.getOrNull(it) }
+        gone = gone + out
+        removing++
+        TidepoolApp.instance.scope.launch {
+            val done = SongPlaylists.removeAt(id, data.value?.name ?: "this playlist", out.map { it to rows[it].song.id })
+            if (!done) gone = gone - out.toSet()
+            if (--removing == 0) data.reload()
+        }
     }
+    val list = rememberLazyListState()
+    val lit = rememberFoundRow(list, song, songs, 1)
 
     PoolBackground(tint = Pool.glass, strength = 0.12f) {
+      Box(Modifier.fillMaxSize()) {
         Column {
             TopBar(data.value?.name ?: "Family playlist") {
                 IconButton(onClick = {
                     scope.launch { runCatching { Family.delete(id) }.onSuccess { Toasts.show("Deleted"); Nav.back() }.onFailure { Toasts.show(it.message ?: "Couldn't delete it.") } }
                 }) { Icon(Icons.Rounded.Delete, "Delete playlist", tint = Pool.ink2) }
             }
-            LazyColumn(contentPadding = PaddingValues(bottom = 30.dp)) {
+            LazyColumn(state = list, contentPadding = PaddingValues(bottom = if (sel.on) 150.dp else 30.dp)) {
                 item {
                     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         CircleIcon(Icons.Rounded.Shuffle, description = "Shuffle") { PlayerConnection.play(songs, shuffle = true, context = data.value?.name) }
@@ -214,16 +233,17 @@ fun FamilyPlaylistScreen(id: String) {
                     }
                 }
                 itemsIndexed(shown) { i, r ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            SongRow(r.song, subtitle = r.by?.let { "Added by ${it.name}" } ?: r.song.artistLine, removeHere = { remove(r.song) }) { PlayerConnection.play(songs, i, context = data.value?.name) }
-                        }
-                        IconButton(onClick = { remove(r.song) }) { Icon(Icons.Rounded.Delete, "Remove", tint = Pool.ink3) }
-                    }
+                    SongRow(
+                        r.song, subtitle = r.by?.let { "Added by ${it.name}" } ?: r.song.artistLine, selecting = sel.on, selected = i in sel.picked,
+                        onLongPress = { sel.hold(i) }, removeHere = { remove(listOf(i)) }, lit = lit == i,
+                    ) { if (sel.on) sel.toggle(i) else PlayerConnection.play(songs, i, context = data.value?.name) }
                 }
                 if (data.value == null) item { StateBox(loading = data.loading, error = data.error, retry = data.reload) }
+                else if (rows.isEmpty()) item { StateBox(empty = "Nothing here yet. Add songs from any song's menu.") }
             }
         }
+        if (sel.on) Box(Modifier.align(Alignment.BottomCenter)) { SelectionBar(sel, songs, ::remove) }
+      }
     }
 }
 

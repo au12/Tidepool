@@ -49,11 +49,34 @@ export function registerLibraryRoutes(app: FastifyInstance, ctx: Ctx): void {
   /* every playlist with its songs: Show in playlist and Remove from playlist */
   app.get('/api/playlists/songs', async (req) => ctx.playlistSongs.all(requireUser(req).user));
 
+  // Tidepool 3.6.2's apps use this one.
   app.post('/api/playlists/remove-songs', async (req) => {
     const auth = requireUser(req);
     const id = z.string().min(1).max(200);
     const body = parse(z.object({ songIds: z.array(id).min(1).max(1000), playlistIds: z.array(id).min(1).max(200) }).strict(), req.body);
-    return ctx.playlistSongs.remove(auth.user, body.songIds, body.playlistIds);
+    return ctx.playlistSongs.change(auth.user, body.songIds, [], body.playlistIds);
+  });
+
+  /* tick and untick playlists for some songs */
+  app.post('/api/playlists/change', async (req) => {
+    const auth = requireUser(req);
+    const id = z.string().min(1).max(200);
+    const body = parse(z.object({ songIds: z.array(id).min(1).max(5000), add: z.array(id).max(200).default([]), remove: z.array(id).max(200).default([]) }).strict(), req.body);
+    return ctx.playlistSongs.change(auth.user, body.songIds, body.add, body.remove);
+  });
+
+  app.post('/api/playlists/undo', async (req) => {
+    const auth = requireUser(req);
+    const body = parse(z.object({ undo: z.string().min(1).max(100) }).strict(), req.body);
+    return ctx.playlistSongs.undo(auth.user, body.undo);
+  });
+
+  /* take songs out of the playlist on screen, by their place in it */
+  app.post<{ Params: { id: string } }>('/api/playlists/:id/remove', async (req) => {
+    const auth = requireUser(req);
+    const item = z.object({ index: z.number().int().min(0).max(100_000), songId: z.string().min(1).max(200) }).strict();
+    const body = parse(z.object({ items: z.array(item).min(1).max(5000) }).strict(), req.body);
+    return ctx.playlistSongs.removeAt(auth.user, req.params.id.slice(0, 200), body.items);
   });
 
   app.post<{ Params: { id: string } }>('/api/playlists/:id/dedupe', async (req) => {

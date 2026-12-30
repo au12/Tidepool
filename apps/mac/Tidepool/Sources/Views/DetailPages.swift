@@ -137,10 +137,17 @@ struct PlaylistDetailView: View {
     @Environment(Player.self) private var player
     @Environment(AppSession.self) private var session
     @State private var reload = 0
+    @State private var nav = Nav.shared
+    /// Songs taken out go at once; the server follows. By their place in the playlist as it was.
+    @State private var gone = Gone()
+    @State private var removing = 0
+    @State private var version = 0
+
+    private struct Gone { var from: [String] = []; var places = Set<Int>() }
 
     var body: some View {
-        Loader(load: { try await Library.playlist(id) }, version: SongPlaylists.shared.changes) { p in
-            let songs = p.entry ?? []
+        Loader(load: { try await Library.playlist(id) }, version: version) { p in
+            let songs = left(of: p).map { (p.entry ?? [])[$0] }
             let editable = p.editable(by: session.me?.username)
             let removable = SongPlaylists.shared.canRemove(from: p)
             let dupes = songs.count - Set(songs.map(\.id)).count
@@ -178,15 +185,35 @@ struct PlaylistDetailView: View {
                     }
                     .font(.callout).padding(.horizontal, 24).padding(.bottom, 10)
                 }
-                SongTable(songs: songs, context: "Playlist · \(p.name)", kind: .playlist, removeHere: removable ? { remove($0, from: p) } : nil)
+                SongTable(songs: songs, context: "Playlist · \(p.name)", kind: .playlist, removeHere: removable ? { remove($0, from: p) } : nil,
+                          find: nav.findSong.flatMap { $0.playlist == id ? $0.song : nil })
             }
             .navigationTitle(p.name)
         }
         .id(reload)
+        .onChange(of: SongPlaylists.shared.changes) { _, new in if removing == 0 { version = new } }
+    }
+
+    /// The places in the playlist of the songs still shown.
+    private func left(of p: Playlist) -> [Int] {
+        let all = p.entry ?? []
+        guard !gone.places.isEmpty, gone.from == all.map(\.id) else { return Array(all.indices) }
+        return all.indices.filter { !gone.places.contains($0) }
     }
 
     private func remove(_ rows: [Int], from p: Playlist) {
-        Task { Toast.show(await SongPlaylists.shared.remove(rows: rows, of: p.entry ?? [], from: p)) }
+        let all = p.entry ?? []
+        let now = left(of: p)
+        let out = rows.compactMap { now.indices.contains($0) ? now[$0] : nil }
+        let ids = all.map(\.id)
+        gone = Gone(from: ids, places: (gone.from == ids ? gone.places : []).union(out))
+        removing += 1
+        Task {
+            let done = await SongPlaylists.shared.removeAt(p.id, name: p.name, items: out.map { (index: $0, songID: ids[$0]) })
+            if !done { gone.places.subtract(out) }
+            removing -= 1
+            if removing == 0 { version = SongPlaylists.shared.changes }
+        }
     }
 
     private func removeDuplicates() async {

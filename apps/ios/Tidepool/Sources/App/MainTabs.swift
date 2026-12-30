@@ -25,9 +25,10 @@ struct MainTabs: View {
                 .tag(Tab.discover)
         }
         .modifier(BottomAccessory())
-        .task { SongPlaylists.shared.refreshIfStale() }
+        .task { await SongPlaylists.shared.restore(); SongPlaylists.shared.refreshIfStale() }
         .sheet(isPresented: $router.showPlayer) {
             NowPlayingView()
+                .overlay { ToastOverlay() }
                 .presentationDragIndicator(.hidden)
                 .presentationCornerRadius(32)
         }

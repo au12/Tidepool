@@ -1,6 +1,7 @@
 package app.tidepool.android.ui
 
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
@@ -26,13 +27,18 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -44,10 +50,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.activity.compose.BackHandler
 import app.tidepool.android.TidepoolApp
-import app.tidepool.android.BuildConfig
-import app.tidepool.android.ScreenshotMode
 import app.tidepool.android.core.SongPlaylists
-import app.tidepool.android.ui.components.PlaylistDialogs
+import app.tidepool.android.ui.components.PlaylistSheetHost
 import app.tidepool.android.core.Toasts
 import app.tidepool.android.playback.PlayerConnection
 import app.tidepool.android.ui.screens.AlbumGridScreen
@@ -111,13 +115,20 @@ fun TidepoolRoot() {
     }
 }
 
+/** The song a playlist's page opens at. */
+private val songArgument = navArgument("song") { type = NavType.StringType; nullable = true; defaultValue = null }
+
 @Composable
 private fun MainScaffold() {
     val nav = rememberNavController()
     Nav.controller = nav
     val snackbar = remember { SnackbarHostState() }
     val toast by Toasts.message.collectAsState()
-    LaunchedEffect(toast) { toast?.let { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(it.second) } }
+    LaunchedEffect(toast) { 
+        val t = toast ?: return@LaunchedEffect
+        val r = snackbar.showSnackbar(t.text, t.action?.label, duration = if (t.action != null) SnackbarDuration.Long else SnackbarDuration.Short)
+        if (r == SnackbarResult.ActionPerformed) t.action?.run?.invoke()
+     }
     val playerOpen by Nav.playerOpen.collectAsState()
     val hasQueue by PlayerConnection.hasQueue.collectAsState()
     val stack by nav.currentBackStack.collectAsState()
@@ -125,10 +136,10 @@ private fun MainScaffold() {
     // stays highlighted on its sub-pages (Library → Artists → an artist still lights Library).
     val section = stack.asReversed().firstNotNullOfOrNull { e -> tabs.firstOrNull { it.route == e.destination.route }?.route } ?: "home"
 
+    var barHeight by remember { mutableStateOf(0.dp) }
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = Pool.bg,
-            snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 Column {
                     AnimatedVisibility(hasQueue, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
@@ -163,6 +174,7 @@ private fun MainScaffold() {
                 }
             },
         ) { padding ->
+            barHeight = padding.calculateBottomPadding()
             NavHost(nav, startDestination = "home", modifier = Modifier.padding(bottom = padding.calculateBottomPadding())) {
                 composable("home") { HomeScreen() }
                 composable("search") { SearchScreen() }
@@ -178,7 +190,7 @@ private fun MainScaffold() {
                 composable("songs") { SongsScreen() }
                 composable("album/{id}") { AlbumScreen(it.arguments?.getString("id") ?: "") }
                 composable("artist/{id}") { ArtistScreen(it.arguments?.getString("id") ?: "") }
-                composable("playlist/{id}") { PlaylistScreen(it.arguments?.getString("id") ?: "") }
+                composable("playlist/{id}?song={song}", listOf(songArgument)) { PlaylistScreen(it.arguments?.getString("id") ?: "", it.arguments?.getString("song")) }
                 composable("albums/{type}/{title}", listOf(navArgument("type") { type = NavType.StringType }, navArgument("title") { type = NavType.StringType })) {
                     AlbumGridScreen(it.arguments?.getString("type") ?: "newest", it.arguments?.getString("title") ?: "Albums")
                 }
@@ -195,18 +207,14 @@ private fun MainScaffold() {
                 composable("discoverAlbum/{id}") { DiscoverAlbumScreen(it.arguments?.getString("id") ?: "") }
                 composable("requests") { RequestsScreen() }
                 composable("family") { FamilyScreen() }
-                composable("familyPlaylist/{id}") { FamilyPlaylistScreen(it.arguments?.getString("id") ?: "") }
+                composable("familyPlaylist/{id}?song={song}", listOf(songArgument)) { FamilyPlaylistScreen(it.arguments?.getString("id") ?: "", it.arguments?.getString("song")) }
                 composable("radio") { RadioScreen() }
                 composable("equalizer") { EqualizerScreen() }
             }
         }
 
         ReplaceQueueDialog()
-        LaunchedEffect(Unit) { SongPlaylists.refreshIfStale() }
-        if (BuildConfig.DEBUG) {
-            val shot by ScreenshotMode.song.collectAsState()
-            shot?.let { (song, step) -> PlaylistDialogs(song, step) { s -> ScreenshotMode.song.value = s?.let { song to it } } }
-        }
+        LaunchedEffect(Unit) { SongPlaylists.restore(); SongPlaylists.refreshIfStale() }
 
         // The phone's volume buttons while casting: the speaker's volume, at the top of the screen.
         CastVolumePill(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).zIndex(2f))
@@ -215,5 +223,11 @@ private fun MainScaffold() {
             BackHandler { Nav.playerOpen.value = false }
             NowPlayingScreen { Nav.playerOpen.value = false }
         }
+
+        // Messages go above everything, or they'd be hidden behind Now Playing.
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).then(if (playerOpen) Modifier.navigationBarsPadding() else Modifier.padding(bottom = barHeight))) {
+            Snackbar(it, containerColor = Pool.surface2, contentColor = Pool.ink, actionColor = Pool.glass)
+        }
+        PlaylistSheetHost()
     }
 }

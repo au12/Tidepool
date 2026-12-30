@@ -31,9 +31,9 @@ struct SelectionState {
 
 extension View {
     /// Shows the selection bar along the bottom while songs are picked.
-    func selectionBar(_ state: Binding<SelectionState>, all: [Song]) -> some View {
+    func selectionBar(_ state: Binding<SelectionState>, all: [Song], onRemove: (([Int]) -> Void)? = nil) -> some View {
         safeAreaInset(edge: .bottom) {
-            if state.wrappedValue.on { SelectionBar(state: state, all: all) }
+            if state.wrappedValue.on { SelectionBar(state: state, all: all, onRemove: onRemove) }
         }
         .animation(.snappy, value: state.wrappedValue.on)
     }
@@ -43,6 +43,8 @@ extension View {
 struct SelectionBar: View {
     @Binding var state: SelectionState
     let all: [Song]
+    /// In a playlist you can change: takes the picked rows out of it.
+    var onRemove: (([Int]) -> Void)?
     @Environment(Player.self) private var player
     @Environment(Favorites.self) private var favorites
     @Environment(Downloads.self) private var downloads
@@ -66,13 +68,10 @@ struct SelectionBar: View {
                 action("Play", "play.fill") { player.play(songs, force: true); state.end() }
                 action("Next", "text.line.first.and.arrowtriangle.forward") { player.playNext(songs); state.end() }
                 action("Queue", "text.line.last.and.arrowtriangle.forward") { player.append(songs, announce: true); state.end() }
-                Menu {
-                    Button { PlaylistActions.pick(songs); state.end() } label: { Label("Playlist…", systemImage: "music.note.list") }
-                    Section("Family playlist") { FamilyPickerItems(songs: songs) }
-                } label: {
-                    label("Add", "music.note.list")
+                action("Playlists", "music.note.list") { PlaylistActions.pick(songs); state.end() }
+                if let onRemove {
+                    action("Remove", "text.badge.minus") { let rows = state.picked.sorted(); state.end(); onRemove(rows) }
                 }
-                .frame(maxWidth: .infinity)
                 action("Favorite", "heart") {
                     for s in songs where !favorites.contains(s.id) { favorites.toggle(s.id, song: s) }
                     Toast.show(songs.count == 1 ? "Added to Favorites" : "Added \(songs.count) songs to Favorites")

@@ -24,6 +24,8 @@ export class UpstreamError extends AppError {
     public service: string,
     public upstreamStatus: number,
     message: string,
+    /** The service's own error code, when it gives one (Subsonic: 70 = not found). */
+    public upstreamCode?: number,
   ) {
     super(502, 'upstream_error', message);
   }
