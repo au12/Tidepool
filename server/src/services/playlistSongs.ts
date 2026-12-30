@@ -344,8 +344,11 @@ export class PlaylistSongs {
           const ids = (o.pl.entry ?? []).map((e) => e.id);
           const end = ids.length;
           for (const s of t.songs) ids.splice(Math.min(s.index, ids.length), 0, s.id);
-          // Back at the end: just add them. Otherwise write the list again in the right order.
-          if (t.songs.every((s) => s.index >= end)) await this.ctx.navidrome.appendToPlaylist(o.creds, t.playlistId, t.songs.map((s) => s.id));
+          // Back at the end: just add them. Otherwise write the list again in the right order, unless
+          // Navidrome is hiding songs in it (a missing file, a library this person can't see): those
+          // would be lost, so then they go at the end.
+          const total = (await this.ctx.navidrome.playlists(o.creds)).find((p) => p.id === t.playlistId)?.songCount ?? 0;
+          if (total > end || t.songs.every((s) => s.index >= end)) await this.ctx.navidrome.appendToPlaylist(o.creds, t.playlistId, t.songs.map((s) => s.id));
           else await this.ctx.navidrome.savePlaylist(o.creds, { playlistId: t.playlistId, name: o.pl.name, songIds: ids });
           if (t.family) this.ctx.household.restoreAdded(t.playlistId, t.added);
           else this.ctx.mirrors.songsAdded(t.playlistId, this.withCopies(t.songs.map((s) => s.id)));

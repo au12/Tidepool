@@ -10,7 +10,7 @@ import { PlaylistSongs } from '../src/services/playlistSongs.js';
 import type { Ctx } from '../src/context.js';
 import type { UserRow } from '../src/security/sessions.js';
 
-type Lists = Record<string, { owner: string; entry: string[]; smart?: boolean; down?: boolean }>;
+type Lists = Record<string, { owner: string; entry: string[]; smart?: boolean; down?: boolean; hidden?: number }>;
 
 /** A small Navidrome that keeps its playlists. `twins`: groups of ids that are the same song. */
 function fakeCtx(lists: Lists, twins: string[][] = []) {
@@ -21,7 +21,7 @@ function fakeCtx(lists: Lists, twins: string[][] = []) {
   const smart = { readonly: true, validUntil: 'x' };
   const navidrome = {
     playlists: async () =>
-      Object.entries(lists).map(([id, p]) => ({ id, name: `List ${id}`, owner: p.owner, songCount: p.entry.length, changed: `c${version}`, ...(p.smart ? smart : {}) })),
+      Object.entries(lists).map(([id, p]) => ({ id, name: `List ${id}`, owner: p.owner, songCount: p.entry.length + (p.hidden ?? 0), changed: `c${version}`, ...(p.smart ? smart : {}) })),
     playlist: async (_c: unknown, id: string) => {
       const p = lists[id];
       if (p?.down) throw new UpstreamError('navidrome', 502, 'Navidrome did not answer.');
@@ -207,6 +207,15 @@ describe('show in and remove from playlists', () => {
     expect([f.lists.a!.entry, f.lists.f!.entry]).toEqual([['s1', 's2', 's3', 's1'], ['s2', 's1']]);
     expect(f.family.at(-1)).toEqual({ id: 'f', songIds: ['back:s1'] });
     await expect(ps.undo(user, r.undo!)).rejects.toThrow('too late');
+  });
+
+  it('never rewrites a playlist that has songs Navidrome is hiding', async () => {
+    const f = fakeCtx({ a: { owner: 'adam', entry: ['s1', 's2', 's3'], hidden: 1 } });
+    const ps = new PlaylistSongs(f.ctx);
+    const r = await ps.change(user, ['s1'], [], ['a']);
+    await ps.undo(user, r.undo!);
+    expect(f.calls.map((c) => c.method)).toEqual(['updatePlaylist', 'append']);
+    expect(f.lists.a!.entry).toEqual(['s2', 's3', 's1']);
   });
 
   it('takes out the copy that was picked, even when the playlist moved on', async () => {
