@@ -38,13 +38,13 @@ It's built for the people in your house who just want to find music, not manage 
 - A full Navidrome player: browse albums (sort by newest, most played, rating, year and more), artists, songs, genres, favorites and playlists, filtered to one library or all you can see.
 - A real queue: play next, add to queue, drag to reorder, shuffle, repeat, and it picks up where you left off on any device (saved to Navidrome).
 - Synced lyrics you can tap to jump, a sleep timer, star ratings, favorites, artist radio, artist bios and similar artists.
-- Make, edit and delete playlists, and reorder them by dragging. Show in playlist, in every song's menu, lists the playlists it's on, and Remove from playlist takes it off one or several. Plays count in Navidrome and on Last.fm or ListenBrainz if Navidrome sends them on.
+- Make, edit and delete playlists, and reorder them by dragging. Every song's menu says which playlists it's on and opens one sheet to add it, take it off (with Undo) or jump to it in a playlist. Plays count in Navidrome and on Last.fm or ListenBrainz if Navidrome sends them on.
 - Smart playlists that fill themselves from rules (genre, year, plays, ratings, last played, other playlists...), with any/all groups, sorting, limits and a live preview. [More](docs/smart-playlists.md)
 - Play on your speakers, receivers (Denon and other UPnP/DLNA gear), Chromecasts and AirPlay, from the web and the apps. [More](docs/casting.md)
 - **Tidepool Connect**: see what your other devices are playing, control them, and move the music between your phone, the web and the Mac in one tap.
 - Song, album and artist mixes, and **Autoplay**: when the queue runs out, similar songs keep it going (marked ∞ in Up next).
 - Tap any of a song's artists, artist pages grouped into albums, EPs, singles, live, compilations and appears-on, and press and hold a song to pick several at once to queue, add to a playlist or download.
-- Word-by-word lyrics where Navidrome has them, quality details for every song (format, bit depth, sample rate, bitrate, what you're actually streaming), save the queue as a playlist, and a warning before a tap replaces a queue you built.
+- Word-by-word lyrics where Navidrome has them, quality details for every song (format, bit depth, sample rate, bitrate, what you're actually streaming), put the whole queue on a playlist, and a warning before a tap replaces a queue you built.
 - Long tracks (audiobooks, DJ sets, anything over 10 minutes) resume where you stopped, on any device.
 - **Internet radio**: find stations by name or genre and play them next to your music.
 - **Family**: shared family playlists that show who added each song, **Blend** (a mix of your favorites and someone else's), and an opt-in "playing now" for the household.
@@ -159,7 +159,7 @@ Native apps for iPhone and Android live in `apps/ios` (SwiftUI) and `apps/androi
 - Laid out like Tidepool in a phone browser: the same Home, Search (with Paste link), Library and Discover pages, and press and hold a song to pick several. [More](docs/phone-apps.md)
 - The web's four themes (or match the phone), shared with the web so one choice applies everywhere.
 - Discover is the web's Today page, with Dive in for the swipe deck: each song plays as its card comes up.
-- Flip any album between the songs you have and the full album on Tidal; see which playlists already have a song before you add it; check a playlist for duplicates; edit, reorder and delete playlists; genres, star ratings and a Home you can rearrange.
+- Flip any album between the songs you have and the full album on Tidal; add songs to playlists, take them off and jump to them from one sheet; check a playlist for duplicates; edit, reorder and delete playlists; genres, star ratings and a Home you can rearrange.
 - Android Auto with Home, Library, Playlists and Discover, Shuffle on every artist, album and playlist, and Favorite, Shuffle and Add to car playlist on Now Playing; plus a home-screen widget. [More](docs/phone-apps.md)
 - Tidepool Connect, Autoplay and mixes, family playlists and Blend, internet radio, and long tracks that resume.
 - An equalizer with a 10-band custom curve or a correction profile for your headphones from AutoEq (thousands of models).

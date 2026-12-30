@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **One Playlists sheet for everything**, on the web, iPhone, Android and Mac. Add to a playlist, Show in playlist and Remove from playlist in a song's menu now open the same list: the playlists the song is on at the top, the ones it could go on below, the ones you used last first. Tap the check to add or remove the song right away; tap a playlist's name to open it. The menu itself already says where the song is.
+- **Playlists open at the song.** Going to a playlist from there scrolls to the song and lights it up, instead of leaving you at the top.
+- **Undo** after taking songs off a playlist puts them back exactly where they were.
+- Family playlists are in the same list as your own, and New playlist asks whether it's for the family. The separate Add to family playlist is gone.
+- Several songs at once: hold a song to pick more, then **Playlists** opens the same sheet for all of them, and inside a playlist **Remove** takes them all out. The whole queue can go on a playlist the same way.
+- The phone and Mac apps remember which playlists your songs are on, so menus are right as soon as the app opens and without a signal.
+
+### Fixed
+- A song counts as on a playlist when another copy of it is, from a best-of or a single for example. Before, it said "isn't on any playlist yet".
+- A playlist Navidrome didn't answer for was taken as empty, so songs seemed to be missing from it and removing one could say it worked when it hadn't. Now it's an error you can see and try again.
+- iPhone and Android: messages such as "Removed from Road trip" were hidden behind Now Playing.
+- Android: opening a playlist, album or artist from another one of the same kind now keeps the first, so Back returns to it.
+
 ## v3.6.2 — 2026-12-25
 
 ### Added
