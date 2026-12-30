@@ -79,7 +79,7 @@ struct NowPlayingView: View {
             }
             Spacer()
             if let song {
-                Menu { SongMenuItems(song: song) } label: {
+                PlayingSongMenu(song: song) {
                     Image(systemName: "ellipsis").font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.ink.opacity(0.9))
                         .frame(width: 44, height: 44)
                 }

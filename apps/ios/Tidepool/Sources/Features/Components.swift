@@ -140,6 +140,25 @@ struct SongMenu<Label: View>: View {
     }
 }
 
+/// The menu of the song that's playing. While it's open it stays about the song it was opened for,
+/// even when the next one starts.
+struct PlayingSongMenu<Label: View>: View {
+    let song: Song
+    @ViewBuilder var label: () -> Label
+    @State private var held: Song?
+
+    var body: some View {
+        SongMenu(song: held ?? song, label: label)
+            .task(id: song.id) {
+                while UIApplication.shared.menuIsOpen {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    if Task.isCancelled { return }
+                }
+                held = song
+            }
+    }
+}
+
 struct SongMenuItems: View {
     let song: Song
     var removeHere: (() -> Void)?
@@ -205,7 +224,7 @@ enum PlaylistActions {
         Task {
             // Picked from a menu: until the menu has closed it's the top of the screen, and what's put on it goes with it.
             for _ in 0..<40 {
-                if let top = UIApplication.shared.topViewController, !top.isBeingDismissed, !String(describing: type(of: top)).contains("ContextMenu") { break }
+                if let top = UIApplication.shared.topViewController, !top.isBeingDismissed, !UIApplication.shared.menuIsOpen { break }
                 try? await Task.sleep(for: .milliseconds(50))
             }
             UIApplication.shared.topViewController?.present(vc, animated: true)
@@ -234,6 +253,9 @@ enum PlaylistActions {
 }
 
 extension UIApplication {
+    /// Whether a menu is showing: it's then the top of the screen.
+    var menuIsOpen: Bool { topViewController.map { String(describing: type(of: $0)).contains("ContextMenu") } ?? false }
+
     var topViewController: UIViewController? {
         let scene = connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive } ?? connectedScenes.compactMap { $0 as? UIWindowScene }.first
         var vc = scene?.keyWindow?.rootViewController

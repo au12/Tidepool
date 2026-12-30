@@ -179,11 +179,13 @@ fun SongRow(
 }
 
 @Composable
-fun SongMenu(song: Song, expanded: Boolean, removeHere: (() -> Unit)? = null, onDismiss: () -> Unit) {
+fun SongMenu(current: Song, expanded: Boolean, removeHere: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val app = TidepoolApp.instance
     val favs by app.favorites.ids.collectAsState()
     val records by app.downloads.records.collectAsState()
     var rate by remember { mutableStateOf(false) }
+    // In Now Playing the song can change while this is open: it stays about the one it was opened for.
+    val song = remember(expanded || rate) { current }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = Pool.surface2) {
         MenuItem("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { PlayerConnection.playNext(listOf(song)); onDismiss() }
         MenuItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { PlayerConnection.append(listOf(song), announce = true); onDismiss() }

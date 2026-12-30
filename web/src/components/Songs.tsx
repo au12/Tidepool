@@ -57,11 +57,17 @@ export function Stars({ value, onChange, size = 'md' }: { value: number; onChang
 }
 
 /** Everything you can do with a library song. Tidal-only songs get the discovery menu instead. */
-export function SongMenu({ track, open, onClose, extra = [], removeHere }: { track: Track; open: boolean; onClose: () => void; extra?: SongMenuExtra[]; removeHere?: () => void }) {
+export function SongMenu({ track: current, open, onClose, extra = [], removeHere }: { track: Track; open: boolean; onClose: () => void; extra?: SongMenuExtra[]; removeHere?: () => void }) {
   const navigate = useNavigate();
   const star = useStar();
   const rate = useRate();
   const [playlists, setPlaylists] = useState(false);
+  // In the player the song can change while this is open: it stays about the one it was opened for.
+  const held = useRef(current);
+  const wasOpen = useRef(false);
+  if (!open || !wasOpen.current || held.current.id === current.id) held.current = current;
+  wasOpen.current = open;
+  const track = held.current;
   const [rating, setRating] = useState(track.nd?.rating ?? 0);
   const [starred, setStarred] = useState(!!track.nd?.starred);
   useEffect(() => {

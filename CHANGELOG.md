@@ -14,6 +14,7 @@
 - A song counts as on a playlist when another copy of it is, from a best-of or a single for example. Before, it said "isn't on any playlist yet".
 - A playlist Navidrome didn't answer for was taken as empty, so songs seemed to be missing from it and removing one could say it worked when it hadn't. Now it's an error you can see and try again.
 - iPhone and Android: messages such as "Removed from Road trip" were hidden behind Now Playing.
+- Web, iPhone and Android: a menu or the Playlists list opened from the player stays about the song you opened it for when the next song starts, so a tap can't add the wrong one.
 - Android: opening a playlist, album or artist from another one of the same kind now keeps the first, so Back returns to it.
 
 ## v3.6.2 — 2026-12-25

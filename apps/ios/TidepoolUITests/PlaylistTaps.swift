@@ -5,9 +5,24 @@ import XCTest
 final class PlaylistTaps: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    /// The first launch after installing is very slow on a simulator that just started, and loses taps.
+    override class func setUp() {
+        super.setUp()
+        let app = XCUIApplication()
+        app.launchEnvironment = environment("songs")
+        app.launch()
+        _ = app.staticTexts["Songs"].waitForExistence(timeout: 60)
+        sleep(20)
+        app.terminate()
+    }
+
+    private class func environment(_ route: String) -> [String: String] {
+        ["TP_SERVER": "http://localhost:8433", "TP_TOKEN": ProcessInfo.processInfo.environment["TP_TOKEN"] ?? "", "TP_ROUTE": route]
+    }
+
     private func launch(_ route: String) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment = ["TP_SERVER": "http://localhost:8433", "TP_TOKEN": ProcessInfo.processInfo.environment["TP_TOKEN"] ?? "", "TP_ROUTE": route]
+        app.launchEnvironment = PlaylistTaps.environment(route)
         app.launch()
         return app
     }
