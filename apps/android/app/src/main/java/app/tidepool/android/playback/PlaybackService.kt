@@ -9,6 +9,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -240,10 +241,7 @@ class PlaybackService : MediaLibraryService() {
                     shuffleOnLoad = false
                     session.player.shuffleModeEnabled = true
                 }
-                if (newQueue && !timeline.isEmpty) {
-                    newQueue = false
-                    reshuffle()
-                }
+                if (isNewQueue()) reshuffle()
                 planAhead()
                 maybeAutoplay()
             }
@@ -255,9 +253,18 @@ class PlaybackService : MediaLibraryService() {
 
     // MARK: Shuffle
 
-    /** Set when another list was put in the player, so its shuffled order gets made anew. */
-    private var newQueue = false
+    private var queueIds: Set<Any> = emptySet()
     private var classicOrder = false
+
+    /** Another list was put in the player: none of its entries were there before (each entry has its own id). */
+    private fun isNewQueue(): Boolean {
+        val window = Timeline.Window()
+        val tl = player.currentTimeline
+        val ids = (0 until tl.windowCount).mapTo(HashSet()) { tl.getWindow(it, window).uid }
+        val new = ids.isNotEmpty() && ids.none { it in queueIds }
+        queueIds = ids
+        return new
+    }
 
     /** Gives ExoPlayer the iPod's order when shuffle goes on, or its own when the setting is Modern. */
     private fun reshuffle() {
@@ -860,7 +867,6 @@ class PlaybackService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaItemsWithStartPosition> = scope.future {
-            newQueue = true
             // "Hey Google, play … on Tidepool": the request carries the spoken words.
             if (mediaItems.size == 1 && mediaItems[0].requestMetadata.searchQuery != null) {
                 MediaItemsWithStartPosition(fromSearch(mediaItems[0]), 0, C.TIME_UNSET)
