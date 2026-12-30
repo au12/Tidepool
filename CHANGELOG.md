@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.7.0 — 2026-12-30
 
 ### Added
 - **Classic shuffle**, now the default on the web, iPhone, Mac and Android: songs are mixed exactly the way the original iPod did it, from its own firmware's method. To go back to the shuffle Tidepool had before, pick **Modern** under Settings → Playback → Shuffle. The choice follows you to all your devices.
