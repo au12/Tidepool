@@ -27,6 +27,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -224,7 +225,9 @@ private fun MainScaffold() {
         }
 
         // Messages go above everything, or they'd be hidden behind Now Playing.
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).then(if (playerOpen) Modifier.navigationBarsPadding() else Modifier.padding(bottom = barHeight)))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).then(if (playerOpen) Modifier.navigationBarsPadding() else Modifier.padding(bottom = barHeight))) {
+            Snackbar(it, containerColor = Pool.surface2, contentColor = Pool.ink, actionColor = Pool.glass)
+        }
         PlaylistSheetHost()
     }
 }
