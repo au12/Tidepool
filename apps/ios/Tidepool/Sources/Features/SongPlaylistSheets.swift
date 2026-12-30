@@ -10,6 +10,7 @@ struct SongPlaylistItems: View {
     @State private var store = SongPlaylists.shared
 
     var body: some View {
+        let _ = trace("menu items body \(song.title)")
         let open = { PlaylistActions.pick([song]) }
         Button(action: open) { Label("Add to a Playlist", systemImage: "text.badge.plus") }
         Button(action: open) {
@@ -17,7 +18,8 @@ struct SongPlaylistItems: View {
             if let hint = store.hint(for: song.id) { Text(hint) }
             Image(systemName: "music.note.list")
         }
-        .onAppear { store.refreshIfStale(after: 60) }
+        .onAppear { trace("menu items appear \(song.title)"); store.refreshIfStale(after: 60) }
+        .onDisappear { trace("menu items disappear \(song.title)") }
         if let removeHere {
             Button(role: .destructive, action: removeHere) { Label("Remove from This Playlist", systemImage: "text.badge.minus") }
         } else if !store.containing([song.id], removable: true).isEmpty {

@@ -149,6 +149,7 @@ struct SongsView: View {
                 if all.count <= 1000 || all.count % 2500 < 500 { songs = sorted(all) }
                 if page.count < 500 { break }
             }
+            trace("songs set")
             songs = sorted(all)
             cache.songs = songs
             cache.done = true

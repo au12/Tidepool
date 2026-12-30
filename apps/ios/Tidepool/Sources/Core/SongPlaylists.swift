@@ -1,6 +1,12 @@
 import Foundation
 import Observation
 
+func trace(_ s: String) {
+    let line = "\(Date().timeIntervalSince1970) app: \(s)\n"
+    let url = URL(fileURLWithPath: "/tmp/uishots/trace.txt")
+    if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+}
+
 /// A playlist you can see and the songs in it.
 struct SongPlaylist: Codable, Identifiable, Hashable, Sendable {
     enum Kind: String, Codable, Sendable { case own, family, smart, shared }
@@ -78,6 +84,7 @@ final class SongPlaylists {
         let all = try await AppSession.shared.api.send([SongPlaylist].self, "/api/playlists/songs")
         // A newer load is on its way (a change was made meanwhile): this answer may be from before it.
         guard mine == latest else { return }
+        trace("lists set")
         lists = all
         loadedAt = Date()
         keep(all)
@@ -187,6 +194,7 @@ final class SongPlaylists {
         guard lists == nil, AppSession.shared.isSignedIn else { return }
         let file = file
         let kept = await Task.detached { (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([SongPlaylist].self, from: $0) } }.value
+        trace("restored \(kept?.count ?? -1)")
         if lists == nil { lists = kept }
     }
 }
