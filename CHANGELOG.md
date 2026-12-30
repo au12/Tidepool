@@ -7,7 +7,7 @@
 
 ### Changed
 - With classic shuffle, **Shuffle all** mixes your whole library and plays from the top, instead of asking Navidrome for some random songs.
-- On Android, turning shuffle on puts every other song in the queue after the one playing. Before, some could land behind it and be skipped.
+- On Android, turning on classic shuffle puts every other song in the queue after the one playing. Before, some could land behind it and be missed.
 
 ## v3.6.2 — 2026-12-25
 

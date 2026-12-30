@@ -338,6 +338,10 @@ describe('library scope per person', () => {
       expect(lib.findSong(t('Unknown Song'))).toBe('s3');
     });
     lib.withUser('allison', () => expect(lib.findSong(t('Her Song'))).toBe('s2'));
+    // What Shuffle all draws from, by title
+    expect(lib.withUser('adam', () => lib.songIds())).toEqual(['s1', 's3']);
+    expect(lib.withUser('allison', () => lib.songIds())).toEqual(['s2', 's1', 's3']);
+    expect(lib.withUser('allison', () => lib.songIds(2))).toEqual(['s2', 's3']);
     // Not known yet which libraries they see: everything
     lib.withUser('old', () => expect(lib.findSong(t('Her Song'))).toBe('s2'));
     expect(lib.withUser('adam', () => lib.artistStatus({ id: '1', name: 'Artist' } as never)).have).toBe(2);
