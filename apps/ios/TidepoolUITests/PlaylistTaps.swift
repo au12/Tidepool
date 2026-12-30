@@ -21,8 +21,8 @@ final class PlaylistTaps: XCTestCase {
     }
 
     /// Opens the … menu at this height on the screen and picks an item.
-    private func pick(_ app: XCUIApplication, _ item: String, y: CGFloat, shot name: String) {
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.925, dy: y)).tap()
+    private func pick(_ app: XCUIApplication, _ item: String, x: CGFloat = 0.925, y: CGFloat, shot name: String) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
         let b = button(app, item)
         XCTAssertTrue(b.waitForExistence(timeout: 8), "\(item) is in the menu")
         shot(name)
@@ -32,7 +32,7 @@ final class PlaylistTaps: XCTestCase {
     func testFromAList() {
         let app = launch("songs")
         sleep(7)
-        pick(app, "Show in Playlist", y: 0.45, shot: "1-menu")
+        pick(app, "Show in Playlist", x: 0.866, y: 0.416, shot: "1-menu")
         XCTAssertTrue(app.navigationBars["Playlists"].waitForExistence(timeout: 5), "The sheet opens from the menu")
         sleep(1)
         shot("2-sheet")
@@ -50,15 +50,17 @@ final class PlaylistTaps: XCTestCase {
         shot("3-added")
         // Open it: the page shows the song.
         button(app, "Open \(name)").tap()
-        XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 8), "The playlist opens")
-        sleep(1)
+        // The page is scrolled to the song (the third one in Songs).
+        sleep(2)
         shot("4-opened")
+        XCTAssertFalse(app.navigationBars["Playlists"].exists, "The sheet is gone and the playlist is open")
+        XCTAssertTrue(button(app, "Afterglow of Lanterns").exists || app.staticTexts["Afterglow of Lanterns"].exists)
     }
 
     func testNewPlaylist() {
         let app = launch("songs")
         sleep(7)
-        pick(app, "Add to a Playlist", y: 0.45, shot: "5-menu")
+        pick(app, "Add to a Playlist", x: 0.866, y: 0.416, shot: "5-menu")
         let new = app.buttons["New Playlist"]
         XCTAssertTrue(new.waitForExistence(timeout: 5))
         new.tap()
@@ -89,7 +91,7 @@ final class PlaylistTaps: XCTestCase {
     func testFromNowPlaying() {
         let app = launch("player")
         sleep(12)
-        pick(app, "Show in Playlist", y: 0.09, shot: "11-player-menu")
+        pick(app, "Show in Playlist", x: 0.886, y: 0.117, shot: "11-player-menu")
         XCTAssertTrue(app.navigationBars["Playlists"].waitForExistence(timeout: 5), "The sheet opens over Now Playing")
         sleep(1)
         shot("12-player-sheet")

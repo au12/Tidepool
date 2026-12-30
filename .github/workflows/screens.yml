@@ -22,6 +22,10 @@ on:
         description: Branch to put the screenshots on (each run replaces it)
         required: false
         default: app-screens
+      runner:
+        description: Machine for the iPhone and Mac apps (macos-26-intel when no Apple silicon one is free)
+        required: false
+        default: macos-26
 
 permissions:
   contents: write
@@ -34,7 +38,7 @@ jobs:
   ios:
     name: iPhone screenshots
     if: contains(inputs.platforms || 'ios android mac', 'ios')
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
@@ -138,7 +142,7 @@ jobs:
   mac:
     name: Mac screenshots
     if: contains(inputs.platforms || 'ios android mac', 'mac')
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
