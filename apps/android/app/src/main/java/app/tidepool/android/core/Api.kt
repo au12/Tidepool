@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
 
 sealed class ApiException(message: String) : Exception(message) {
     class Unauthorized(message: String) : ApiException(message)
-    class Server(message: String) : ApiException(message)
+    class Server(message: String, val code: Int = 0) : ApiException(message)
     class Offline : ApiException("You're offline. Downloaded music still plays.")
 }
 
@@ -98,7 +98,7 @@ class Api(val base: String, val token: String?) {
             val msg = runCatching { json.decodeFromString(ErrorBody.serializer(), text).message }.getOrNull()
             if (it.code >= 500 || it.code == 429) Diagnostics.note("request", "${req.method} ${req.url.encodedPath} → ${it.code}", mapOf("message" to (msg ?: "")))
             if (it.code == 401) throw ApiException.Unauthorized(msg ?: "Please sign in again.")
-            throw ApiException.Server(msg ?: "The server returned an error (${it.code}).")
+            throw ApiException.Server(msg ?: "The server returned an error (${it.code}).", it.code)
         }
     }
 

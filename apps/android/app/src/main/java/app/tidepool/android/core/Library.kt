@@ -177,7 +177,11 @@ class Scrobbler(private val app: TidepoolApp) {
 
 /** Simple app-wide snackbar messages. */
 object Toasts {
-    private val _message = MutableStateFlow<Pair<Long, String>?>(null)
-    val message: StateFlow<Pair<Long, String>?> = _message.asStateFlow()
-    fun show(text: String) { _message.value = System.nanoTime() to text }
+    private val _message = MutableStateFlow<Toast?>(null)
+    val message: StateFlow<Toast?> = _message.asStateFlow()
+    fun show(text: String, action: ToastAction? = null) { _message.value = Toast(System.nanoTime(), text, action) }
 }
+
+/** A short message, sometimes with one thing to tap (Undo). */
+class Toast(val at: Long, val text: String, val action: ToastAction? = null)
+class ToastAction(val label: String, val run: () -> Unit)

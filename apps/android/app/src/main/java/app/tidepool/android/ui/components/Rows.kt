@@ -32,9 +32,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import app.tidepool.android.core.createPlaylist
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -67,8 +65,6 @@ import app.tidepool.android.core.Album
 import app.tidepool.android.core.Artist
 import app.tidepool.android.core.Favorites
 import app.tidepool.android.core.Playlist
-import app.tidepool.android.core.PlaylistMembership
-import app.tidepool.android.core.Playlists
 import app.tidepool.android.core.Song
 import app.tidepool.android.core.Toasts
 import app.tidepool.android.playback.PlayerConnection
@@ -88,6 +84,8 @@ fun SongRow(
     onLongPress: (() -> Unit)? = null,
     /** In a playlist you can change: takes this song out of it (Remove from this playlist). */
     removeHere: (() -> Unit)? = null,
+    /** The song this page was opened to show: marked for a moment. */
+    lit: Boolean = false,
     onClick: () -> Unit,
 ) {
     val current by PlayerConnection.current.collectAsState()
@@ -99,6 +97,7 @@ fun SongRow(
     val scope = rememberCoroutineScope()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val canSwipe = !selecting && !song.isRadio
+    val glow by androidx.compose.animation.core.animateFloatAsState(if (lit) 0.3f else 0f, androidx.compose.animation.core.tween(600), label = "lit")
     Box(Modifier.fillMaxWidth()) {
     if (swipe.value != 0f) {
         val right = swipe.value > 0
@@ -117,6 +116,7 @@ fun SongRow(
             .fillMaxWidth()
             .offset { androidx.compose.ui.unit.IntOffset(swipe.value.toInt(), 0) }
             .background(if (swipe.value != 0f) Pool.bg else Color.Transparent)
+            .background(Pool.glass.copy(alpha = glow))
             .pointerInput(canSwipe, song.id) {
                 if (!canSwipe) return@pointerInput
                 detectHorizontalDragGestures(
@@ -183,8 +183,6 @@ fun SongMenu(song: Song, expanded: Boolean, removeHere: (() -> Unit)? = null, on
     val app = TidepoolApp.instance
     val favs by app.favorites.ids.collectAsState()
     val records by app.downloads.records.collectAsState()
-    var playlistStep by remember { mutableStateOf<PlaylistStep?>(null) }
-    var pickFamily by remember { mutableStateOf(false) }
     var rate by remember { mutableStateOf(false) }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = Pool.surface2) {
         MenuItem("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { PlayerConnection.playNext(listOf(song)); onDismiss() }
@@ -198,10 +196,9 @@ fun SongMenu(song: Song, expanded: Boolean, removeHere: (() -> Unit)? = null, on
             }
             if (records[song.id] != null) MenuItem("Remove download", Icons.Rounded.Delete) { app.downloads.remove(listOf(song.id)); onDismiss() }
             else MenuItem("Download", Icons.Rounded.Download) { app.downloads.download(listOf(song)); onDismiss() }
-            PlaylistMenuItems(song, removeHere) { playlistStep = it; onDismiss() }
+            PlaylistMenuItems(song, removeHere, onDismiss)
             val stars = Ratings.rating(song)
             MenuItem(if (stars > 0) "Rating: " + "★".repeat(stars) else "Rate", Icons.Rounded.Star) { rate = true; onDismiss() }
-            MenuItem("Add to family playlist", Icons.Rounded.Groups) { pickFamily = true; onDismiss() }
             HorizontalDivider(color = Pool.line)
             song.albumId?.let { id -> MenuItem("Go to album", Icons.Rounded.Album) { Nav.go("album/$id"); onDismiss() } }
             // Every credited artist gets its own entry.
@@ -212,8 +209,6 @@ fun SongMenu(song: Song, expanded: Boolean, removeHere: (() -> Unit)? = null, on
             }
         }
     }
-    playlistStep?.let { PlaylistDialogs(song, it, onStep = { s -> playlistStep = s }) }
-    if (pickFamily) FamilyPicker(listOf(song)) { pickFamily = false }
     if (rate) RatingDialog(song) { rate = false }
 }
 
@@ -253,98 +248,16 @@ fun RatingDialog(song: Song, onDone: () -> Unit) {
 }
 
 @Composable
-fun MenuItem(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    DropdownMenuItem(text = { Text(text, color = Pool.ink) }, leadingIcon = { Icon(icon, null, tint = Pool.ink2) }, onClick = onClick)
-}
-
-/**
- * "Add to playlist": your playlists, with the ones that already have these songs marked and
- * greyed out, so nothing goes in twice. Also makes a new playlist.
- */
-@Composable
-fun PlaylistPicker(songs: List<Song>, onDone: () -> Unit) {
-    val app = TidepoolApp.instance
-    val ids = remember(songs) { songs.filterNot { it.isPreview || it.isRadio }.map { it.id }.distinct() }
-    var lists by remember { mutableStateOf<List<PlaylistMembership>?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    var newName by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-    androidx.compose.runtime.LaunchedEffect(ids) {
-        runCatching { Playlists.membership(ids) }
-            .onSuccess { lists = it }
-            .onFailure {
-                // Offline or an older server: fall back to the plain list.
-                failed = true
-                lists = runCatching { app.library.playlists() }.getOrDefault(emptyList())
-                    .filter { it.editableBy(app.prefs.me.value?.username) }
-                    .map { PlaylistMembership(it.id, it.name, it.songCount ?: 0, it.coverArt) }
-            }
-    }
-    val inSome = lists.orEmpty().filter { it.contains.isNotEmpty() }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDone,
-        containerColor = Pool.surface,
-        title = { Text("Add to playlist") },
+fun MenuItem(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, hint: String? = null, tint: Color? = null, onClick: () -> Unit) {
+    DropdownMenuItem(
         text = {
             Column {
-                androidx.compose.material3.OutlinedTextField(newName, { newName = it }, label = { Text("New playlist") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if (ids.size == 1 && inSome.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    Text("Already in ${inSome.joinToString(", ") { it.name }}.", color = Pool.ink2, fontSize = 13.sp)
-                }
-                Spacer(Modifier.height(8.dp))
-                if (lists == null) Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Pool.glass) }
-                androidx.compose.foundation.lazy.LazyColumn(Modifier.height(300.dp)) {
-                    val all = lists.orEmpty()
-                    items(all.size) { i ->
-                        val p = all[i]
-                        val full = p.contains.size >= ids.size && ids.isNotEmpty()
-                        val some = p.contains.isNotEmpty() && !full
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .clickable(enabled = !full) {
-                                    scope.launch { Toasts.show(Playlists.add(songs, p.id, p.name, if (failed) null else p.contains)) }
-                                    onDone()
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Artwork(navArt(p.coverArt), 44.dp, shape = RoundedCornerShape(8.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(p.name, color = if (full) Pool.ink3 else Pool.ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    when {
-                                        full -> if (ids.size == 1) "Already in this playlist" else "All already in this playlist"
-                                        some -> "${p.contains.size} of ${ids.size} already here"
-                                        else -> "${p.songCount} songs"
-                                    },
-                                    color = Pool.ink3, fontSize = 12.sp, maxLines = 1,
-                                )
-                            }
-                            if (full) Icon(Icons.Rounded.CheckCircle, "Already added", tint = Pool.glass, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                }
+                Text(text, color = tint ?: Pool.ink)
+                hint?.let { Text(it, color = Pool.ink3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         },
-        confirmButton = {
-            androidx.compose.material3.TextButton(enabled = newName.isNotBlank(), onClick = {
-                val name = newName.trim()
-                scope.launch {
-                    runCatching { app.library.createPlaylist(name, songs.distinctBy { it.id }) }
-                        .onSuccess { Toasts.show("Created $name") }
-                        .onFailure { Toasts.show("Couldn't create the playlist.") }
-                }
-                onDone()
-            }) { Text("Create") }
-        },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDone) { Text("Cancel") } },
+        leadingIcon = { Icon(icon, null, tint = tint ?: Pool.ink2) }, onClick = onClick,
     )
-}
-
-suspend fun addToPlaylist(songs: List<Song>, id: String, name: String) {
-    Toasts.show(Playlists.add(songs, id, name))
 }
 
 @Composable

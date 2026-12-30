@@ -91,7 +91,7 @@ import app.tidepool.android.core.Favorites
 import app.tidepool.android.core.LyricCueLine
 import app.tidepool.android.core.Radio
 import app.tidepool.android.core.Toasts
-import app.tidepool.android.core.createPlaylist
+import app.tidepool.android.ui.components.PlaylistSheet
 import app.tidepool.android.core.lyricsEnhanced
 import app.tidepool.android.ui.components.QualityDialog
 import kotlinx.coroutines.launch
@@ -349,18 +349,6 @@ private fun QueuePanel() {
     val current by PlayerConnection.current.collectAsState()
     val upNext by PlayerConnection.upNext.collectAsState()
     val all by PlayerConnection.all.collectAsState()
-    var saving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val app = TidepoolApp.instance
-    if (saving) NamePrompt("Save queue as playlist", onDone = { saving = false }) { name ->
-        saving = false
-        val songs = all
-        scope.launch {
-            runCatching { app.library.createPlaylist(name, songs) }
-                .onSuccess { Toasts.show("Saved “$name”") }
-                .onFailure { Toasts.show("Couldn't save the playlist") }
-        }
-    }
     val haptics = LocalHapticFeedback.current
     // While a row is being dragged the list is reordered locally; letting go makes one move in the player.
     var rows by remember(upNext) { mutableStateOf(upNext) }
@@ -388,7 +376,7 @@ private fun QueuePanel() {
         item(key = "up-next-label") {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
                 Text("Up next", color = Pool.ink2, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                if (all.any { !it.isPreview && !it.isRadio }) IconButton(onClick = { saving = true }) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, "Save as playlist", tint = Pool.glass) }
+                if (all.any { !it.isPreview && !it.isRadio }) IconButton(onClick = { PlaylistSheet.open(all) }) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add these to a playlist", tint = Pool.glass) }
                 if (upNext.isNotEmpty()) TextButton(onClick = { PlayerConnection.clearUpNext() }) { Text("Clear", color = Pool.glass) }
             }
         }

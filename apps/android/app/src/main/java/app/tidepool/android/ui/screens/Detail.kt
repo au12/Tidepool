@@ -21,6 +21,7 @@ import app.tidepool.android.ui.components.Shelf
 import kotlinx.serialization.Serializable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -78,7 +79,7 @@ import app.tidepool.android.ui.components.WebDetailHeader
 import app.tidepool.android.ui.components.WebPill
 import app.tidepool.android.ui.components.PillStyle
 import app.tidepool.android.ui.components.RoundAction
-import app.tidepool.android.ui.components.PlaylistPicker
+import app.tidepool.android.ui.components.PlaylistSheet
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
@@ -135,7 +136,6 @@ fun AlbumScreen(albumId: String) {
     val group = app.downloads.groupProgress(album?.song.orEmpty(), records, progress)
     val discs = songs.mapNotNull { it.discNumber }.toSet()
     val sel = rememberSelection()
-    var pickPlaylist by remember { mutableStateOf(false) }
     val tidal = rememberLoad(albumId to offline) { if (offline) null else runCatching { Playlists.tidalAlbum(albumId) }.getOrNull() }
 
     PoolBackground(tint = tint, strength = 0.7f) {
@@ -165,7 +165,7 @@ fun AlbumScreen(albumId: String) {
                             RoundAction(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (fav) "Remove from Favorites" else "Favorite", if (fav) Pool.coral else Pool.ink) { app.favorites.toggle(albumId, Favorites.Kind.ALBUM) }
                             RoundAction(Icons.AutoMirrored.Rounded.PlaylistPlay, "Play next") { PlayerConnection.playNext(songs) }
                             RoundAction(Icons.AutoMirrored.Rounded.QueueMusic, "Add to queue") { PlayerConnection.append(songs, announce = true) }
-                            RoundAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to a playlist") { pickPlaylist = true }
+                            RoundAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to a playlist") { PlaylistSheet.open(songs) }
                             TideDownloadButton(group, 44.dp) {
                                 val s = album?.song ?: return@TideDownloadButton
                                 if (group == 1f) { app.downloads.removeAlbum(albumId); Toasts.show("Removed download") }
@@ -195,7 +195,6 @@ fun AlbumScreen(albumId: String) {
         if (sel.on) Box(Modifier.align(Alignment.BottomCenter)) { SelectionBar(sel, songs) }
       }
     }
-    if (pickPlaylist) PlaylistPicker(songs) { pickPlaylist = false }
 }
 
 /** "Album", "EP", "Single", "Live album" or "Compilation", from the release type. */
@@ -212,7 +211,7 @@ fun albumKind(album: Album?): String {
 }
 
 @Composable
-fun PlaylistScreen(playlistId: String) {
+fun PlaylistScreen(playlistId: String, song: String? = null) {
     val app = TidepoolApp.instance
     val data = rememberLoad(playlistId) { app.library.playlist(playlistId) }
     val records by app.downloads.records.collectAsState()
@@ -223,7 +222,10 @@ fun PlaylistScreen(playlistId: String) {
     val offline = isOffline()
     val p = data.value
     val all = p?.entry.orEmpty()
-    val songs = if (offline) all.filter { records[it.id]?.state == DownloadRecord.State.DONE } else all
+    // Rows taken out go at once; the server follows. By their place in the whole playlist.
+    var gone by remember(p) { mutableStateOf(emptySet<Int>()) }
+    val places = all.indices.filter { it !in gone && (!offline || records[all[it].id]?.state == DownloadRecord.State.DONE) }
+    val songs = places.map { all[it] }
     val art = navArt(p?.coverArt)
     val tint = rememberArtColor(art)
     val isThis = playing && context == p?.name
@@ -234,12 +236,23 @@ fun PlaylistScreen(playlistId: String) {
     val songLists by SongPlaylists.lists.collectAsState()
     val removable = editable || songLists?.any { it.id == playlistId && it.removable } == true
     val scope = rememberCoroutineScope()
+    var removing by remember { mutableStateOf(0) }
     // A playlist changed (a song removed from here or anywhere else in the app): load again.
-    ReloadOnPlaylistChange(data.reload)
-    fun remove(row: Int) {
+    ReloadOnPlaylistChange { if (removing == 0) data.reload() }
+    fun remove(rows: List<Int>) {
         val from = p ?: return
-        scope.launch { Toasts.show(SongPlaylists.remove(row, songs, from)) }
+        val out = rows.mapNotNull { places.getOrNull(it) }
+        gone = gone + out
+        removing++
+        app.scope.launch {
+            val done = SongPlaylists.removeAt(from.id, from.name, out.map { it to all[it].id })
+            if (!done) gone = gone - out.toSet()
+            if (--removing == 0) data.reload()
+        }
     }
+    val list = rememberLazyListState()
+    val before = 2 + if (p?.comment.isNullOrBlank()) 0 else 1
+    val lit = rememberFoundRow(list, song, songs, before)
     // Coming back from Edit playlist shows the changes.
     var firstResume by remember { mutableStateOf(true) }
     LifecycleResumeEffect(Unit) {
@@ -253,9 +266,9 @@ fun PlaylistScreen(playlistId: String) {
             TopBar {
                 if (editable && p != null) PlaylistMenu(p) { data.reload() }
             }
-            LazyColumn(contentPadding = PaddingValues(bottom = if (sel.on) 150.dp else 30.dp)) {
+            LazyColumn(state = list, contentPadding = PaddingValues(bottom = if (sel.on) 150.dp else 30.dp)) {
                 item {
-                    val meta = p?.let { pl -> listOfNotNull(pl.owner?.takeIf { !it.equals(me?.username, ignoreCase = true) }?.let { "By $it" }, "${pl.songCount ?: songs.size} songs", pl.duration?.let { formatLong(it) }).joinToString(" · ") }
+                    val meta = p?.let { pl -> listOfNotNull(pl.owner?.takeIf { !it.equals(me?.username, ignoreCase = true) }?.let { "By $it" }, "${(pl.songCount ?: all.size) - gone.size} songs", pl.duration?.let { formatLong(it) }).joinToString(" · ") }
                     WebDetailHeader(art, if (p?.isSmart == true) "Smart playlist" else "Playlist", p?.name ?: "", meta = meta,
                         lockChip = if (p?.public == false) "Private" else null) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -275,14 +288,14 @@ fun PlaylistScreen(playlistId: String) {
                 p?.comment?.takeIf { it.isNotBlank() }?.let { c -> item { Text(c, color = Pool.ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) } }
                 if (p != null) item { PlaylistNotes(p, editable) { data.reload() } }
                 itemsIndexed(songs) { i, s ->
-                    SongRow(s, selecting = sel.on, selected = i in sel.picked, onLongPress = { sel.hold(i) }, removeHere = if (removable) ({ remove(i) }) else null) {
+                    SongRow(s, selecting = sel.on, selected = i in sel.picked, onLongPress = { sel.hold(i) }, removeHere = if (removable) ({ remove(listOf(i)) }) else null, lit = lit == i) {
                         if (sel.on) sel.toggle(i) else PlayerConnection.play(songs, i, context = p?.name)
                     }
                 }
                 if (p == null) item { StateBox(loading = data.loading, error = data.error, retry = data.reload) }
             }
         }
-        if (sel.on) Box(Modifier.align(Alignment.BottomCenter)) { SelectionBar(sel, songs) }
+        if (sel.on) Box(Modifier.align(Alignment.BottomCenter)) { SelectionBar(sel, songs, if (removable) ::remove else null) }
       }
     }
 }

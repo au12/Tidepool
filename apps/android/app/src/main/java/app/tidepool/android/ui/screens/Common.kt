@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
@@ -17,14 +18,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.tidepool.android.core.Song
 import app.tidepool.android.core.SongPlaylists
 import app.tidepool.android.ui.Nav
 import app.tidepool.android.ui.theme.Pool
+import kotlinx.coroutines.delay
 
 class Loadable<T>(val value: T?, val loading: Boolean, val error: String?, val reload: () -> Unit)
 
@@ -58,6 +62,27 @@ fun ReloadOnPlaylistChange(reload: () -> Unit) {
     LaunchedEffect(changes) {
         if (changes != seen) { seen = changes; reload() }
     }
+}
+
+/**
+ * Opens a list at one song: scrolls to it once, with a few rows above it, and says which row to
+ * mark for a moment. [before] is how many items the list has above the songs.
+ */
+@Composable
+fun rememberFoundRow(list: LazyListState, song: String?, songs: List<Song>, before: Int): Int? {
+    var found by rememberSaveable(song) { mutableStateOf(song == null) }
+    var lit by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(song, songs.isNotEmpty()) {
+        if (found || songs.isEmpty()) return@LaunchedEffect
+        found = true
+        val i = songs.indexOfFirst { it.id == song }
+        if (i < 0) return@LaunchedEffect
+        list.scrollToItem(before + i, -list.layoutInfo.viewportSize.height / 3)
+        lit = i
+        delay(2_200)
+        lit = null
+    }
+    return lit
 }
 
 @Composable

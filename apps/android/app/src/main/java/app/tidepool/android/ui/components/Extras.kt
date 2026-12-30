@@ -22,7 +22,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.PlaylistRemove
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneIphone
@@ -55,8 +55,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tidepool.android.TidepoolApp
 import app.tidepool.android.core.ConnectDevice
-import app.tidepool.android.core.Family
-import app.tidepool.android.core.FamilyPlaylist
 import app.tidepool.android.core.Song
 import app.tidepool.android.core.Toasts
 import app.tidepool.android.playback.Equalizer
@@ -64,42 +62,6 @@ import app.tidepool.android.playback.PlayerConnection
 import app.tidepool.android.ui.theme.Pool
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-/** Picks a family playlist (or makes one) for these songs. */
-@Composable
-fun FamilyPicker(songs: List<Song>, onDone: () -> Unit) {
-    var lists by remember { mutableStateOf<List<FamilyPlaylist>>(emptyList()) }
-    var newName by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { lists = runCatching { Family.playlists() }.getOrDefault(emptyList()) }
-    AlertDialog(
-        onDismissRequest = onDone,
-        containerColor = Pool.surface,
-        title = { Text("Add to family playlist") },
-        text = {
-            Column {
-                OutlinedTextField(newName, { newName = it }, label = { Text("New family playlist") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                LazyColumn(Modifier.height(240.dp)) {
-                    items(lists.size) { i ->
-                        val p = lists[i]
-                        Text(p.name, color = Pool.ink, modifier = Modifier.fillMaxWidth().clickable { Family.add(songs, p); onDone() }.padding(vertical = 12.dp))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = newName.isNotBlank(), onClick = {
-                val name = newName.trim()
-                scope.launch {
-                    runCatching { Family.create(name, songs) }.onSuccess { Toasts.show("Created $name") }.onFailure { Toasts.show(it.message ?: "Couldn't create it.") }
-                }
-                onDone()
-            }) { Text("Create") }
-        },
-        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
-    )
-}
 
 /** Multi-select: hold a song to start, tap others to add them. Which rows are picked, by position; unpicking the last one ends it. */
 class Selection {
@@ -118,13 +80,11 @@ class Selection {
 @Composable
 fun rememberSelection() = remember { Selection() }
 
-/** The bar along the bottom while songs are selected. */
+/** The bar along the bottom while songs are selected. In a playlist you can change, [onRemove] takes the picked rows out of it. */
 @Composable
-fun SelectionBar(sel: Selection, all: List<Song>) {
+fun SelectionBar(sel: Selection, all: List<Song>, onRemove: ((List<Int>) -> Unit)? = null) {
     val app = TidepoolApp.instance
     val songs = sel.songs(all)
-    var pickPlaylist by remember { mutableStateOf(false) }
-    var pickFamily by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(10.dp).clip(RoundedCornerShape(18.dp)).background(Pool.surface2).padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
@@ -137,8 +97,8 @@ fun SelectionBar(sel: Selection, all: List<Song>) {
             BarAction("Play", Icons.Rounded.PlayArrow, songs.isNotEmpty()) { PlayerConnection.play(songs, force = true); sel.end() }
             BarAction("Next", Icons.AutoMirrored.Rounded.PlaylistPlay, songs.isNotEmpty()) { PlayerConnection.playNext(songs); sel.end() }
             BarAction("Queue", Icons.AutoMirrored.Rounded.QueueMusic, songs.isNotEmpty()) { PlayerConnection.append(songs, announce = true); sel.end() }
-            BarAction("Playlist", Icons.AutoMirrored.Rounded.PlaylistAdd, songs.isNotEmpty()) { pickPlaylist = true }
-            BarAction("Family", Icons.Rounded.Groups, songs.isNotEmpty()) { pickFamily = true }
+            BarAction("Playlists", Icons.AutoMirrored.Rounded.PlaylistAdd, songs.isNotEmpty()) { PlaylistSheet.open(songs); sel.end() }
+            if (onRemove != null) BarAction("Remove", Icons.Rounded.PlaylistRemove, songs.isNotEmpty()) { onRemove(sel.picked.sorted()); sel.end() }
             BarAction("Favorite", Icons.Rounded.Favorite, songs.isNotEmpty()) {
                 val ids = app.favorites.ids.value
                 songs.filter { it.id !in ids }.forEach { app.favorites.toggle(it.id, song = it) }
@@ -147,8 +107,6 @@ fun SelectionBar(sel: Selection, all: List<Song>) {
             BarAction("Download", Icons.Rounded.Download, songs.isNotEmpty()) { app.downloads.download(songs); sel.end() }
         }
     }
-    if (pickPlaylist) PlaylistPicker(songs) { pickPlaylist = false; sel.end() }
-    if (pickFamily) FamilyPicker(songs) { pickFamily = false; sel.end() }
 }
 
 @Composable

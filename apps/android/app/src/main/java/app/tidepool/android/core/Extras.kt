@@ -174,16 +174,6 @@ object Family {
     suspend fun now(): List<NowPlayingEntry> = app.api.get("/api/household/now")
     suspend fun blend(with: List<String>): BlendMix = app.api.get("/api/household/blend", mapOf("with" to with.joinToString(","), "size" to "60"))
 
-    private fun ids(songs: List<Song>) = buildJsonObject { putJsonArray("songIds") { songs.forEach { add(kotlinx.serialization.json.JsonPrimitive(it.id)) } } }
-
-    fun add(songs: List<Song>, to: FamilyPlaylist) {
-        app.scope.launch {
-            runCatching { app.api.call("/api/household/playlists/${to.id}/songs", "POST", ids(songs).toString()) }
-                .onSuccess { Toasts.show("Added to ${to.name}") }
-                .onFailure { Toasts.show(it.message ?: "Couldn't add.") }
-        }
-    }
-
     suspend fun create(name: String, songs: List<Song>): FamilyPlaylist {
         val body = buildJsonObject {
             put("name", name)
@@ -192,7 +182,6 @@ object Family {
         return app.api.send("/api/household/playlists", "POST", body)
     }
 
-    suspend fun remove(songId: String, from: String) = app.api.call("/api/household/playlists/$from/songs/$songId", "DELETE")
     suspend fun delete(id: String) = app.api.call("/api/household/playlists/$id", "DELETE")
 }
 
