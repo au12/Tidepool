@@ -209,6 +209,8 @@ struct Me: Codable, Hashable, Sendable {
     /// The server-side preferences the apps use (shared with the web player).
     struct Prefs: Codable, Hashable, Sendable {
         var autoplay: Bool?
+        /// How shuffle mixes songs: classic (the original iPod's) or modern.
+        var shuffleStyle: String?
         var shareListening: Bool?
         /// samurai, midnight, steel, classic or system.
         var theme: String?

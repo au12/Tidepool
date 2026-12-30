@@ -66,6 +66,14 @@ private struct PlaybackSettings: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section {
+                Picker("Shuffle", selection: Binding(get: { Shuffle.style }, set: { v in Task { await AppSession.shared.setPref(Me.Prefs(shuffleStyle: v.rawValue)) } })) {
+                    ForEach(ShuffleStyle.allCases) { Text($0.label).tag($0) }
+                }
+            } footer: {
+                Text("Classic mixes songs exactly the way the original iPod did. Modern is the shuffle Tidepool had before. The setting is shared with your other devices.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section {
                 Picker("Volume levelling (ReplayGain)", selection: $settings.replayGain) {
                     ForEach(ReplayGainMode.allCases) { Text($0.label).tag($0) }
                 }

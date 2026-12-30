@@ -9,6 +9,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -24,6 +25,7 @@ import app.tidepool.android.core.ConnectState
 import app.tidepool.android.core.MusicActions
 import app.tidepool.android.core.similar
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
@@ -59,6 +61,8 @@ import com.google.android.gms.cast.framework.CastContext
 import java.util.concurrent.Executors
 import app.tidepool.android.TidepoolApp
 import app.tidepool.android.core.ReplayGainMode
+import app.tidepool.android.core.Shuffle
+import app.tidepool.android.core.ShuffleStyle
 import app.tidepool.android.core.Song
 import app.tidepool.android.core.Toasts
 import app.tidepool.android.core.json
@@ -237,13 +241,43 @@ class PlaybackService : MediaLibraryService() {
                     shuffleOnLoad = false
                     session.player.shuffleModeEnabled = true
                 }
+                if (isNewQueue()) reshuffle()
                 planAhead()
                 maybeAutoplay()
             }
         }
 
-        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { planAhead(); refreshButtons() }
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { reshuffle(); planAhead(); refreshButtons() }
         override fun onRepeatModeChanged(repeatMode: Int) { planAhead(); refreshButtons() }
+    }
+
+    // MARK: Shuffle
+
+    private var queueIds: Set<Any> = emptySet()
+    private var classicOrder = false
+
+    /** Another list was put in the player: none of its entries were there before (each entry has its own id). */
+    private fun isNewQueue(): Boolean {
+        val window = Timeline.Window()
+        val tl = player.currentTimeline
+        val ids = (0 until tl.windowCount).mapTo(HashSet()) { tl.getWindow(it, window).uid }
+        val new = ids.isNotEmpty() && ids.none { it in queueIds }
+        queueIds = ids
+        return new
+    }
+
+    /** Gives ExoPlayer the iPod's order when shuffle goes on, or its own when the setting is Modern. */
+    private fun reshuffle() {
+        val n = player.mediaItemCount
+        if (!player.shuffleModeEnabled || n == 0) return
+        val seed = kotlin.random.Random.nextLong()
+        if (Shuffle.style == ShuffleStyle.CLASSIC) {
+            player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(Shuffle.order(n, player.currentMediaItemIndex), seed))
+            classicOrder = true
+        } else if (classicOrder) {
+            player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(n, seed))
+            classicOrder = false
+        }
     }
 
     // MARK: Songs ahead
@@ -904,7 +938,7 @@ class PlaybackService : MediaLibraryService() {
         }
         app.prefs.putString("queue.context", if (r.mix) "Mix · ${r.title}" else r.title)
         autoplayedFrom.clear()
-        val songs = if (r.shuffle) r.songs.shuffled() else r.songs
+        val songs = if (r.shuffle) Shuffle.list(r.songs) else r.songs
         return songs.map { it.toMediaItem().resolved() }
     }
 
@@ -916,7 +950,7 @@ class PlaybackService : MediaLibraryService() {
             if (session.player !== player) playHere(resume = false)
             app.prefs.putString("queue.context", if (r.mix) "Mix · ${r.title}" else r.title)
             autoplayedFrom.clear()
-            val songs = if (r.shuffle) r.songs.shuffled() else r.songs
+            val songs = if (r.shuffle) Shuffle.list(r.songs) else r.songs
             player.shuffleModeEnabled = false
             player.setMediaItems(songs.map { it.toMediaItem().resolved() }, 0, 0)
             player.prepare()

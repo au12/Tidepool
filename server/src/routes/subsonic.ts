@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Ctx } from '../context.js';
 import type { NdCreds } from '../integrations/navidrome.js';
 import type { UserRow } from '../security/sessions.js';
+import { shuffledLibrary } from '../services/shuffleAll.js';
 import { similarFromTidal } from '../services/similarFallback.js';
 import { AppError, notFound, unauthorized } from '../lib/errors.js';
 import { requireUser } from '../security/guards.js';
@@ -143,6 +144,13 @@ export function registerSubsonicRoutes(app: FastifyInstance, ctx: Ctx): void {
           query.delete(k);
           for (const v of params.get(k) ?? []) query.append(k, v);
         }
+      }
+      if (method === 'getRandomSongs') {
+        const songs = await shuffledLibrary(ctx, auth.user, creds, query).catch((err) => {
+          ctx.log.debug({ err }, 'classic shuffle of the library failed; using random songs');
+          return null;
+        });
+        if (songs) return reply.header('cache-control', 'no-store').send({ 'subsonic-response': { status: 'ok', version: '1.16.1', randomSongs: { song: songs } } });
       }
       // Only a few conversions at once: a whole album as MP3 used to start a dozen ffmpegs and crash Navidrome.
       if (isTranscode(method, query)) await transcodeGate.enter(reply, { download: isDownload(req), signal: ctrl.signal });

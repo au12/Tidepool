@@ -76,6 +76,7 @@ final class AppSession {
         if var m = me {
             var prefs = m.prefs ?? Me.Prefs()
             if let v = patch.autoplay { prefs.autoplay = v }
+            if let v = patch.shuffleStyle { prefs.shuffleStyle = v }
             if let v = patch.shareListening { prefs.shareListening = v }
             if let v = patch.theme { prefs.theme = v }
             if let v = patch.skipIntro { prefs.skipIntro = v }

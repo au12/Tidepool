@@ -59,6 +59,7 @@ class AddressPicker(private val app: TidepoolApp) {
         theme: String? = null,
         skipIntro: Boolean? = null,
         downloadOnLove: Boolean? = null,
+        shuffleStyle: String? = null,
     ) {
         val me = app.prefs.me.value ?: return
         val p = me.prefs ?: MePrefs()
@@ -70,6 +71,7 @@ class AddressPicker(private val app: TidepoolApp) {
                     theme = theme ?: p.theme,
                     skipIntro = skipIntro ?: p.skipIntro,
                     downloadOnLove = downloadOnLove ?: p.downloadOnLove,
+                    shuffleStyle = shuffleStyle ?: p.shuffleStyle,
                 ),
             ),
         )
@@ -79,6 +81,7 @@ class AddressPicker(private val app: TidepoolApp) {
             theme?.let { put("theme", it) }
             skipIntro?.let { put("skipIntro", it) }
             downloadOnLove?.let { put("downloadOnLove", it) }
+            shuffleStyle?.let { put("shuffleStyle", it) }
         }.toString()
         app.scope.launch { runCatching { app.api.call("/api/me/prefs", "PATCH", body) }.onFailure { Toasts.show(it.message ?: "Couldn't save that.") } }
     }

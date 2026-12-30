@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Classic shuffle**, now the default on the web, iPhone, Mac and Android: songs are mixed exactly the way the original iPod did it, from its own firmware's method. To go back to the shuffle Tidepool had before, pick **Modern** under Settings → Playback → Shuffle. The choice follows you to all your devices.
+
+### Changed
+- With classic shuffle, **Shuffle all** mixes your whole library and plays from the top, instead of asking Navidrome for some random songs.
+- On Android, turning on classic shuffle puts every other song in the queue after the one playing. Before, some could land behind it and be missed.
+
 ## v3.6.2 — 2026-12-25
 
 ### Added
