@@ -1,0 +1,9 @@
+android-taps-1-menu.png
+android-taps-2-sheet.png
+android-taps-3-added.png
+android-taps-4-opened.png
+android-taps-5-new.png
+android-taps-6-made.png
+android-taps-7-removed.png
+android-taps-8-undone.png
+android-taps-9-player-sheet.png
