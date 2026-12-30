@@ -17,7 +17,7 @@ enum ScreenshotMode {
     }
 
     /// `home`, `search`, `library`, `discover`, `settings`, `player`, `playing` (Home with music playing), `album:<id>`, `artist:<id>`, `playlist:<id>`,
-    /// `showin:<song id>` (Show in Playlist), `removefrom:<song id>` (Remove from Playlist).
+    /// `showin:<song id>` (the Playlists sheet).
     static func open(_ route: String) {
         let router = Router.shared
         let parts = route.split(separator: ":", maxSplits: 1).map(String.init)
@@ -30,14 +30,14 @@ enum ScreenshotMode {
         case "album": router.tab = .library; router.go(.album(arg))
         case "artist": router.tab = .library; router.go(.artist(arg))
         case "playlist": router.tab = .library; router.go(.playlist(arg))
-        case "showin", "removefrom", "songs":
+        case "showin", "songs":
             router.tab = .library
             router.go(.songs)
             guard !arg.isEmpty else { break }
             Task {
                 guard let song = try? await AppSession.shared.api.subsonic(SongBody.self, "getSong", ["id": arg]).song else { return }
                 try? await Task.sleep(for: .seconds(1))
-                if parts[0] == "showin" { PlaylistActions.showPlaylists(of: song) } else { PlaylistActions.removeFromPlaylists(song) }
+                PlaylistActions.pick([song])
             }
         case "playing":
             router.tab = .home

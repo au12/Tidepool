@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       routes:
-        description: Pages to shoot (home search library discover settings player album:<id> artist:<id> playlist:<id>)
+        description: Pages to shoot (home search library discover settings player album:<id> artist:<id> playlist:<id>; taps really taps through the Playlists sheet)
         required: false
         default: home search library discover album:ndbskt1d artist:nda230m9 playlist:ndp-seed-1 settings player
       mac_routes:
@@ -48,7 +48,16 @@ jobs:
         with:
           xcode-version: latest-stable
 
+      - name: Real taps
+        if: contains(env.ROUTES, 'taps')
+        run: |
+          set -o pipefail
+          brew install xcodegen
+          (cd apps/ios && xcodegen generate)
+          dev/scripts/ios-taps.sh "$(dev/scripts/app-shots-server.sh)" shots
+
       - name: Build for the simulator
+        if: env.ROUTES != 'taps'
         working-directory: apps/ios
         run: |
           set -o pipefail
@@ -60,6 +69,7 @@ jobs:
           grep -q "BUILD SUCCEEDED" build.log
 
       - name: Screenshots
+        if: env.ROUTES != 'taps'
         run: |
           token=$(dev/scripts/app-shots-server.sh)
           dev/scripts/ios-shots.sh apps/ios/build/Build/Products/Debug-iphonesimulator/Tidepool.app "$token" shots $ROUTES

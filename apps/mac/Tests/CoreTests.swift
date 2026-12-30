@@ -63,7 +63,7 @@ final class CoreTests: XCTestCase {
 
     func testWhichPlaylistsASongIsOn() throws {
         let json = """
-        [{"id":"a","name":"Road trip","kind":"own","owner":null,"coverArt":null,"songCount":2,"removable":true,"songIds":["s1","s2"]},
+        [{"id":"a","name":"Road trip","kind":"own","owner":null,"coverArt":null,"songCount":2,"removable":true,"songIds":["s1","s2","s1b"],"changed":"2026-12-30","copies":{"s1b":"s1"}},
          {"id":"b","name":"Hers","kind":"shared","owner":"allison","coverArt":"c1","songCount":1,"removable":false,"songIds":["s1"]},
          {"id":"c","name":"Dinner","kind":"family","owner":null,"coverArt":null,"songCount":1,"removable":true,"songIds":["s3"]}]
         """
@@ -73,19 +73,77 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(SongPlaylists.containing(["s2", "s3"], in: lists, removable: true).map(\.id), ["a", "c"])
         XCTAssertTrue(SongPlaylists.containing(["s9"], in: lists, removable: false).isEmpty)
         XCTAssertEqual(lists[1].about, "By allison · 1 song")
+        // The copy on the best-of counts, and opens at the copy that's on the playlist.
+        XCTAssertEqual(lists[0].place(of: "s1b"), "s1")
+        XCTAssertEqual(lists[0].place(of: "s2"), "s2")
+        XCTAssertNil(lists[0].place(of: "s3"))
+        // Kept on disk between launches.
+        XCTAssertEqual(try JSONDecoder().decode([SongPlaylist].self, from: JSONEncoder().encode(lists)), lists)
     }
 
-    func testRowsMapToPlacesInThePlaylist() {
-        // Offline the page shows fewer songs than the playlist has; copies keep their order.
-        let all = ["a", "b", "a", "c"]
-        XCTAssertEqual(SongPlaylists.places(of: [1], shown: ["a", "a", "c"], all: all), [2])
-        XCTAssertEqual(SongPlaylists.places(of: [0, 2], shown: ["a", "a", "c"], all: all), [0, 3])
-        XCTAssertEqual(SongPlaylists.places(of: [7], shown: ["a"], all: all), [])
+    /// Records what was sent; each call waits for `go` when it's slow.
+    @MainActor private final class FakePlaylists {
+        var calls: [String] = []
+        var slow = false
+        var fail: Error?
+
+        func answer(_ call: String, undo: String? = nil) async throws -> PlaylistChange {
+            calls.append(call)
+            while slow { try await Task.sleep(for: .milliseconds(5)) }
+            if let fail { throw fail }
+            return PlaylistChange(undo: undo)
+        }
+
+        func editor(_ songs: [String]) -> PlaylistEditor {
+            PlaylistEditor(songs: songs, change: { s, add, remove in
+                try await self.answer((add.isEmpty ? "remove " : "add ") + s.joined(), undo: remove.isEmpty ? nil : "token")
+            }, undo: { try await self.answer("undo " + $0) })
+        }
+    }
+
+    private func roadTrip() throws -> SongPlaylist {
+        try JSONDecoder().decode(SongPlaylist.self, from: Data(#"{"id":"a","name":"Road trip","kind":"own","songCount":2,"removable":true,"songIds":["s1","s2"]}"#.utf8))
+    }
+
+    @MainActor func testUncheckingAndCheckingAgainPutsTheSongBack() async throws {
+        let server = FakePlaylists(), p = try roadTrip()
+        let e = server.editor(["s1"])
+        XCTAssertEqual(e.held(p), .all)
+        e.toggle(p)
+        XCTAssertEqual(e.held(p), .none, "It shows at once")
+        try await Task.sleep(for: .milliseconds(50))
+        e.toggle(p)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(server.calls, ["remove s1", "undo token"])
+        XCTAssertEqual(e.held(p), .all)
+        XCTAssertEqual(server.editor(["s1", "s9"]).held(p), .some)
+    }
+
+    @MainActor func testQuickTapsEndAsTheyLook() async throws {
+        let server = FakePlaylists(), p = try roadTrip()
+        server.slow = true
+        let e = server.editor(["s1"])
+        for _ in 0..<4 { e.toggle(p); try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(server.calls, ["remove s1"])
+        server.slow = false
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(server.calls, ["remove s1", "undo token"])
+        XCTAssertEqual(e.held(p), .all)
+    }
+
+    @MainActor func testAFailedChangeGoesBackAndSaysWhy() async throws {
+        let server = FakePlaylists(), p = try roadTrip()
+        server.fail = APIError.server("Not found.")
+        let e = server.editor(["s1"])
+        e.toggle(p)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(e.held(p), .all)
+        XCTAssertEqual(e.problems["a"], "Your Tidepool server needs an update for this.")
     }
 
     func testPlaylistChangesAreNoticed() {
         XCTAssertTrue(SongPlaylists.isChange(method: "GET", path: "/api/subsonic/updatePlaylist"))
-        XCTAssertTrue(SongPlaylists.isChange(method: "POST", path: "/tide/api/playlists/remove-songs"))
+        XCTAssertTrue(SongPlaylists.isChange(method: "POST", path: "/tide/api/playlists/change"))
         XCTAssertTrue(SongPlaylists.isChange(method: "DELETE", path: "/api/household/playlists/f1/songs/s1"))
         XCTAssertFalse(SongPlaylists.isChange(method: "GET", path: "/api/subsonic/getPlaylists"))
         XCTAssertFalse(SongPlaylists.isChange(method: "GET", path: "/api/playlists/songs"))

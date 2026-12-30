@@ -76,12 +76,10 @@ final class Nav {
 
     /// Set to ask for a new playlist's name (with these songs in it).
     var newPlaylistSongs: [Song]?
-    /// Set to open Add to Playlist for these songs.
-    var addToPlaylistSongs: [Song]?
-    /// Set to open Show in Playlist for this song.
-    var showInPlaylistSong: Song?
-    /// Set to open Remove from Playlist for these songs.
-    var removeFromPlaylistSongs: [Song]?
+    /// Set to open the Playlists sheet for these songs.
+    var playlistSongs: [Song]?
+    /// The song the playlist being opened should show, until its table has scrolled there.
+    var findSong: (playlist: String, song: String)?
     /// Set to open Get Info (⌘I) for these songs.
     var getInfoSongs: [Song]?
     /// Set to open Find and Replace for these songs' tags.
@@ -93,6 +91,13 @@ final class Nav {
 
     func open(_ route: Route) {
         if path.last != route { path.append(route) }
+    }
+
+    /// Opens a playlist at one of its songs.
+    func open(playlist id: String, at song: String?) {
+        findSong = song.map { (id, $0) }
+        if path.isEmpty, selection == .playlist(id) { return }
+        open(.playlist(id))
     }
 
     /// Swaps the page on top for another (the album's Library / Full album switch), so Back still goes where it did.

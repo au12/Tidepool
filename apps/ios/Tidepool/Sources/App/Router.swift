@@ -4,7 +4,8 @@ import Observation
 enum Route: Hashable {
     case album(String)
     case artist(String)
-    case playlist(String)
+    /// Opened at one of its songs, if given.
+    case playlist(String, song: String? = nil)
     case albumList(type: String, title: String)
     case artists
     case songs
@@ -21,7 +22,7 @@ enum Route: Hashable {
     case requests
     case radio
     case family
-    case familyPlaylist(String)
+    case familyPlaylist(String, song: String? = nil)
     case equalizer
     /// The swipe deck; nil source means "For you".
     case deck(String?)
@@ -68,6 +69,12 @@ final class Router {
         showPlayer = false
         // Already on that page (Show in Playlist picked the one on screen).
         guard top != route else { return }
+        // The playlist on screen, now at one of its songs.
+        switch (top, route) {
+        case (.playlist(let a, _), .playlist(let b, _)) where a == b: return replaceTop(route)
+        case (.familyPlaylist(let a, _), .familyPlaylist(let b, _)) where a == b: return replaceTop(route)
+        default: break
+        }
         switch tab {
         case .home: home.append(route)
         case .search: search.append(route)
@@ -83,7 +90,7 @@ extension View {
             switch route {
             case .album(let id): AlbumView(albumID: id)
             case .artist(let id): ArtistView(artistID: id)
-            case .playlist(let id): PlaylistView(playlistID: id)
+            case .playlist(let id, let song): PlaylistView(playlistID: id, song: song).id(route)
             case .albumList(let type, let title): AlbumGridView(type: type, title: title)
             case .artists: ArtistsView()
             case .songs: SongsView()
@@ -100,7 +107,7 @@ extension View {
             case .requests: RequestsView()
             case .radio: RadioView()
             case .family: FamilyView()
-            case .familyPlaylist(let id): FamilyPlaylistView(playlistID: id)
+            case .familyPlaylist(let id, let song): FamilyPlaylistView(playlistID: id, song: song).id(route)
             case .equalizer: EqualizerView()
             case .deck(let source): DeckPage(source: source)
             case .browse(let path, let title): BrowseView(path: path, title: title)

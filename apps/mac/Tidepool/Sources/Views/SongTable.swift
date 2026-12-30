@@ -18,6 +18,8 @@ struct SongTable: View {
 
     /// In a playlist you can change: takes the songs at these places in `songs` out of it.
     var removeHere: (([Int]) -> Void)?
+    /// A song to select and scroll to (a playlist opened from the Playlists sheet).
+    var find: String?
 
     @Environment(Player.self) private var player
     @State private var selection = Set<Int>()
@@ -26,8 +28,9 @@ struct SongTable: View {
     /// Ratings set here, shown at once (the songs are values from the page that loaded them).
     @State private var ratings: [String: Int] = [:]
 
-    init(songs: [Song], context: String? = nil, kind: SongTableKind = .songs, fitsRows: Bool = false, alsoShow: Set<SongColumn> = [], removeHere: (([Int]) -> Void)? = nil) {
+    init(songs: [Song], context: String? = nil, kind: SongTableKind = .songs, fitsRows: Bool = false, alsoShow: Set<SongColumn> = [], removeHere: (([Int]) -> Void)? = nil, find: String? = nil) {
         self.songs = songs
+        self.find = find
         self.removeHere = removeHere
         self.context = context
         self.kind = kind
@@ -44,6 +47,20 @@ struct SongTable: View {
 
     var body: some View {
         let rows = rows
+        ScrollViewReader { proxy in
+            table(rows)
+                .task(id: find) {
+                    guard let find, let row = rows.first(where: { $0.song.id == find }) else { return }
+                    selection = [row.id]
+                    // Once the table has laid itself out.
+                    try? await Task.sleep(for: .milliseconds(150))
+                    proxy.scrollTo(row.id, anchor: .center)
+                    Nav.shared.findSong = nil
+                }
+        }
+    }
+
+    private func table(_ rows: [SongRow]) -> some View {
         Table(rows, selection: $selection, sortOrder: $sortOrder, columnCustomization: $columns) {
             nameColumns
             numberColumns

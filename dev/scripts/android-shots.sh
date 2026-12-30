@@ -15,6 +15,8 @@ adb shell settings put global hide_error_dialogs 1
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null || true
 adb shell am force-stop com.google.android.apps.nexuslauncher || true
 for route in "$@"; do
+  # Not a page: real taps through the Playlists sheet.
+  if [ "$route" = taps ]; then python3 "$(dirname "$0")/android-taps.py" "$token" "$out"; continue; fi
   adb shell am force-stop $pkg
   adb shell am start -W -n $pkg/.MainActivity --es tp_server http://10.0.2.2:8433 --es tp_token "$token" --es tp_route "$route" > /dev/null
   sleep 10

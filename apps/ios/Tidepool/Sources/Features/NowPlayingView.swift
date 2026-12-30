@@ -316,7 +316,7 @@ struct QueueView: View {
                     Text("Up next").foregroundStyle(Theme.ink2)
                     Spacer()
                     if player.queue.count > 1 {
-                        Button("Save as playlist") { PlaylistActions.saveQueue(player.queue.map(\.song)) }
+                        Button("Add to playlist") { PlaylistActions.pick(player.queue.map(\.song)) }
                             .font(.caption.weight(.semibold)).foregroundStyle(Theme.glass)
                     }
                     if !player.upNext.isEmpty {

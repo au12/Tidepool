@@ -27,28 +27,10 @@ enum Family {
         try await api.send(BlendMix.self, "/api/household/blend", query: ["with": ids.joined(separator: ","), "size": "60"])
     }
 
-    private struct SongIDs: Encodable { var songIds: [String] }
     private struct NewPlaylist: Encodable { var name: String; var songIds: [String] }
-    private struct Added: Decodable { var added: Int }
-
-    static func add(_ songs: [Song], to p: FamilyPlaylist) {
-        Task {
-            do {
-                let r = try await api.send(Added.self, "/api/household/playlists/\(p.id)/songs", method: "POST", body: SongIDs(songIds: songs.map(\.id)))
-                Haptics.success()
-                Toast.show(r.added == 0 ? "Already in \(p.name)" : "Added to \(p.name)")
-            } catch {
-                Toast.show(error.localizedDescription)
-            }
-        }
-    }
 
     static func create(name: String, songs: [Song]) async throws -> FamilyPlaylist {
         try await api.send(FamilyPlaylist.self, "/api/household/playlists", method: "POST", body: NewPlaylist(name: name, songIds: songs.map(\.id)))
-    }
-
-    static func remove(_ songId: String, from playlistId: String) async throws {
-        try await api.call("/api/household/playlists/\(playlistId)/songs/\(songId)", method: "DELETE")
     }
 
     static func delete(_ playlistId: String) async throws {
@@ -74,21 +56,6 @@ enum Family {
             }
         })
         UIApplication.shared.topViewController?.present(alert, animated: true)
-    }
-}
-
-/// Family playlists as menu items; picking one adds the songs.
-struct FamilyPickerItems: View {
-    let songs: [Song]
-    @State private var playlists: [FamilyPlaylist] = []
-    var body: some View {
-        Group {
-            Button { Family.newPlaylistPrompt(with: songs) } label: { Label("New Family Playlist…", systemImage: "plus") }
-            ForEach(playlists) { p in
-                Button(p.name) { Family.add(songs, to: p) }
-            }
-        }
-        .task { playlists = (try? await Family.playlists()) ?? [] }
     }
 }
 
@@ -219,17 +186,28 @@ struct FamilyView: View {
 
 struct FamilyPlaylistView: View {
     let playlistID: String
+    /// Opens scrolled to this song.
+    var song: String?
     @Environment(Player.self) private var player
     @Environment(AppSession.self) private var session
     @Environment(\.dismiss) private var dismiss
     @State private var detail: FamilyPlaylistDetail?
     @State private var who: String?
     @State private var error: String?
+    @State private var selection = SelectionState()
+    /// Rows taken out go at once; the server follows. By their place in the whole playlist.
+    @State private var gone = Set<Int>()
+    @State private var removing = 0
+    @State private var lit: Int?
+
+    private var places: [Int] {
+        let all = detail?.songs ?? []
+        return all.indices.filter { !gone.contains($0) && (who == nil || all[$0].addedBy?.id == who) }
+    }
 
     private var rows: [FamilySong] {
         let all = detail?.songs ?? []
-        guard let who else { return all }
-        return all.filter { $0.addedBy?.id == who }
+        return places.map { all[$0] }
     }
 
     private var adders: [FamilyMember] {
@@ -238,6 +216,7 @@ struct FamilyPlaylistView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
         List {
             Section {
                 HStack(spacing: 18) {
@@ -256,13 +235,14 @@ struct FamilyPlaylistView: View {
             }
             Section {
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
-                    SongRow(song: r.song, subtitle: r.addedBy.map { "Added by \($0.name)" }, removeHere: { remove(r.song.id) }) {
-                        player.play(rows.map(\.song), startAt: i, context: detail?.name)
+                    SongRow(song: r.song, subtitle: r.addedBy.map { "Added by \($0.name)" }, selecting: selection.on, selected: selection.picked.contains(i),
+                            onHold: { selection.hold(i) }, removeHere: { remove([i]) }, lit: lit == i) {
+                        if selection.on { selection.toggle(i) } else { player.play(rows.map(\.song), startAt: i, context: detail?.name) }
                     }
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                     .swipeActions {
-                        Button(role: .destructive) { remove(r.song.id) } label: { Label("Remove", systemImage: "trash") }
+                        Button(role: .destructive) { remove([i]) } label: { Label("Remove", systemImage: "trash") }
                     }
                 }
             }
@@ -279,9 +259,15 @@ struct FamilyPlaylistView: View {
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
+        .selectionBar($selection, all: rows.map(\.song), onRemove: remove)
         .refreshable { await load() }
-        .task { await load() }
-        .onChange(of: SongPlaylists.shared.changes) { _, _ in Task { await load() } }
+        .task {
+            let first = detail == nil
+            await load()
+            if first { await PlaylistOpener.show(song, in: rows.map(\.song), proxy) { lit = $0 } }
+        }
+        .onChange(of: SongPlaylists.shared.changes) { _, _ in if removing == 0 { Task { await load() } } }
+        }
     }
 
     private func play(shuffle: Bool) {
@@ -290,9 +276,18 @@ struct FamilyPlaylistView: View {
         player.play(songs, shuffle: shuffle, context: detail?.name)
     }
 
-    private func remove(_ songId: String) {
+    private func remove(_ picked: [Int]) {
+        guard let detail else { return }
+        let now = places
+        let out = picked.compactMap { now.indices.contains($0) ? now[$0] : nil }
+        gone.formUnion(out)
+        removing += 1
         Task {
-            do { try await Family.remove(songId, from: playlistID) } catch { Toast.show(error.localizedDescription) }
+            let items = out.map { (index: $0, songID: detail.songs[$0].song.id) }
+            let done = await SongPlaylists.shared.removeAt(playlistID, name: detail.name, items: items)
+            if !done { gone.subtract(out) }
+            removing -= 1
+            if removing == 0 { await load() }
         }
     }
 
@@ -303,6 +298,14 @@ struct FamilyPlaylistView: View {
     }
 
     private func load() async {
-        do { detail = try await Family.playlist(playlistID); error = nil } catch { self.error = error.localizedDescription }
+        do {
+            let new = try await Family.playlist(playlistID)
+            guard removing == 0 else { return }
+            detail = new
+            gone = []
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 }

@@ -2,8 +2,8 @@ import Foundation
 import Observation
 
 /// A playlist you can see and the songs in it.
-struct SongPlaylist: Decodable, Identifiable, Hashable, Sendable {
-    enum Kind: String, Decodable, Sendable { case own, family, smart, shared }
+struct SongPlaylist: Codable, Identifiable, Hashable, Sendable {
+    enum Kind: String, Codable, Sendable { case own, family, smart, shared }
     var id: String
     var name: String
     var kind: Kind
@@ -14,6 +14,16 @@ struct SongPlaylist: Decodable, Identifiable, Hashable, Sendable {
     /// Whether you can take songs out of it.
     var removable: Bool
     var songIds: Set<String>
+    /// When it last changed, for putting the ones in use first.
+    var changed: String?
+    /// Another copy of a song (from a best-of, a single) to the copy that's on the playlist.
+    var copies: [String: String]?
+
+    /// The song to open this playlist at, if it's on it.
+    func place(of songID: String?) -> String? {
+        guard let songID, songIds.contains(songID) else { return nil }
+        return copies?[songID] ?? songID
+    }
 
     /// "Family playlist · 12 songs".
     var about: String {
@@ -40,13 +50,6 @@ final class SongPlaylists {
     @ObservationIgnored private var loadedAt = Date.distantPast
     @ObservationIgnored private var latest = 0
 
-    private struct Removal: Encodable { var songIds: [String]; var playlistIds: [String] }
-    private struct Removed: Decodable {
-        struct Item: Decodable { var id: String; var name: String }
-        var removed: [Item]
-        var failed: [Item]
-    }
-
     /// The playlists with any of these songs on them.
     func containing(_ songIDs: [String], removable: Bool = false) -> [SongPlaylist] {
         SongPlaylists.containing(songIDs, in: lists ?? [], removable: removable)
@@ -54,6 +57,13 @@ final class SongPlaylists {
 
     nonisolated static func containing(_ songIDs: [String], in lists: [SongPlaylist], removable: Bool) -> [SongPlaylist] {
         lists.filter { p in (p.removable || !removable) && songIDs.contains { p.songIds.contains($0) } }
+    }
+
+    /// Where a song already is, for its menu: the playlist's name, or how many.
+    func hint(for songID: String) -> String? {
+        guard lists != nil else { return nil }
+        let on = containing([songID])
+        return on.isEmpty ? "Not on any yet" : on.count == 1 ? on[0].name : "\(on.count) playlists"
     }
 
     /// Whether this playlist is one you can take songs out of (family playlists too, which aren't your own).
@@ -70,6 +80,7 @@ final class SongPlaylists {
         guard mine == latest else { return }
         lists = all
         loadedAt = Date()
+        keep(all)
     }
 
     func refreshIfStale(after seconds: TimeInterval = 300) {
@@ -83,6 +94,7 @@ final class SongPlaylists {
         latest += 1
         lists = nil
         loadedAt = .distantPast
+        try? FileManager.default.removeItem(at: file)
     }
 
     /// A playlist was made, changed or deleted (called by `API` after such a request).
@@ -97,51 +109,207 @@ final class SongPlaylists {
         return method != "GET" && (path.contains("/api/household/playlists") || path.contains("/api/playlists/"))
     }
 
-    /// Takes songs out of playlists (yours or the family's). Returns a sentence for a toast.
-    func remove(_ songIDs: [String], from playlists: [(id: String, name: String)]) async -> String {
+    // MARK: Changing them
+
+    private struct ChangeBody: Encodable { var songIds: [String]; var add: [String]; var remove: [String] }
+    private struct UndoBody: Encodable { var undo: String }
+    private struct RemoveBody: Encodable {
+        struct Item: Encodable { var index: Int; var songId: String }
+        var items: [Item]
+    }
+    private struct NewFamilyPlaylist: Encodable { var name: String; var songIds: [String] }
+    private struct Made: Decodable { var id: String }
+
+    /// Puts songs on some playlists and takes them off others.
+    func change(_ songIDs: [String], add: [String], remove: [String]) async throws -> PlaylistChange {
+        try await AppSession.shared.api.send(PlaylistChange.self, "/api/playlists/change", method: "POST", body: ChangeBody(songIds: songIDs, add: add, remove: remove)).orThrow()
+    }
+
+    /// Puts removed songs back where they were (for half an hour after).
+    @discardableResult
+    func undo(_ token: String) async throws -> PlaylistChange {
+        try await AppSession.shared.api.send(PlaylistChange.self, "/api/playlists/undo", method: "POST", body: UndoBody(undo: token)).orThrow()
+    }
+
+    /// Takes songs out of an open playlist by their place in it, so another copy of a song stays.
+    /// Says so, with an Undo. False if it failed.
+    func removeAt(_ playlistID: String, name: String, items: [(index: Int, songID: String)]) async -> Bool {
         do {
-            let body = Removal(songIds: songIDs, playlistIds: playlists.map(\.id))
-            let r = try await AppSession.shared.api.send(Removed.self, "/api/playlists/remove-songs", method: "POST", body: body)
-            if !r.failed.isEmpty {
-                let names = playlists.filter { p in r.failed.contains { $0.id == p.id } }.map(\.name)
-                return "Couldn't remove from \(ListFormatter.localizedString(byJoining: names))."
+            let id = playlistID.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? playlistID
+            let body = RemoveBody(items: items.map { RemoveBody.Item(index: $0.index, songId: $0.songID) })
+            let r = try await AppSession.shared.api.send(PlaylistChange.self, "/api/playlists/\(id)/remove", method: "POST", body: body).orThrow()
+            let n = r.removed.first?.count ?? 0
+            let text: String = n > 1 ? "Removed \(n) songs from \(name)" : "Removed from \(name)"
+            if let token = r.undo {
+                Toast.show(text, action: "Undo") {
+                    Task {
+                        do { try await self.undo(token) } catch { Toast.show(SongPlaylists.explain(error)) }
+                    }
+                }
+            } else {
+                Toast.show(text)
             }
-            return playlists.count == 1 ? "Removed from \(playlists[0].name)" : "Removed from \(playlists.count) playlists"
+            return true
         } catch {
-            return error.localizedDescription
+            Toast.show(SongPlaylists.explain(error))
+            return false
         }
     }
 
-    /// Takes the songs at these rows of an open playlist out of it. `shown` is what the page lists
-    /// (offline it can be fewer than the playlist has). Returns a sentence for a toast.
-    func remove(rows: [Int], of shown: [Song], from p: Playlist) async -> String {
-        let all = (p.entry ?? []).map(\.id)
-        let places = SongPlaylists.places(of: rows, shown: shown.map(\.id), all: all)
-        let ids = Set(places.map { all[$0] })
-        guard !ids.isEmpty else { return "Couldn't remove from \(p.name)." }
-        // Another copy of the song stays: say exactly which one goes.
-        if p.editable(by: AppSession.shared.me?.username), all.enumerated().contains(where: { !places.contains($0.offset) && ids.contains($0.element) }) {
-            let items = [URLQueryItem(name: "playlistId", value: p.id)] + places.sorted().map { URLQueryItem(name: "songIndexToRemove", value: String($0)) }
-            do {
-                _ = try await AppSession.shared.api.subsonic(EmptyBody.self, "updatePlaylist", items: items)
-                return "Removed from \(p.name)"
-            } catch {
-                return error.localizedDescription
+    /// Makes a playlist (yours, or the family's) with these songs on it.
+    func make(_ name: String, family: Bool, songs: [Song]) async throws {
+        if family {
+            let body = NewFamilyPlaylist(name: name, songIds: songs.filter { !$0.isPreview && !$0.isRadio }.map(\.id))
+            _ = try await AppSession.shared.api.send(Made.self, "/api/household/playlists", method: "POST", body: body)
+        } else {
+            try await Library.createPlaylist(name: name, songs: songs)
+        }
+        try? await refresh()
+    }
+
+    /// What to tell the person. An app newer than the server is the one thing they can put right themselves.
+    nonisolated static func explain(_ error: Error) -> String {
+        if let e = error as? APIError, e == .server("Not found.") { return "Your Tidepool server needs an update for this." }
+        return error.localizedDescription
+    }
+
+    // MARK: Kept for the next launch
+
+    private var file: URL { AppPaths.support.appendingPathComponent("song-playlists.json") }
+
+    private func keep(_ all: [SongPlaylist]) {
+        let file = file
+        Task.detached(priority: .utility) { try? JSONEncoder().encode(all).write(to: file, options: .atomic) }
+    }
+
+    /// What the last run knew, so a song's menu has the answer at launch and with no signal.
+    func restore() async {
+        guard lists == nil, AppSession.shared.isSignedIn else { return }
+        let file = file
+        let kept = await Task.detached { (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([SongPlaylist].self, from: $0) } }.value
+        if lists == nil { lists = kept }
+    }
+}
+
+/// What a change to playlists did. `undo` puts removed songs back where they were.
+struct PlaylistChange: Decodable, Sendable {
+    struct Item: Decodable, Sendable { var id: String; var name: String; var count: Int?; var message: String? }
+    var added: [Item] = []
+    var removed: [Item] = []
+    var failed: [Item] = []
+    var undo: String?
+
+    func orThrow() throws -> PlaylistChange {
+        if let f = failed.first { throw APIError.server(f.message ?? "Something went wrong.") }
+        return self
+    }
+}
+
+/// The checks in the Playlists sheet. A tap shows at once and the server follows, one tap after
+/// another for each playlist; checking again what was just unchecked puts the songs back where they were.
+@Observable @MainActor
+final class PlaylistEditor {
+    enum Held { case all, some, none }
+    typealias Change = (_ songs: [String], _ add: [String], _ remove: [String]) async throws -> PlaylistChange
+    typealias Undo = (String) async throws -> PlaylistChange
+
+    let songs: [String]
+    /// What each tapped playlist should be.
+    private(set) var wanted: [String: Bool] = [:]
+    private(set) var problems: [String: String] = [:]
+    /// Counts the playlists made in the sheet.
+    var made = 0
+
+    private final class Job {
+        var want: Bool
+        var done: Bool
+        var undo: String?
+        var running = false
+        init(want: Bool) { self.want = want; done = !want }
+    }
+    @ObservationIgnored private var jobs: [String: Job] = [:]
+    @ObservationIgnored private let change: Change
+    @ObservationIgnored private let undo: Undo
+
+    // Rows keep their place while you tap, so nothing jumps away from under a finger.
+    @ObservationIgnored private var on = Set<String>()
+    @ObservationIgnored private var recent: [String: Int] = [:]
+
+    init(songs: [String], change: Change? = nil, undo: Undo? = nil) {
+        var seen = Set<String>()
+        self.songs = songs.filter { seen.insert($0).inserted }
+        self.change = change ?? { try await SongPlaylists.shared.change($0, add: $1, remove: $2) }
+        self.undo = undo ?? { try await SongPlaylists.shared.undo($0) }
+    }
+
+    func count(_ p: SongPlaylist) -> Int { songs.filter { p.songIds.contains($0) }.count }
+
+    func held(_ p: SongPlaylist) -> Held {
+        if let w = wanted[p.id] { return w ? .all : .none }
+        let n = count(p)
+        return n == 0 ? .none : n == songs.count ? .all : .some
+    }
+
+    /// The line under a playlist's name.
+    func note(_ p: SongPlaylist) -> String {
+        if held(p) == .some { return "\(count(p)) of these \(songs.count) songs · \(p.about)" }
+        if let w = wanted[p.id] { return w ? "Added" : "Removed" }
+        return p.about
+    }
+
+    /// The song to open a playlist at.
+    func place(in p: SongPlaylist) -> String? { p.place(of: songs.first { p.songIds.contains($0) }) }
+
+    /// The playlists the songs were on when the sheet opened, and the ones they could go on, the ones used last first.
+    func groups(_ lists: [SongPlaylist], find: String) -> (on: [SongPlaylist], others: [SongPlaylist], anyOn: Bool) {
+        if wanted.isEmpty && problems.isEmpty && made == 0 {
+            on = Set(lists.filter { count($0) > 0 }.map(\.id))
+            let sorted = lists.sorted { a, b in
+                let x = a.changed ?? "", y = b.changed ?? ""
+                return x == y ? a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending : x > y
             }
+            recent = Dictionary(uniqueKeysWithValues: sorted.enumerated().map { ($0.element.id, $0.offset) })
         }
-        return await remove(Array(ids), from: [(p.id, p.name)])
+        let text = find.trimmingCharacters(in: .whitespaces)
+        let shown = text.isEmpty ? lists : lists.filter { $0.name.localizedCaseInsensitiveContains(text) }
+        let others = shown.filter { !on.contains($0.id) && $0.removable }.sorted { (recent[$0.id] ?? -1) < (recent[$1.id] ?? -1) }
+        return (shown.filter { on.contains($0.id) }, others, !on.isEmpty)
     }
 
-    /// Positions in the whole playlist of the rows picked in a (perhaps shorter) list of its songs:
-    /// the second copy shown is the second copy there.
-    nonisolated static func places(of rows: [Int], shown: [String], all: [String]) -> Set<Int> {
-        var out = Set<Int>()
-        for row in rows where shown.indices.contains(row) {
-            let id = shown[row]
-            let nth = shown[..<row].filter { $0 == id }.count
-            let copies = all.indices.filter { all[$0] == id }
-            if copies.indices.contains(nth) { out.insert(copies[nth]) }
+    func toggle(_ p: SongPlaylist) { set(p.id, held(p) != .all) }
+
+    func set(_ id: String, _ want: Bool) {
+        wanted[id] = want
+        problems[id] = nil
+        let job = jobs[id] ?? Job(want: want)
+        jobs[id] = job
+        job.want = want
+        guard !job.running else { return }
+        job.running = true
+        Task { await run(id, job) }
+    }
+
+    private func run(_ id: String, _ job: Job) async {
+        defer { job.running = false }
+        do {
+            while job.want != job.done {
+                let to = job.want
+                let back = job.undo
+                job.undo = nil
+                if !to {
+                    job.undo = try await change(songs, [], [id]).undo
+                } else if let back {
+                    do { _ = try await undo(back) } catch { _ = try await change(songs, [id], []) }
+                } else {
+                    _ = try await change(songs, [id], [])
+                }
+                job.done = to
+            }
+        } catch {
+            // Back to what the playlist really has.
+            wanted[id] = nil
+            jobs[id] = nil
+            problems[id] = SongPlaylists.explain(error)
         }
-        return out
     }
 }

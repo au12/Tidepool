@@ -56,7 +56,7 @@ enum ScreenshotMode {
     /// `home`, `search:<text>`, `albums`, `artists`, `songs`, `favorites`, `playlists`, `player`, `inspector`, `mini`,
     /// `album:<id>`, `artist:<id>`, `playlist:<id>`; `info:<album id>` (Get Info for its first song),
     /// `infomany:<album id>` (for all its songs), `replace:<album id>` (Find and Replace),
-    /// `showin:<song id>` (Show in Playlist), `removefrom:<song id>` (Remove from Playlist).
+    /// `showin:<song id>` (the Playlists sheet), `playlistat:<playlist id>:<song id>`.
     static func open(_ route: String) {
         let nav = Nav.shared
         let parts = route.split(separator: ":", maxSplits: 1).map(String.init)
@@ -69,6 +69,10 @@ enum ScreenshotMode {
         case "favorites": nav.selection = .favorites
         case "playlists": nav.selection = .playlists
         case "playlist": nav.selection = .playlist(arg)
+        case "playlistat":
+            let ids = arg.split(separator: ":").map(String.init)
+            nav.selection = .playlists
+            nav.open(playlist: ids[0], at: ids.last)
         case "album": nav.selection = .albums; nav.open(.album(arg))
         case "artist": nav.selection = .artists; nav.open(.artist(arg))
         case "player": nav.selection = .songs; Player.shared.shuffleAll()
@@ -79,11 +83,11 @@ enum ScreenshotMode {
                 try? await Task.sleep(for: .seconds(2))
                 MiniPlayerController.shared.show()
             }
-        case "showin", "removefrom":
+        case "showin":
             nav.selection = .songs
             Task {
                 guard let song = try? await AppSession.shared.api.subsonic(SongBody.self, "getSong", ["id": arg]).song else { return }
-                if parts[0] == "showin" { nav.showInPlaylistSong = song } else { nav.removeFromPlaylistSongs = [song] }
+                nav.playlistSongs = [song]
             }
         case "duplicates": nav.selection = .duplicates
         case "inspector": nav.selection = .songs; nav.showQueue = true; nav.inspectorTab = .info; Player.shared.shuffleAll()

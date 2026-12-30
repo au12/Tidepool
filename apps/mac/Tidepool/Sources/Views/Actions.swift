@@ -20,23 +20,14 @@ final class PlaylistStore {
         }
     }
 
-    /// Adds only the songs the playlist doesn't have yet (a playlist never holds a song twice).
-    func add(_ songs: [Song], to p: Playlist) {
-        Task {
-            Toast.show(await Playlists.add(songs, to: p.id, name: p.name))
-            await refresh()
-        }
-    }
-
     func create(_ name: String, with songs: [Song]) {
         Task {
-            var q = ["name": name]
-            if let first = songs.first { q["songId"] = first.id }
-            guard let created = try? await AppSession.shared.api.subsonic(PlaylistBody.self, "createPlaylist", q).playlist else {
-                Toast.show("Couldn't create the playlist.")
-                return
+            do {
+                try await Library.createPlaylist(name: name, songs: songs)
+                Toast.show("Made \(name)")
+            } catch {
+                Toast.show(error.localizedDescription)
             }
-            if songs.count > 1 { add(Array(songs.dropFirst()), to: created) } else { Toast.show("Created \(name)") }
             await refresh()
         }
     }
@@ -87,7 +78,7 @@ struct SongMenuItems: View {
             }
         }
         if songs.contains(where: { $0.isPreview || $0.isRadio }) {
-            Button("Add to Playlist…") {}.disabled(true)
+            Button("Add to a Playlist…") {}.disabled(true)
         } else {
             SongPlaylistItems(songs: songs, removeHere: removeHere)
         }

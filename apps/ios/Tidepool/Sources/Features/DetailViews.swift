@@ -218,8 +218,26 @@ struct CircleIcon: View {
     }
 }
 
+/// Opens a list at one song: scrolls to it, and marks its row for a moment.
+@MainActor
+enum PlaylistOpener {
+    static func show(_ song: String?, in songs: [Song], _ proxy: ScrollViewProxy, lit: @escaping (Int?) -> Void) async {
+        guard let song, let i = songs.firstIndex(where: { $0.id == song }) else { return }
+        // Twice: the first jump over rows not drawn yet lands near it, the second on it.
+        for _ in 0..<2 {
+            try? await Task.sleep(for: .milliseconds(120))
+            proxy.scrollTo(i, anchor: .center)
+        }
+        lit(i)
+        try? await Task.sleep(for: .seconds(2.2))
+        lit(nil)
+    }
+}
+
 struct PlaylistView: View {
     let playlistID: String
+    /// Opens scrolled to this song.
+    var song: String?
     @Environment(Player.self) private var player
     @Environment(Downloads.self) private var downloads
     @Environment(NetworkMonitor.self) private var net
@@ -230,6 +248,10 @@ struct PlaylistView: View {
     @State private var selection = SelectionState()
     @State private var editing = false
     @State private var confirmDelete = false
+    /// Rows taken out go at once; the server follows. By their place in the whole playlist.
+    @State private var gone = Set<Int>()
+    @State private var removing = 0
+    @State private var lit: Int?
 
     private var editable: Bool { playlist?.editable(by: session.me?.username) == true }
     private var dupes: Int {
@@ -238,14 +260,31 @@ struct PlaylistView: View {
     }
     private var isCar: Bool { session.me?.prefs?.carPlaylistId == playlistID }
 
+    private var places: [Int] {
+        let all = playlist?.entry ?? []
+        return all.indices.filter { !gone.contains($0) && (!net.offline || downloads.state(of: all[$0].id) == .done) }
+    }
+
     private var songs: [Song] {
         let all = playlist?.entry ?? []
-        return net.offline ? all.filter { downloads.state(of: $0.id) == .done } : all
+        return places.map { all[$0] }
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            page
+                .task {
+                    let first = playlist == nil
+                    await load()
+                    if first { await PlaylistOpener.show(song, in: songs, proxy) { lit = $0 } }
+                }
+        }
+    }
+
+    private var page: some View {
+        let songs = self.songs
         let source: ImagePipeline.Source? = playlist?.coverArt.map { .navidrome($0) }
-        ScrollView {
+        return ScrollView {
             VStack(spacing: 22) {
                 WebDetailHeader(art: source, kind: playlist?.isSmart == true ? "Smart playlist" : "Playlist",
                                 lockChip: playlist?.public == false ? "Private" : nil,
@@ -286,7 +325,7 @@ struct PlaylistView: View {
                 }
                 LazyVStack(spacing: 0) {
                     ForEach(Array(songs.enumerated()), id: \.offset) { i, s in
-                        SongRow(song: s, selecting: selection.on, selected: selection.picked.contains(i), onHold: { selection.hold(i) }, removeHere: removal(of: i)) {
+                        SongRow(song: s, selecting: selection.on, selected: selection.picked.contains(i), onHold: { selection.hold(i) }, removeHere: removable ? { remove([i]) } : nil, lit: lit == i) {
                             if selection.on { selection.toggle(i) } else { player.play(songs, startAt: i, context: playlist?.name) }
                         }
                     }
@@ -308,10 +347,9 @@ struct PlaylistView: View {
                 }
             }
         }
-        .selectionBar($selection, all: songs)
+        .selectionBar($selection, all: songs, onRemove: removable ? { remove($0) } : nil)
         .refreshable { await load() }
-        .task { await load() }
-        .onChange(of: SongPlaylists.shared.changes) { _, _ in Task { await load() } }
+        .onChange(of: SongPlaylists.shared.changes) { _, _ in if removing == 0 { Task { await load() } } }
         .sheet(isPresented: $editing) {
             if let playlist { PlaylistEditSheet(playlist: playlist) { Task { await load() } } }
         }
@@ -331,19 +369,22 @@ struct PlaylistView: View {
         }
     }
 
-    /// What Remove from This Playlist does for a row, if you can take songs out of the playlist.
-    private func removal(of row: Int) -> (() -> Void)? {
-        guard let playlist, SongPlaylists.shared.canRemove(from: playlist) else { return nil }
-        return { remove(row) }
-    }
+    private var removable: Bool { playlist.map { SongPlaylists.shared.canRemove(from: $0) } ?? false }
 
-    /// Takes one song out of this playlist (the page loads again by itself).
-    private func remove(_ row: Int) {
-        guard let playlist else { return }
-        let shown = songs
+    /// Takes the songs at these rows out of this playlist.
+    private func remove(_ rows: [Int]) {
+        guard let playlist, let all = playlist.entry else { return }
+        let now = places
+        let out = rows.compactMap { now.indices.contains($0) ? now[$0] : nil }
+        gone.formUnion(out)
+        removing += 1
+        Haptics.success()
         Task {
-            Toast.show(await SongPlaylists.shared.remove(rows: [row], of: shown, from: playlist))
-            Haptics.success()
+            let items = out.map { (index: $0, songID: all[$0].id) }
+            let done = await SongPlaylists.shared.removeAt(playlist.id, name: playlist.name, items: items)
+            if !done { gone.subtract(out) }
+            removing -= 1
+            if removing == 0 { await load() }
         }
     }
 
@@ -361,7 +402,7 @@ struct PlaylistView: View {
         guard let p = playlist else { return nil }
         var parts: [String] = []
         if let o = p.owner, o.lowercased() != session.me?.username.lowercased() { parts.append("By \(o)") }
-        parts.append("\(p.songCount ?? songs.count) songs")
+        parts.append("\((p.songCount ?? songs.count) - gone.count) songs")
         if let d = p.duration { parts.append(formatLongDuration(d)) }
         return parts.joined(separator: " · ")
     }
@@ -377,7 +418,15 @@ struct PlaylistView: View {
     }
 
     private func load() async {
-        do { playlist = try await Library.playlist(playlistID); error = nil } catch { self.error = error.localizedDescription }
+        do {
+            let new = try await Library.playlist(playlistID)
+            guard removing == 0 else { return }
+            playlist = new
+            gone = []
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 }
 
