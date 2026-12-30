@@ -7,6 +7,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.tidepool.android.TidepoolApp
+import app.tidepool.android.core.Shuffle
 import app.tidepool.android.core.Song
 import app.tidepool.android.core.Toasts
 import app.tidepool.android.core.similar
@@ -140,7 +141,7 @@ object PlayerConnection {
         _context.value = context
         app.prefs.putString("queue.context", context)
         withController { c ->
-            val list = if (shuffle && startAt == 0) songs.shuffled() else songs
+            val list = if (shuffle && startAt == 0) Shuffle.list(songs) else songs
             c.shuffleModeEnabled = shuffle && startAt > 0
             c.setMediaItems(list.map { it.toMediaItem() }, startAt.coerceIn(0, list.size - 1), startMs)
             c.prepare()
@@ -155,7 +156,7 @@ object PlayerConnection {
         _pendingReplace.value = null
         when (choice) {
             ReplaceChoice.REPLACE -> play(p.songs, p.startAt, p.shuffle, p.context, force = true)
-            ReplaceChoice.ADD -> append(if (p.shuffle) p.songs.shuffled() else p.songs, announce = true)
+            ReplaceChoice.ADD -> append(if (p.shuffle) Shuffle.list(p.songs) else p.songs, announce = true)
             ReplaceChoice.CANCEL -> {}
         }
     }

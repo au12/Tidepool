@@ -92,7 +92,7 @@ enum Library {
 
     static func randomSongs(_ size: Int = 100) async throws -> [Song] {
         // Never served from cache: a cached "random" list would repeat itself.
-        if NetworkMonitor.shared.offline { return Downloads.shared.allSongs.shuffled() }
+        if NetworkMonitor.shared.offline { return Shuffle.list(Downloads.shared.allSongs) }
         return try await AppSession.shared.api.subsonic(RandomSongsBody.self, "getRandomSongs", ["size": String(size)]).randomSongs?.song ?? []
     }
 

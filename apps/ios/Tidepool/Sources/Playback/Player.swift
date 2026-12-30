@@ -196,14 +196,8 @@ final class Player {
         unshuffled = nil
         if shuffle {
             unshuffled = entries
-            if index > 0 {
-                // A specific song was tapped: it plays first, the rest is shuffled.
-                let first = entries.remove(at: start)
-                entries.shuffle()
-                entries.insert(first, at: 0)
-            } else {
-                entries.shuffle()
-            }
+            // When a specific song was tapped, it plays first.
+            entries = Shuffle.list(entries, current: index > 0 ? start : nil)
             start = 0
         }
         self.shuffle = shuffle
@@ -218,7 +212,7 @@ final class Player {
         pendingReplace = nil
         switch choice {
         case .replace: play(p.songs, startAt: p.index, shuffle: p.shuffle, context: p.context, force: true)
-        case .addToQueue: append(p.shuffle ? p.songs.shuffled() : p.songs, announce: true)
+        case .addToQueue: append(p.shuffle ? Shuffle.list(p.songs) : p.songs, announce: true)
         case .cancel: break
         }
     }
@@ -382,10 +376,7 @@ final class Player {
             shuffle = false
         } else {
             unshuffled = queue
-            var rest = queue
-            rest.removeAll { $0.id == cur.id }
-            rest.shuffle()
-            queue = [cur] + rest
+            queue = Shuffle.list(queue, current: currentIndex)
             shuffle = true
         }
         currentIndex = queue.firstIndex(of: cur) ?? 0

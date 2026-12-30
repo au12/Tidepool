@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { note, setStateProvider } from '../lib/diagnostics';
 import type { RadioStation, Track, UserPrefs } from '@tidepool/shared';
-import { artistNames, imageUrl } from '@tidepool/shared';
+import { artistNames, DEFAULT_PREFS, imageUrl, shuffleList } from '@tidepool/shared';
 import { load, save } from '../lib/storage';
 import { nd, ndWrite, similarSongs, songsToTracks, streamUrl, type NdSong } from '../lib/subsonic';
 import { forgetBookmark, resumePoint, saveBookmark, isLongTrack } from '../lib/bookmarks';
@@ -52,10 +52,11 @@ export const currentRemote = () => remote;
 export const castable = (t: Track) => !!navidromeSongId(t);
 
 type Quality = UserPrefs['streamQuality'];
-const playback = { quality: 'original' as Quality, cellular: '192' as Quality, replayGain: 'off' as UserPrefs['replayGain'], scrobble: true, gapless: true, autoplay: true };
+const playback = { quality: 'original' as Quality, cellular: '192' as Quality, replayGain: 'off' as UserPrefs['replayGain'], scrobble: true, gapless: true, autoplay: true, shuffle: DEFAULT_PREFS.shuffleStyle };
 
 /** Called when the signed-in person's preferences load or change. */
-export function setPlaybackPrefs(p: Pick<UserPrefs, 'streamQuality' | 'streamQualityCellular' | 'replayGain' | 'scrobble' | 'gapless' | 'autoplay'>): void {
+export function setPlaybackPrefs(p: Pick<UserPrefs, 'streamQuality' | 'streamQualityCellular' | 'replayGain' | 'scrobble' | 'gapless' | 'autoplay' | 'shuffleStyle'>): void {
+  playback.shuffle = p.shuffleStyle ?? DEFAULT_PREFS.shuffleStyle;
   playback.autoplay = p.autoplay ?? true;
   playback.quality = p.streamQuality;
   playback.cellular = p.streamQualityCellular;
@@ -672,15 +673,6 @@ export function goodPart(t: Track): number {
   return Math.min(60, Math.max(20, Math.round(t.duration * 0.3)));
 }
 
-function shuffled<T>(list: T[]): T[] {
-  const a = [...list];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j]!, a[i]!];
-  }
-  return a;
-}
-
 /** Each queue entry gets its own key so the same song can be queued twice. */
 let seq = 0;
 const keyed = (t: Track): Track => ({ ...t, qk: `${t.id}#${++seq}` }) as Track;
@@ -796,7 +788,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     let unshuffled: Track[] | null = null;
     if (opts.shuffle) {
       unshuffled = list;
-      list = shuffled(list);
+      list = shuffleList(list, playback.shuffle, start || null);
       start = 0;
     }
     set({ queue: list, unshuffled });
@@ -972,8 +964,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
       const index = Math.max(0, s.unshuffled.findIndex((t) => queueKey(t) === queueKey(s.current!)));
       set({ queue: s.unshuffled, index, unshuffled: null });
     } else {
-      const rest = s.queue.filter((_, i) => i !== s.index);
-      set({ unshuffled: s.queue, queue: [s.current, ...shuffled(rest)], index: 0 });
+      set({ unshuffled: s.queue, queue: shuffleList(s.queue, playback.shuffle, s.index), index: 0 });
     }
     syncRemote();
     persistSoon(0);

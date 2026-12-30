@@ -275,6 +275,15 @@ export class LibraryService {
     return n;
   }
 
+  /** Ids of every song the current person can see (or those in one of their libraries), by title. */
+  songIds(folder?: number): string[] {
+    const lib = libFilter(this.scope());
+    const one = folder === undefined ? { sql: '', params: [] } : libFilter([folder]);
+    return this.ctx.db
+      .all<{ id: string }>(`SELECT id FROM library_tracks WHERE 1 = 1${lib.sql}${one.sql} ORDER BY n_title, id`, ...lib.params, ...one.params)
+      .map((r) => r.id);
+  }
+
   /* ------------------------------------------------------------ matching */
 
   private trackCandidates(t: { title: string; artists: { name: string }[] }): LtRow[] {

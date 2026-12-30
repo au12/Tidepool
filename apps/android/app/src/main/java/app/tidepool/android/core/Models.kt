@@ -186,6 +186,8 @@ data class Playlist(
 @Serializable data class Addresses(val home: String? = null, val away: String? = null)
 @Serializable data class MePrefs(
     val autoplay: Boolean? = null,
+    /** How shuffle mixes songs: classic (the original iPod's) or modern. */
+    val shuffleStyle: String? = null,
     val shareListening: Boolean? = null,
     /** samurai, midnight, steel, classic or system (the web's theme setting). */
     val theme: String? = null,

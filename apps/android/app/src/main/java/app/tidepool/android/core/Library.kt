@@ -85,7 +85,7 @@ class Library(private val app: TidepoolApp) {
     }
 
     suspend fun randomSongs(size: Int = 150): List<Song> {
-        if (app.offline) return app.downloads.allSongs().shuffled()
+        if (app.offline) return Shuffle.list(app.downloads.allSongs())
         return app.api.subsonic<RandomSongsBody>("getRandomSongs", mapOf("size" to "$size")).randomSongs?.song.orEmpty()
     }
 

@@ -129,6 +129,9 @@ struct SettingsView: View {
                 Toggle(isOn: Binding(get: { session.me?.prefs?.autoplay ?? true }, set: { v in Task { await session.setPref(Me.Prefs(autoplay: v)) } })) {
                     Label("Autoplay similar songs", systemImage: "infinity")
                 }
+                Picker(selection: Binding(get: { Shuffle.style }, set: { v in Task { await session.setPref(Me.Prefs(shuffleStyle: v.rawValue)) } })) {
+                    ForEach(ShuffleStyle.allCases) { Text($0.label).tag($0) }
+                } label: { Label("Shuffle", systemImage: "shuffle") }
                 CarPlaylistRow()
                 Toggle(isOn: $warnReplace) { Label("Ask before replacing my queue", systemImage: "exclamationmark.bubble") }
                     .onChange(of: warnReplace) { _, v in Player.warnsBeforeReplacing = v }
@@ -142,7 +145,7 @@ struct SettingsView: View {
             } header: {
                 Text("Playback")
             } footer: {
-                Text("Offline mode plays only downloads and uses no data. Volume leveling uses ReplayGain tags so songs play at a similar loudness. Sharing plays lets Navidrome keep play counts and send them to Last.fm or ListenBrainz if you've set that up. Autoplay keeps the music going with similar songs when your queue ends. Long tracks (10 minutes or more) remember where you stopped. Songs you add from the car land in the car playlist; add one to another playlist and it leaves the car playlist.")
+                Text("Offline mode plays only downloads and uses no data. Volume leveling uses ReplayGain tags so songs play at a similar loudness. Sharing plays lets Navidrome keep play counts and send them to Last.fm or ListenBrainz if you've set that up. Autoplay keeps the music going with similar songs when your queue ends. Classic shuffle mixes songs exactly the way the original iPod did. Long tracks (10 minutes or more) remember where you stopped. Songs you add from the car land in the car playlist; add one to another playlist and it leaves the car playlist.")
             }
 
             Section {

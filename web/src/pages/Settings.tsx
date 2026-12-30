@@ -474,6 +474,16 @@ export function Settings({ me }: { me: Me }) {
             { value: 'album', label: 'By album' },
           ]}
         />
+        <Choice
+          label="Shuffle"
+          description="Classic mixes songs exactly the way the original iPod did, and Shuffle all mixes your whole library. Modern is the shuffle Tidepool had before."
+          value={prefs.shuffleStyle}
+          onChange={(v) => set({ shuffleStyle: v })}
+          options={[
+            { value: 'classic', label: 'Classic' },
+            { value: 'modern', label: 'Modern' },
+          ]}
+        />
         <Switch
           checked={prefs.gapless}
           onChange={(v) => set({ gapless: v })}
