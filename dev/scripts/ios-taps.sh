@@ -18,6 +18,6 @@ ok=0
 TEST_RUNNER_TP_TOKEN="$token" xcodebuild test-without-building "${run[@]}" > build.log 2>&1 || ok=$?
 grep -E "error:|Test Case|TEST (EXECUTE )?(SUCCEEDED|FAILED)" build.log || true
 # xcodebuild also calls it a success when no test ran.
-grep -q "Test Case .* passed" build.log || { echo "No test ran."; ok=1; }
+grep "Test Case .* passed" build.log | grep -qv WarmUp || { echo "No test ran."; ok=1; }
 cp /tmp/uishots/*.png "$out/" 2>/dev/null || true
 exit $ok

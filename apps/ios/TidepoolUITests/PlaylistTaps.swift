@@ -42,6 +42,16 @@ final class PlaylistTaps: XCTestCase {
         b.tap()
     }
 
+    /// Runs first (they go by name) and checks nothing: the first launch under XCTest on a simulator that
+    /// just started stalls for up to a minute, whichever page it opens, and would fail the test it's in.
+    func testAWarmUp() {
+        XCTExpectFailure("The first launch can stall", strict: false)
+        let app = launch("songs")
+        _ = app.buttons["More"].firstMatch.waitForExistence(timeout: 90)
+        sleep(10)
+        app.terminate()
+    }
+
     func testFromAList() {
         let app = launch("songs")
         pick(app, "Show in Playlist", song: "Afterglow of Lanterns", x: 0.866, shot: "1-menu")
