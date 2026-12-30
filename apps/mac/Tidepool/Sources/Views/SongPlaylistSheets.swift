@@ -93,7 +93,7 @@ struct PlaylistsSheet: View {
             if !g.on.isEmpty {
                 Section(one ? "On these playlists" : "Some are on these playlists") { ForEach(g.on) { row($0) } }
             } else if find.isEmpty {
-                Text(one ? "Not on any playlist yet." : "None of these are on a playlist yet.").foregroundStyle(.secondary)
+                Text(editor.noneYet(lists)).foregroundStyle(.secondary)
             }
             Section(g.anyOn ? "Add to another playlist" : "Add to a playlist") {
                 ForEach(g.others) { row($0) }

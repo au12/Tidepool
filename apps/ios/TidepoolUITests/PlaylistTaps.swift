@@ -20,19 +20,27 @@ final class PlaylistTaps: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
     }
 
-    /// Opens the … menu at this height on the screen and picks an item.
-    private func pick(_ app: XCUIApplication, _ item: String, x: CGFloat = 0.925, y: CGFloat, shot name: String) {
+    /// Opens a song's … menu (x across the screen, in line with its title) and picks an item.
+    private func pick(_ app: XCUIApplication, _ item: String, song: String, x: CGFloat, shot name: String) {
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", song)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "\(song) is on the page")
+        sleep(2)
+        pick(app, item, x: x, y: row.frame.midY / app.frame.height, shot: name)
+    }
+
+    /// Opens the … menu at this place on the screen and picks an item.
+    private func pick(_ app: XCUIApplication, _ item: String, x: CGFloat, y: CGFloat, shot name: String) {
         app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
         let b = button(app, item)
-        XCTAssertTrue(b.waitForExistence(timeout: 8), "\(item) is in the menu")
+        if !b.waitForExistence(timeout: 15) { shot("failed-\(name)") }
+        XCTAssertTrue(b.exists, "\(item) is in the menu")
         shot(name)
         b.tap()
     }
 
     func testFromAList() {
         let app = launch("songs")
-        sleep(7)
-        pick(app, "Show in Playlist", x: 0.866, y: 0.416, shot: "1-menu")
+        pick(app, "Show in Playlist", song: "Afterglow of Lanterns", x: 0.866, shot: "1-menu")
         XCTAssertTrue(app.navigationBars["Playlists"].waitForExistence(timeout: 5), "The sheet opens from the menu")
         sleep(1)
         shot("2-sheet")
@@ -59,8 +67,7 @@ final class PlaylistTaps: XCTestCase {
 
     func testNewPlaylist() {
         let app = launch("songs")
-        sleep(7)
-        pick(app, "Add to a Playlist", x: 0.866, y: 0.416, shot: "5-menu")
+        pick(app, "Add to a Playlist", song: "Afterglow of Lanterns", x: 0.866, shot: "5-menu")
         let new = app.buttons["New Playlist"]
         XCTAssertTrue(new.waitForExistence(timeout: 5))
         new.tap()
@@ -78,8 +85,7 @@ final class PlaylistTaps: XCTestCase {
 
     func testInsideAPlaylist() {
         let app = launch("playlist:ndp-seed-1")
-        sleep(7)
-        pick(app, "Remove from This Playlist", y: 0.8, shot: "8-inside")
+        pick(app, "Remove from This Playlist", song: "Say It Slow", x: 0.925, shot: "8-inside")
         let undo = app.buttons["Undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5), "It says so, with an Undo")
         shot("9-removed")

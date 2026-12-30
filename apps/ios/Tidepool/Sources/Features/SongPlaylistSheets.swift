@@ -130,7 +130,7 @@ struct PlaylistsSheet: View {
         } header: {
             VStack(alignment: .leading, spacing: 8) {
                 if !g.anyOn && find.isEmpty {
-                    Text(one ? "Not on any playlist yet." : "None of these are on a playlist yet.").font(.subheadline).foregroundStyle(Theme.ink2).textCase(nil)
+                    Text(editor.noneYet(lists)).font(.subheadline).foregroundStyle(Theme.ink2).textCase(nil)
                 }
                 heading(g.anyOn ? "Add to another playlist" : "Add to a playlist")
             }

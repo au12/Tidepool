@@ -250,6 +250,14 @@ final class PlaylistEditor {
         return n == 0 ? .none : n == songs.count ? .all : .some
     }
 
+    /// Said instead of the "On these playlists" group when the sheet opened with none. Always one line,
+    /// so the rows under it don't move when a playlist gets checked.
+    func noneYet(_ lists: [SongPlaylist]) -> String {
+        let n = lists.filter { held($0) != .none }.count
+        if n > 0 { return n == 1 ? "Now on 1 playlist." : "Now on \(n) playlists." }
+        return songs.count == 1 ? "Not on any playlist yet." : "None of these are on a playlist yet."
+    }
+
     /// The line under a playlist's name.
     func note(_ p: SongPlaylist) -> String {
         if held(p) == .some { return "\(count(p)) of these \(songs.count) songs · \(p.about)" }

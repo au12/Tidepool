@@ -161,6 +161,7 @@ function Playlists({ songIds, title, onClose }: { songIds: string[]; title?: str
   const rank = (p: SongPlaylist) => places.current.recent.indexOf(p.id);
   const others = lists.filter((p) => !places.current.on.has(p.id) && p.removable && match(p)).sort((a, b) => rank(a) - rank(b));
   const one = songs.length === 1;
+  const now = lists.filter((p) => state(p) !== 'none').length;
   const row = (p: SongPlaylist) => (
     <Row
       key={p.id}
@@ -194,7 +195,7 @@ function Playlists({ songIds, title, onClose }: { songIds: string[]; title?: str
           {on.length > 0 ? (
             <Group title={one ? 'On these playlists' : 'Some are on these playlists'}>{on.map(row)}</Group>
           ) : (
-            !find && <p className="mb-2 px-1 text-sm text-ink-2">{one ? 'Not on any playlist yet.' : 'None of these are on a playlist yet.'}</p>
+            !find && <p className="mb-2 px-1 text-sm text-ink-2">{now ? `Now on ${plural(now, 'playlist')}.` : one ? 'Not on any playlist yet.' : 'None of these are on a playlist yet.'}</p>
           )}
           <Group title={places.current.on.size ? 'Add to another playlist' : 'Add to a playlist'}>
             {making ? (

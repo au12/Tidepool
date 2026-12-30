@@ -158,6 +158,7 @@ private fun Playlists(list: List<Song>, onClose: (then: () -> Unit) -> Unit) {
     val on = all.filter { it.id in places.on && match(it) }
     val others = all.filter { it.id !in places.on && it.removable && match(it) }.sortedBy { places.recent.indexOf(it.id) }
     val one = editor.songs.size == 1
+    val now = all.count { editor.held(it, wanted) != Held.NONE }
 
     Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 16.dp)) {
         Text("Playlists", color = Pool.ink, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
@@ -198,7 +199,16 @@ private fun Playlists(list: List<Song>, onClose: (then: () -> Unit) -> Unit) {
                 item(key = "on") { GroupTitle(if (one) "On these playlists" else "Some are on these playlists") }
                 items(on, key = { it.id }) { row(it) }
             } else if (find.isBlank()) {
-                item(key = "none") { Text(if (one) "Not on any playlist yet." else "None of these are on a playlist yet.", color = Pool.ink2, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp)) }
+                // One line either way, so the rows don't move when a playlist gets checked.
+                item(key = "none") {
+                    val text = when {
+                        now == 1 -> "Now on 1 playlist."
+                        now > 1 -> "Now on $now playlists."
+                        one -> "Not on any playlist yet."
+                        else -> "None of these are on a playlist yet."
+                    }
+                    Text(text, color = Pool.ink2, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                }
             }
             item(key = "add") { GroupTitle(if (places.on.isNotEmpty()) "Add to another playlist" else "Add to a playlist") }
             if (making) item(key = "making") { NewPlaylistForm(list, onMade = { made++; making = false }, onCancel = { making = false }) }

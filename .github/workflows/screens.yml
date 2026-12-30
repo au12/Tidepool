@@ -39,7 +39,7 @@ jobs:
     name: iPhone screenshots
     if: contains(inputs.platforms || 'ios android mac', 'ios')
     runs-on: ${{ inputs.runner || 'macos-26' }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
